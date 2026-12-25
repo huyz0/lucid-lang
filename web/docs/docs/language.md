@@ -47,24 +47,24 @@ check:
 
 These are all the parts that a file can have:
 
-| You want to say…                | Write                           | All about it                                                 |
-| ------------------------------- | ------------------------------- | ------------------------------------------------------------ |
-| what the model is called        | `model`                         | [The first line](learn/first-file.mdx)                       |
-| what never changes              | `const`                         | [Variables and constants](language/variables.md)             |
-| which beginnings to try         | `assume`                        | [Variables and constants](language/variables.md)             |
-| what kinds of values there are  | `type`                          | [Types and values](language/types.md)                        |
-| what it remembers               | `var`                           | [Variables and constants](language/variables.md)             |
-| a name for a calculation        | `def`                           | [Helpers](language/expressions.md#helpers)                   |
-| what can happen                 | `action`                        | [Actions and statements](language/actions.md)                |
-| who does it                     | `actor`                         | [Actors and processes](language/actors.md)                   |
-| how they send messages          | `channel`                       | [Messages, faults and time](generated/messaging.md)          |
-| what must be true               | `expect`, `scenario`, `monitor` | [Properties](generated/properties.md)                        |
-| where it may end                | `done when`                     | [Deadlock](generated/properties.md#deadlock-and-termination) |
-| what to try                     | `check`                         | [The check block](generated/checking.md#the-check-block)     |
-| how to draw it                  | `view`                          | [Views and colours](generated/views.md)                      |
-| that it uses another file       | `use`                           | [Modules](language/modules.md#modules)                       |
-| that it follows a simpler model | `refines`                       | [Refinement](generated/refinement.md)                        |
-| where the real code is          | `@location`, `@bind` and others | [Annotations](generated/native-annotations.md)               |
+| You want to say…                | Write                           | All about it                                                           |
+| ------------------------------- | ------------------------------- | ---------------------------------------------------------------------- |
+| what the model is called        | `model`                         | [The first line](learn/first-file.mdx)                                 |
+| what never changes              | `const`                         | [Variables and constants](language/variables.md)                       |
+| which beginnings to try         | `assume`                        | [Variables and constants](language/variables.md)                       |
+| what kinds of values there are  | `type`                          | [Types and values](language/types.md)                                  |
+| what it remembers               | `var`                           | [Variables and constants](language/variables.md)                       |
+| a name for a calculation        | `def`                           | [Helpers](language/expressions.md#helpers)                             |
+| what can happen                 | `action`                        | [Actions and statements](language/actions.md)                          |
+| who does it                     | `actor`                         | [Actors and processes](language/actors.md)                             |
+| how they send messages          | `channel`                       | [Messages, faults and time](generated/messaging.md)                    |
+| what must be true               | `expect`, `scenario`, `monitor` | [Rules](properties.md) and [events, scenarios and monitors](events.md) |
+| where it may end                | `done when`                     | [Deadlock](properties.md#deadlock-and-termination)                     |
+| what to try                     | `check`                         | [The check block](generated/checking.md#the-check-block)               |
+| how to draw it                  | `view`                          | [Views and colours](generated/views.md)                                |
+| that it uses another file       | `use`                           | [Modules](language/modules.md#modules)                                 |
+| that it follows a simpler model | `refines`                       | [Refinement](generated/refinement.md)                                  |
+| where the real code is          | `@location`, `@bind` and others | [Annotations](generated/native-annotations.md)                         |
 
 ## Types: what values are there? {#types-and-values}
 

@@ -54,13 +54,13 @@ export const language = {
   ] satisfies Part[] as Part[],
 };
 
+/** Other references of the agent skill that a page written for the site explains at
+ * more length. That page has an anchor for each section of the reference. */
+export const written: Record<string, { page: string; label: string }> = {
+  "skills/qedo/references/properties.md": { page: "properties", label: "Rules" },
+};
+
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/properties.md",
-    to: "properties",
-    label: "Properties",
-    title: "Properties",
-  },
   {
     from: "skills/qedo/references/messaging.md",
     to: "messaging",
@@ -331,7 +331,8 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
       "language/actors",
       "language/modules",
       "generated/language/tour",
-      "generated/properties",
+      "properties",
+      "events",
       "generated/messaging",
       "generated/checking",
       "generated/real-code",

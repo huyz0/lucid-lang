@@ -260,6 +260,8 @@ try {
       "docs/language/actors/",
       "docs/language/modules/",
       "docs/language/tour/",
+      "docs/properties/",
+      "docs/events/",
       "docs/glossary/",
       "docs/views/",
       "docs/studio-guide/",

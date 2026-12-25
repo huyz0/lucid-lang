@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { language } from "./pages.ts";
+import { language, written } from "./pages.ts";
 import { elements, keywords, lists, names, reference, words } from "./reference.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -37,7 +37,7 @@ const cells = (line: string) =>
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 
 type Block =
-  | { kind: "heading"; id: string }
+  | { kind: "heading"; id: string; main: boolean }
   | { kind: "code"; language: string; title: string; body: string }
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "prose" };
@@ -58,7 +58,7 @@ function blocks(page: string, text: string): Block[] {
     } else if (/^##+ /.test(line)) {
       const id = /\{#([\w-]+)\}$/.exec(line)?.[1] ?? "";
       expect(id !== "", `${page}: give this heading an anchor of its own: ${line}`);
-      found.push({ kind: "heading", id });
+      found.push({ kind: "heading", id, main: line.startsWith("## ") });
     } else if (line.startsWith("|")) {
       const rows = [];
       for (; lines[i]?.startsWith("|"); i++) rows.push(cells(lines[i] ?? ""));
@@ -102,6 +102,10 @@ const places = new Set<string>();
 const count = { examples: 0, printed: 0, rows: 0 };
 for (const page of reference) {
   let model = "",
+    // The last model directly below a heading "##". Tables with rules in later
+    // sections use it, if they have no model of their own.
+    shared = "",
+    main = false,
     fragment = "",
     place = "",
     prose = false,
@@ -143,6 +147,22 @@ for (const page of reference) {
     }
   };
 
+  /** Each row is a rule about the model of the section, or else the shared one. */
+  const rules = (rows: string[][]) => {
+    const text = model || fragment ? source() : shared;
+    const end = /^(done|check)\b/m.test(text) ? "" : quiet;
+    const all = rows.map(([rule], i) => `expect "r${i}": ${code(rule)}`);
+    const { printed } = check(`${text}\n${all.join("\n")}\n${end}`);
+    rows.forEach(([rule, result], i) => {
+      const [mark, word] = result?.split(" ") ?? [];
+      const good = new RegExp(`\n${mark} "r${i}" (\\(for .*\\) )?${word}\\b`);
+      expect(
+        /^(✓ holds|✗ fails)$/.test(result ?? "") && good.test(printed),
+        `${place}: ${rule} is not ${result}\n${printed}`,
+      );
+    });
+  };
+
   /** Each row is a variable with that type and value. */
   const types = (head: string[], rows: string[][]) => {
     for (const row of rows) {
@@ -168,6 +188,7 @@ for (const page of reference) {
     if (block?.kind === "heading") {
       // Each section stands on its own, also for its examples.
       [model, fragment, prose, tested] = ["", "", false, false];
+      main = block.main;
       place = `${page.replace(/\.mdx?$/, "")}#${block.id}`;
       places.add(place);
     } else if (block?.kind === "prose") {
@@ -176,6 +197,7 @@ for (const page of reference) {
     } else if (block?.kind === "table") {
       const { head, rows } = block;
       if (head[0] === "Write" && head[1] === "You get") values(rows);
+      else if (head[0] === "Rule" && head[1] === "Result") rules(rows);
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
@@ -194,8 +216,10 @@ for (const page of reference) {
       count.printed++;
     } else if (block?.kind === "code") {
       expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);
-      if (/^model "/m.test(block.body)) [model, fragment] = [block.body, ""];
-      else fragment = block.body;
+      if (/^model "/m.test(block.body)) {
+        [model, fragment] = [block.body, ""];
+        if (main) shared = model;
+      } else fragment = block.body;
       // Later examples can use it by its name.
       if (block.title) writeFileSync(join(folder, block.title), block.body);
       const { compiles, printed } = example();
@@ -211,39 +235,54 @@ for (const page of reference) {
 rmSync(folder, { recursive: true });
 
 // Each row of the tables in the agent skill has a section that explains it.
-const skill = read(`../../${language.from}`);
-for (const [section, rows] of Object.entries(elements)) {
-  const text = skill.split(`\n## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
-  const table = text.split("\n").filter((line) => line.startsWith("|"));
-  assert.deepEqual(
-    table.slice(2).map((line) => cells(line)[0]),
-    Object.keys(rows),
-    `The table "${section}" of ${language.from} differs from reference.ts`,
-  );
-  for (const [element, where] of Object.entries(rows))
-    expect(explained.has(where), `${element} has no explanation with an example at ${where}`);
+for (const [file, sections] of Object.entries(elements)) {
+  const skill = read(`../../${file}`);
+  for (const [section, rows] of Object.entries(sections)) {
+    const text = skill.split(`\n## ${section}\n`)[1]?.split("\n## ")[0] ?? "";
+    const table = text.split("\n").filter((line) => line.startsWith("|"));
+    assert.deepEqual(
+      table.slice(2).map((line) => cells(line)[0]),
+      Object.keys(rows),
+      `The table "${section}" of ${file} differs from reference.ts`,
+    );
+    for (const [element, where] of Object.entries(rows))
+      expect(explained.has(where), `${element} has no explanation with an example at ${where}`);
+  }
 }
+/** The site needs to know each section, so that nothing new is missing there. */
+const known = (file: string, section: string) =>
+  expect(
+    section in (elements[file] ?? {}) || lists.includes(section),
+    `reference.ts does not have the section "${section}" of ${file}`,
+  );
 // So has each keyword and each function that the source knows.
 const lexer = read("../../crates/qedo-core/src/lexer.rs");
-const known = [...lexer.matchAll(/^ {4}\("(\w+)", TokenKind::/gm)].map((m) => m[1]);
-assert.deepEqual(Object.keys(keywords), known, "The keywords in reference.ts and lexer.rs differ");
+const all = [...lexer.matchAll(/^ {4}\("(\w+)", TokenKind::/gm)].map((m) => m[1]);
+assert.deepEqual(Object.keys(keywords), all, "The keywords in reference.ts and lexer.rs differ");
 for (const [keyword, where] of Object.entries(keywords))
   expect(
     !where || explained.has(where),
     `${keyword} has no explanation with an example at ${where}`,
   );
 const compiler = read("../../crates/qedo-checker/src/compile/expr.rs");
-const functions = Object.keys(elements["Built-ins"] ?? {}).join();
+const functions = Object.keys(elements[language.from]?.["Built-ins"] ?? {}).join();
 for (const [, name] of compiler.matchAll(/^ {4}\("(\w+)", Builtin::/gm))
   expect(functions.includes(`${name}(`), `The function ${name} is not in reference.ts`);
 
 for (const [section, where] of Object.entries(language.replaced)) {
   expect(places.has(where.replace(/\.mdx?#/, "#")), `Links lead to ${where}, which is gone`);
-  expect(
-    section in elements || lists.includes(section),
-    `reference.ts does not have the table "${section}"`,
-  );
+  known(language.from, section);
 }
+// The build finds links to a missing section, but other sites may have them too.
+for (const [file, { page }] of Object.entries(written))
+  for (const [, section = ""] of read(`../../${file}`).matchAll(/^## (.*)$/gm)) {
+    const id = section
+      .toLowerCase()
+      .replace(/[^\w\s-]/g, "")
+      .replaceAll(" ", "-");
+    expect(places.has(`${page}#${id}`), `${page}.md needs a section with {#${id}}`);
+    known(file, section);
+  }
 
 assert.equal(problems.length, 0, "\n" + problems.join("\n\n"));
 assert.ok(count.examples && count.printed && count.rows);

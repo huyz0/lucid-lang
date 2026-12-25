@@ -31,7 +31,7 @@ action Bake:
 
 One action is one **step**. It happens all at once: nobody sees a half-finished step, and nobody can get in between. If something in the real world takes several steps, write [a process](actors.md#processes) or several actions.
 
-**Can happen** is not **must happen**. In this model `Eat` is possible with 1 cookie, but nothing says when. For rules such as “the jar gets empty some day”, Qedo assumes that an action which stays possible also happens at some time. [Fairness](../generated/properties.md#fairness-what-liveness-assumes) explains this.
+**Can happen** is not **must happen**. In this model `Eat` is possible with 1 cookie, but nothing says when. For rules such as “the jar gets empty some day”, Qedo assumes that an action which stays possible also happens at some time. [Fairness](../properties.md#fairness-what-liveness-assumes) explains this.
 
 ### Actions with parameters {#parameters}
 
@@ -79,7 +79,7 @@ expect "it gets empty": eventually jar == 0
 | `(strongly fair)` | It happens some day, even if it is possible only now and then, as long as that comes again and again. |
 | `(progress)`      | This is the useful work. Qedo then reports a run that goes round for ever without it.                 |
 
-You can write two of them with a comma: `(unfair, progress)`. They only matter for rules about what must happen in the end. [Fairness](../generated/properties.md#fairness-what-liveness-assumes) and [Livelock](../generated/properties.md#livelock) have the details.
+You can write two of them with a comma: `(unfair, progress)`. They only matter for rules about what must happen in the end. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
 
 **Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own.
 

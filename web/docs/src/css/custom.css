@@ -167,7 +167,8 @@ code {
 /* What Qedo prints, in the lessons and the language reference: the end of a line
    is often the point of it. Other text blocks may hold drawings, which must not wrap. */
 .story pre code,
-html[class*="docs-doc-id-language/"] .language-text pre code {
+html[class*="docs-doc-id-language/"] .language-text pre code,
+html:is(.docs-doc-id-properties, .docs-doc-id-events) .language-text pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

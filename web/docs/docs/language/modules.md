@@ -172,7 +172,7 @@ action Next:
     count = min(count + 1, 3)
 ```
 
-If you write a `def next(…)`, then `next(x)` calls it. With a space, `next (x == 1)` is about [the next step](../generated/properties.md#temporal-liveness-over-fair-runs).
+If you write a `def next(…)`, then `next(x)` calls it. With a space, `next (x == 1)` is about [the next step](../properties.md#temporal-liveness-over-fair-runs).
 
 ## What doesn’t work yet {#not-supported-yet}
 

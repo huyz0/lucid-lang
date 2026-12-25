@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, normalize, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { examples, language, menu, pages } from "./pages.ts";
+import { examples, language, menu, pages, written } from "./pages.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -36,6 +36,7 @@ for (const { to } of [...pages.filter((page) => !page.hidden), ...examples, ...l
   if (!listed.has(`generated/${to}`)) throw Error(`The menu does not have ${to}`);
 
 const targets = new Map<string, string>(pages.map((page) => [page.from, page.to + ".md"]));
+for (const [from, { page }] of Object.entries(written)) targets.set(from, `../${page}.md`);
 for (const page of examples)
   for (const model of page.models) targets.set(model.from, `${page.to}.md#${anchor(model.title)}`);
 
@@ -124,8 +125,9 @@ const write = (from: string, to: string, label: string, markdown: string) => {
       .replace(/\]\(([^)\s]+)\)/g, (_, href: string) => `](${link(from, href, up)})`)
       // The agent skill names its other files in plain words: "see properties.md".
       .replace(/(?<![\w/([`.#-])[a-z-]+\.md\b/g, (name) => {
-        const page = pages.find((p) => p.from === posix.join(posix.dirname(from), name));
-        return page ? `[${page.label}](${up}${page.to}.md)` : name;
+        const path = posix.join(posix.dirname(from), name);
+        const label = written[path]?.label ?? pages.find((page) => page.from === path)?.label;
+        return label ? `[${label}](${up}${targets.get(path)})` : name;
       }),
   );
   mkdirSync(dirname(join(out, to)), { recursive: true });

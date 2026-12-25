@@ -30,7 +30,7 @@ This page shows everything that you can calculate. In the tables, **Write** is t
 | [use a function](functions.md)               | `len(tried)`, `min(a, b)`            |
 | [give a calculation a name](#helpers)        | `def total = jar + bowl`             |
 
-Conditions about time, such as `always`, work only [in rules](../generated/properties.md).
+Conditions about time, such as `always`, work only [in rules](../properties.md).
 
 ## Numbers {#numbers}
 
@@ -140,7 +140,7 @@ action Finish:
 expect "nobody eats through the lid": always (eating implies open)
 ```
 
-**Watch out:** a rule with `implies` also holds if the left side is never true. Add a rule with [`possible`](../generated/properties.md#reachability) to see that it can be.
+**Watch out:** a rule with `implies` also holds if the left side is never true. Add a rule with [`possible`](../properties.md#reachability) to see that it can be.
 
 ## One value or another: `if … else` {#if-else}
 
@@ -415,7 +415,7 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 | 9     | `or`                                                                              | `open or jar > 0`                   |
 | 10    | `implies`                                                                         | `eating implies open`               |
 | 11    | `… if … else …`                                                                   | `1 if open else 0`                  |
-| 12    | words about time, [only in rules](../generated/properties.md)                     | `always jar > 0`                    |
+| 12    | words about time, [only in rules](../properties.md)                               | `always jar > 0`                    |
 
 | Write                  | You get  | Because                                  |
 | ---------------------- | -------- | ---------------------------------------- |
@@ -427,7 +427,7 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 
 If you have to think about it, add parentheses. The next reader has to think too.
 
-`was` is explained in [Properties](../generated/properties.md#safety-invariants-and-steps), and `is at` and `is done` in [Actors and processes](actors.md#places).
+`was` is explained in [Rules](../properties.md#was), and `is at` and `is done` in [Actors and processes](actors.md#places).
 
 ## Built-in functions {#built-ins}
 

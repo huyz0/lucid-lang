@@ -105,7 +105,7 @@ done when not open or jar == 0
 expect "never too many": always jar <= 3
 ```
 
-There are 4 values for `jar` and 2 for `open`, so there are 8 beginnings. A rule about what must be true has to hold from each of them. For a rule with [`possible`](../generated/properties.md#reachability), one beginning that gets there is enough.
+There are 4 values for `jar` and 2 for `open`, so there are 8 beginnings. A rule about what must be true has to hold from each of them. For a rule with [`possible`](../properties.md#reachability), one beginning that gets there is enough.
 
 `any` works for every type that has a small, fixed number of values: also for sets, maps and records.
 
@@ -152,7 +152,7 @@ expect "enough for everybody": cookies >= kids
 
 Without the `assume` line, Qedo would also start with 0 cookies and 3 kids, and the rule would fail.
 
-`assume` is about the start only. It doesn’t stop a later step from making it false. Here `cookies` goes down to 0. For something that must be true all the time, write a rule with [`always`](../generated/properties.md#safety-invariants-and-steps).
+`assume` is about the start only. It doesn’t stop a later step from making it false. Here `cookies` goes down to 0. For something that must be true all the time, write a rule with [`always`](../properties.md#safety-invariants-and-steps).
 
 **Watch out:** if no beginning is left, there is nothing to check, and Qedo says so:
 

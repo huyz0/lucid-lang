@@ -214,11 +214,11 @@ An actor can have only one process, but also actions and messages beside it. Tho
 
 ### The end of a step: `then` {#then}
 
-| This line              | What it does                                                               |
-| ---------------------- | -------------------------------------------------------------------------- |
-| `then take`            | ends the step. The next one is called `take`.                              |
-| `then`                 | ends the step. Qedo calls the next one after its line, such as `line 6`.   |
-| `then take (progress)` | the same, and `take` is [useful work](../generated/properties.md#livelock) |
+| This line              | What it does                                                             |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `then take`            | ends the step. The next one is called `take`.                            |
+| `then`                 | ends the step. Qedo calls the next one after its line, such as `line 6`. |
+| `then take (progress)` | the same, and `take` is [useful work](../properties.md#livelock)         |
 
 ```qedo
 var bowl: 0..2 = 0
@@ -257,7 +257,7 @@ expect "one at a time": never (Kid[1] is at eat and Kid[2] is at eat)
 
 Looking at the spoon and taking it happen in one step, so two kids can’t both take it.
 
-If the condition never becomes true, the process waits for ever. If nobody else can do anything either, Qedo reports a [deadlock](../generated/properties.md#deadlock-and-termination).
+If the condition never becomes true, the process waits for ever. If nobody else can do anything either, Qedo reports a [deadlock](../properties.md#deadlock-and-termination).
 
 ### Again and again: `loop` {#loop}
 
