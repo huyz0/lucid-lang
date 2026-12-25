@@ -61,6 +61,7 @@ export const written: Record<string, { page: string; label: string }> = {
   "skills/qedo/references/messaging.md": { page: "messaging", label: "Messages, faults and time" },
   "skills/qedo/references/checking.md": { page: "checking", label: "Checking models" },
   "skills/qedo/references/views.md": { page: "views", label: "Drawings and colours" },
+  "skills/qedo/references/conformance.md": { page: "real-code", label: "Checking real code" },
 };
 
 export const pages: Page[] = [
@@ -77,12 +78,6 @@ export const pages: Page[] = [
   { from: "design/refinement.md", to: "refinement", label: "Refinement" },
   { from: "design/patterns.md", to: "patterns", label: "Patterns" },
   { from: "design/tla-export.md", to: "tla-export", label: "Export to TLA+" },
-  {
-    from: "skills/qedo/references/conformance.md",
-    to: "real-code",
-    label: "Checking real code",
-    title: "Checking real code",
-  },
   { from: "crates/qedo-trace/README.md", to: "rust", label: "Rust", title: "Qedo for Rust" },
   { from: "libs/go/README.md", to: "go", label: "Go" },
   { from: "libs/jvm/README.md", to: "jvm", label: "Java and Kotlin" },
@@ -320,7 +315,7 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
       "events",
       "messaging",
       "checking",
-      "generated/real-code",
+      "real-code",
       "views",
       "command-line",
       "generated/bindings",

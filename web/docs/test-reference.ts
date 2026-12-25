@@ -7,7 +7,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { language, written } from "./pages.ts";
-import { elements, keywords, lists, mistakes, names, reference, words } from "./reference.ts";
+import {
+  elements,
+  events,
+  jar,
+  keywords,
+  lists,
+  mistakes,
+  names,
+  reference,
+  start,
+  words,
+} from "./reference.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const qedo = process.env.QEDO ?? "qedo";
@@ -47,6 +58,36 @@ function check(source: string) {
   return { compiles: run.status !== 2, printed };
 }
 
+/** What `qedo verify` prints for a log of the model. */
+function verify(model: string, name: string, log: string, ...options: string[]) {
+  writeFileSync(join(folder, "model.qed"), model);
+  writeFileSync(join(folder, name), log);
+  const run = spawnSync(qedo, ["verify", ...options, "model.qed", name], {
+    cwd: folder,
+    encoding: "utf8",
+  });
+  if (run.error) throw run.error;
+  // The notes come first, on the other channel.
+  const printed = `\n${run.stderr}${run.stdout}`.replace(/\n +/g, "\n");
+  outputs += general(printed);
+  return { conforms: run.status === 0, printed };
+}
+
+/** The tests that `qedo tests` writes for the model. */
+function tests(model: string, ...options: string[]): unknown[] {
+  writeFileSync(join(folder, "model.qed"), model);
+  const path = join(folder, "model.qed");
+  const run = spawnSync(qedo, ["tests", path, ...options], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout).tests;
+}
+
+/** What commands print that this test cannot run. test.ts compares the first with
+ * the examples in five languages. */
+const quoted = ["docs/workflows/find-a-race.mdx", "../../skills/qedo/references/conformance.md"]
+  .map(read)
+  .join("\n");
+
 /** The cells of a line of a table. A `|` inside of a cell is written `\|`. */
 const cells = (line: string) =>
   line
@@ -66,7 +107,7 @@ function blocks(page: string, text: string): Block[] {
   const lines = text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    const fence = /^```(\w*)(?: title="([\w-]+\.qed)")?/.exec(line);
+    const fence = /^```(\w*)(?: title="([\w-]+\.(?:qed|log|json))")?/.exec(line);
     if (fence) {
       const end = lines.indexOf("```", i + 1);
       assert.ok(end > 0, `${page}: a code block does not end`);
@@ -136,6 +177,8 @@ for (const page of reference) {
     tested = false,
     // What Qedo complains about in the example, until the page shows it.
     open: string[] = [];
+  // The log that the page showed last, until it shows what Qedo says about it.
+  let log: { name: string; body: string } | undefined;
   const source = () => `${model || 'model "Example"\n'}\n${fragment}`;
   const note = () => prose && tested && explained.add(place);
   const tried = () => {
@@ -252,6 +295,25 @@ view:
     }
   };
 
+  /** Each value can stand in a log like this. */
+  const logged = (rows: string[][]) => {
+    for (const [type, value, json] of rows) {
+      const text = `model "L"\n${fragment}\nvar value: ${code(type)} = ${code(value)}\n`;
+      const event = `{"qedo":{"init":true,"state":{"value":${code(json)}}}}\n`;
+      const { conforms, printed } = verify(text, "value.log", event);
+      expect(conforms, `${place}: ${value} in a log\n${printed}`);
+    }
+  };
+
+  /** Each option gives as many tests as the last cell says. */
+  const covers = (rows: string[][]) => {
+    for (const [option, , number = ""] of rows) {
+      const more = number.endsWith("more") ? tests(shared).length : 0;
+      const found = tests(shared, ...code(option).split(" ")).length - more;
+      expect(found === parseInt(number), `${place}: ${option} gives ${found}, not ${number}`);
+    }
+  };
+
   /** Each setting works below `check:`. */
   const settings = (rows: string[][]) => {
     const model = "const Size = 2\nvar jar: 0..Size = Size\nvar eaten: int = 0\n";
@@ -263,6 +325,10 @@ view:
 
   for (const block of [...blocks(page, read(`docs/${page}`)), null]) {
     const answer = block?.kind === "code" && block.language === "text";
+    if (log && !answer && block?.kind !== "prose") {
+      expect(false, `${place}: show what Qedo says about ${log.name}`);
+      log = undefined;
+    }
     if (!answer && block?.kind !== "prose") {
       for (const part of open)
         expect(false, `${place}: show what Qedo says about this example:\n${fragment}${part}`);
@@ -292,9 +358,12 @@ view:
       else if (head[0] === "Qedo says" && head[1] === "You may have written") errors(rows);
       else if (head[1] === "Setting") settings(rows);
       else if (head[1] === "Line in the block") drawings(rows);
-      else if (head[0] === "Qedo prints")
+      else if (head[0] === "Qedo prints" || head[0] === "Qedo says")
         for (const [cell = ""] of rows)
-          for (const [, words = ""] of cell.matchAll(/`([^`]+)`/g)) promised.push(words);
+          for (const [, , words = ""] of cell.matchAll(/(`+) ?(.+?) ?\1(?!`)/g))
+            promised.push(...words.split("…"));
+      else if (head[2] === "In the log") logged(rows);
+      else if (head[2] === "For the jar") covers(rows);
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
@@ -304,6 +373,15 @@ view:
       tried();
     } else if (answer && block.body.trim().split(/\s+/).join() === reserved) {
       tried();
+    } else if (answer && log) {
+      const { printed } = verify(source(), log.name, log.body);
+      const text = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
+      expect(printed === text, `${place}:${text}Qedo prints:\n${printed}`);
+      log = undefined;
+      count.printed++;
+      tried();
+    } else if (answer && quoted.includes(block.body)) {
+      count.printed++;
     } else if (answer) {
       const { printed } = example();
       const text = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
@@ -319,6 +397,13 @@ view:
       const own = (part: string) => part.split("\n").filter((line) => !/^(\d+\. .*)?$/.test(line));
       open = open.filter((part) => !own(part).some((line) => lines.includes(line)));
       count.printed++;
+    } else if (block?.kind === "code" && block.title.endsWith(".log")) {
+      model ||= shared;
+      log = { name: block.title, body: block.body };
+    } else if (block?.kind === "code" && block.title === "tests.json") {
+      const [first] = tests(shared, "--cover", "steps");
+      assert.deepEqual(JSON.parse(block.body), first, `${place}: the first test`);
+      tried();
     } else if (block?.kind === "code") {
       expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);
       if (/^model "/m.test(block.body)) {
@@ -337,6 +422,7 @@ view:
     }
   }
 }
+for (const event of events) verify(jar, "event.log", `${start}\n${event}\n`);
 rmSync(folder, { recursive: true });
 
 // The numbers and names can be others.
@@ -350,6 +436,29 @@ const options = (text: string) =>
   [...new Set([...text.matchAll(/--[a-z][a-z-]*/g)].map(([option]) => option))].sort();
 const section = read("docs/checking.md").split("{#check-options}")[1]?.split("\n### ")[0] ?? "";
 assert.deepEqual(options(section), options(usage), "The options of qedo check in checking.md");
+
+/** The options that a page explains in the first cells of the tables of some sections. */
+const explainedIn = (page: string, ids: string[]) =>
+  options(
+    ids
+      .flatMap((id) => (page.split(`{#${id}}`)[1] ?? "").split(/\n###? /)[0]?.split("\n| ") ?? [])
+      .map((row) => row.split("|")[0])
+      .join(),
+  );
+const usageOf = (command: string) =>
+  options(help.split(`qedo ${command} `)[1]?.split("\n       qedo ")[0] ?? "");
+const realCode = read("docs/real-code.md");
+assert.deepEqual(
+  explainedIn(realCode, ["verify-options"]),
+  // Only for the drawing in Studio, so the row of --studio explains it.
+  usageOf("verify").filter((option) => option !== "--impl"),
+  "The options of qedo verify in real-code.md",
+);
+assert.deepEqual(
+  explainedIn(realCode, ["cover", "tests-options"]),
+  usageOf("tests"),
+  "The options of qedo tests in real-code.md",
+);
 
 // Each row of the tables in the agent skill has a section that explains it.
 for (const [file, sections] of Object.entries(elements)) {

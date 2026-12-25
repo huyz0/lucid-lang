@@ -173,7 +173,8 @@ html:is(
     .docs-doc-id-events,
     .docs-doc-id-messaging,
     .docs-doc-id-checking,
-    .docs-doc-id-views
+    .docs-doc-id-views,
+    .docs-doc-id-real-code
   )
   .language-text
   pre

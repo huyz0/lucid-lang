@@ -81,7 +81,7 @@ expect "it gets empty": eventually jar == 0
 | `(strongly fair)` | It happens some day, even if it is possible only now and then, as long as that comes again and again. |
 | `(progress)`      | This is the useful work. Qedo then reports a run that goes round for ever without it.                 |
 
-You can write two of them with a comma: `(unfair, progress)`. The first two matter only for rules about what must happen in the end. `(progress)` adds a check of its own. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
+You can write two of them with a comma: `(unfair, progress)`. `(progress)` adds a check of its own. The other two matter only for that check, and for rules about what must happen in the end. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
 
 **Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own. If they can take the chance away from each other, as with one jar that is filled again and again, also write `(strongly fair)`. If nobody fills the jar, one kid can still eat everything. To forbid that, use a `when`.
 

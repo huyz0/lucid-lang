@@ -15,6 +15,7 @@ export const reference = [
   "messaging.md",
   "checking.md",
   "views.md",
+  "real-code.md",
 ];
 
 /** Where each row of a table in the references of the agent skill is explained, by
@@ -101,6 +102,17 @@ export const elements: Record<string, Record<string, Record<string, string>>> = 
       "`receive Reply(n: k) from inbox[me]`": "messaging#receive",
       "`receive m from inbox[me]` then `match m:`": "messaging#receive",
       "`ignore Ping, Other`": "messaging#ignore",
+    },
+  },
+  "skills/qedo/references/conformance.md": {
+    "Step events": {
+      "`step`": "real-code#step-names",
+      "`actor`, `id`": "real-code#step-events",
+      "`state`": "real-code#values",
+      "`init`": "real-code#step-events",
+      "`end`": "real-code#step-events",
+      "`run`": "real-code#runs",
+      "`seq`": "real-code#order",
     },
   },
   "skills/qedo/references/checking.md": {
@@ -244,6 +256,11 @@ export const lists = [
   "Groups",
   "Saved layouts",
   "Rules that change little or nothing",
+  "Reading `verify` results",
+  "Finding a race",
+  "Generated tests",
+  "One command from model to result",
+  "Libraries",
   "Example",
 ];
 
@@ -271,6 +288,14 @@ export const words = [
   "Part",
   "Not yet",
   "Qedo",
+  "You want to find…",
+  "Field",
+  "In the model",
+  "Your code",
+  "Language",
+  "To…",
+  "It has to…",
+  "Where to",
 ];
 
 /** Names for the tables with the columns Type and A value. */
@@ -456,4 +481,29 @@ actor Kid:
 var jar: 0..3 = 3
 expect "a": always 0 < jar < 3
 `,
+];
+
+/** A model, the first line of a log, and events that do not fit after it: together
+ * they give each answer in the table of what `qedo verify` says. */
+export const jar = `model "Jar"
+var cookies: 0..1 = 1
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+actor Cook:
+    action bake:
+        when cookies > 1
+        cookies -= 1
+`;
+export const start = '{"qedo":{"init":true,"state":{"cookies":1}}}';
+export const events = [
+  '{"qedo":{"step":"take","actor":"Cat","id":1}}',
+  '{"qedo":{"step":"grab","actor":"Kid","id":1}}',
+  '{"qedo":{"step":"bake","actor":"Cook"}}',
+  '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cokies":0}}}',
+  '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":9}}}',
+  '{"qedo":{"end":true,"state":{"cookies":0}}}',
+  '{"qedo":{"run":"other","init":true,"state":{"cookies":0}}}',
+  '{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":0}}}\n{"qedo":{"step":"take","actor":"Kid","id":2}}',
 ];

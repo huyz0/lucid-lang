@@ -265,6 +265,7 @@ try {
       "docs/messaging/",
       "docs/checking/",
       "docs/views/",
+      "docs/real-code/",
       "docs/glossary/",
       "docs/studio-guide/",
       "docs/local-studio/",
