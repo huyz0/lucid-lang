@@ -28,7 +28,7 @@ One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. To
 | `type Acct = { owner: Names, money: 0..9 }` | `Acct { owner: ana, money: 5 }` | record, structural; `r.money` |
 | `type Small = 0..3` | those of the type | another name for a type |
 | `(T, U)` | `(ana, 3)` | tuple; `t[0]`, `let (a, b) = t` |
-| `set of T` | `{}`, `{1, 2}` | T must be finite |
+| `set of T` | `{}`, `{1, 2}` | each value once, no order |
 | `list of T max N` | `[]`, `[a, b]` | at most N long; `l[0]` is the first item |
 | `map K to V` | `{a: 0, b: 3}`, `map k in K: e`, `{k: 0 for k in K}` | total: every key of K has a value |
 | `T or none` | `none` or a T | optional |

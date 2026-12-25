@@ -7,7 +7,7 @@
     "build": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON prepare.ts && docusaurus build",
     "serve": "docusaurus serve",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test.ts"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test-reference.ts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test.ts"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

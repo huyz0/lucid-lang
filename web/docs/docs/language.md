@@ -52,7 +52,7 @@ These are all the parts that a file can have:
 | what the model is called        | `model`                         | [The first line](learn/first-file.mdx)                       |
 | what never changes              | `const`                         | [Variables and constants](generated/language/variables.md)   |
 | which beginnings to try         | `assume`                        | [Variables and constants](generated/language/variables.md)   |
-| what kinds of values there are  | `type`                          | [Types and values](generated/language/types.md)              |
+| what kinds of values there are  | `type`                          | [Types and values](language/types.md)                        |
 | what it remembers               | `var`                           | [Variables and constants](generated/language/variables.md)   |
 | a name for a calculation        | `def`                           | [Helpers](generated/language/expressions.md#helpers)         |
 | what can happen                 | `action`                        | [Actions and statements](generated/language/actions.md)      |
@@ -77,7 +77,7 @@ type Mood = happy | sad
 var ana: Mood = happy
 ```
 
-There are also sets, lists, maps, records, messages with fields, and “a value or `none`”. [All types](generated/language/types.md)
+There are also sets, lists, maps, records, messages with fields, and “a value or `none`”. [All types](language/types.md)
 
 ## Variables and constants {#variables-constants-initial-states}
 

@@ -31,8 +31,12 @@ export const language = {
   from: "skills/qedo/references/language.md",
   /** The section that only docs/language.md covers. */
   introduced: "Files",
+  /** Sections that a page written for the site explains at more length, and the
+   * place there. The agent skill keeps its short tables. */
+  replaced: {
+    "Types and values": "language/types.md#types-and-values",
+  } as Record<string, string>,
   parts: [
-    { to: "language/types", label: "Types and values", sections: ["Types and values"] },
     {
       to: "language/variables",
       label: "Variables and constants",
@@ -331,7 +335,7 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
     label: "Reference",
     items: [
       "language",
-      "generated/language/types",
+      "language/types",
       "generated/language/variables",
       "generated/language/expressions",
       "generated/language/actions",
