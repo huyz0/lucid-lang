@@ -48,7 +48,7 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
     let mut free = m.clone();
     free.settings.int_bound = (i64::MIN, i64::MAX);
     // Most often the first choice will do, which takes much less time.
-    let start = (!cfg!(target_family = "wasm")).then(Instant::now);
+    let start = now();
     let run = |width| {
         let work = Work {
             m,
@@ -62,6 +62,11 @@ pub fn real_run(m: &Model, t: &Trace, rule: Option<&Instance>) -> Result<Trace, 
         work.run(rule)
     };
     run(1).or_else(|_| run(WIDTH))
+}
+
+/// The time, where there is a clock.
+fn now() -> Option<Instant> {
+    (!cfg!(target_family = "wasm")).then(Instant::now)
 }
 
 /// Following the real runs of a trace.
@@ -279,4 +284,13 @@ pub(crate) fn same(m: &Model, a: &[Value], b: &[Value]) -> bool {
     let ignored = m.settings.ignored();
     let mut both = (0..).zip(a.iter().zip(b));
     both.all(|(i, (x, y))| x == y || ignored.contains(&i))
+}
+
+#[cfg(test)]
+mod tests {
+    /// With a clock, the time limits the work and not a guess of it.
+    #[test]
+    fn work_is_timed() {
+        assert!(super::now().is_some());
+    }
 }

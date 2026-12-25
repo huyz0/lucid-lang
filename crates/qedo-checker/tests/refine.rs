@@ -1148,6 +1148,53 @@ refines \"simple.qed\" where busy means having(true)";
     assert_eq!(failed, ["each step is a step of simple.qed"], "{again}");
 }
 
+/// The copies of the detailed model stand for the members of the simpler one,
+/// also inside each kind of value.
+#[test]
+fn values_with_copies_for_members() {
+    let model = |var: &str, change: &str| {
+        format!(
+            "const Ids = 1..2
+var n: 0..2 = 0
+var x: {var}
+actor Node in Ids:
+    action Go:
+        when n < 2 and me.id == 1
+        n += 1
+        x = {change}
+check:
+    deadlock off
+"
+        )
+    };
+    for (var, change) in [
+        ("K or none = none", "k"),
+        ("list of K max 2 = []", "append(x, k)"),
+        ("list of K max 2 = []", "[k, k]"),
+        ("set of K = {}", "{k}"),
+        ("(K, 0..1) or none = none", "(k, 1)"),
+        (
+            "map 1..2 to K or none = {1: none, 2: none}",
+            "{1: k, 2: none}",
+        ),
+        ("list of (list of K max 1) max 2 = []", "append(x, [k])"),
+    ] {
+        let with = |of: &str, one: &str| {
+            let change = change.replace('k', one);
+            model(&var.replace('K', of), &change)
+        };
+        let simple = with("Ids", "me.id");
+        let refines = "refines \"simple.qed\"\n";
+        let detailed = with("Node", "me") + refines;
+        assert_eq!(failures(&simple, &detailed), [""; 0], "{detailed}");
+        // Another member.
+        let simple = with("Ids", "(3 - me.id)");
+        let failed = failures(&simple, &detailed);
+        let step = ["each step is a step of simple.qed"];
+        assert_eq!(failed, step, "{simple}{detailed}");
+    }
+}
+
 /// A rule with one part only fails like any other, and is no mistake in the
 /// model.
 #[test]
