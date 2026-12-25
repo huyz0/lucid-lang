@@ -201,7 +201,7 @@ check:
     deadlock off
 ```
 
-`deadlock off` is there because a shop that stopped is no mistake of its own here. We only ask about the job.
+`A implies B` means: if A is true, then B must be true too. `deadlock off` is there because a shop that stopped is no mistake of its own here. We only ask about the job.
 
 <div className="story">
 
@@ -215,11 +215,11 @@ check:
 
 </div>
 
-The order is there, but no job. It is the same mistake once more: two steps, and a crash between them. And the same fix helps: save the order and the job in one transaction. If your queue is somewhere else, save the job in a table beside the orders, and let a small program carry it from there to the queue. This table is often called an **outbox**.
+The order is there, but no job. It is the same mistake once more: two steps, and a crash between them. And the same fix helps: save the order and the job in one transaction. If your queue is somewhere else, save the job in a table beside the orders, and let a small program carry it from there to the queue. This table is often called an **outbox**. That program can stop halfway too and carry a job twice, so the worker still has to look whether the job is finished.
 
 ## Check your code
 
-If your worker logs each step, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice.
+If your worker logs each step, and the number of stars after it, [Qedo can read the log](../connect/logs.mdx) and tell you whether a star was given twice.
 
 [Generated tests](../connect/generate-tests.mdx) can finish the same job two times. As in [Don’t charge twice](charge-twice.mdx#check-your-code), the second time does nothing and is no mistake.
 

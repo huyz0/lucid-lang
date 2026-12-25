@@ -39,8 +39,10 @@ actor Payment in Account:
 expect "both payments get done": eventually (all p in Payment: p is done)
 ```
 
+- `def` gives a name to a calculation: `other(ana)` is `ben`, and `other(ben)` is `ana`.
 - `actor Payment in Account` makes one payment for each account. `Payment[ana]` is Ana’s, and `me` is the account of the one who pays. Both do the same steps, like two requests that run the same code.
 - `when not locked[me]` waits until the account is free.
+- `eventually (all p in Payment: p is done)` means that sooner or later, every payment has finished its steps.
 - Between two steps, marked by `then`, the other payment can do something.
 
 <div className="story">
@@ -111,7 +113,7 @@ This is for PostgreSQL. With locks in memory it is the same: sort first, then lo
 
 - **Everybody must do it.** One forgotten piece of code that locks the other way round brings the problem back. Put the locking into one function that all of them call.
 - **Still be ready to try again.** A database takes some locks by itself. When it finds a deadlock, it stops one of the two, and your code should repeat that one.
-- **A program can stop while it holds a lock.** A database then lets go. A lock that you made yourself may stay shut for ever, so give it a time limit.
+- **A program can stop while it holds a lock.** A database then lets go. A lock that you made yourself may stay shut for ever, so give it a time limit. But then somebody slow can lose the lock without noticing. For that, there is the pattern [`lease`](../generated/patterns.md).
 
 ## Check your code
 
@@ -125,7 +127,7 @@ The model tells you which order is safe. A test can’t easily do that here, bec
 <details>
 <summary>Answers</summary>
 
-1. No. If nobody can hold one lock without the other, nobody waits with a lock in the hand. Some programs do it like this, with one big lock for all accounts. It is safe but slow, because then all payments wait for each other.
+1. No, it isn’t stuck. The step begins with `when not locked[me] and not locked[other(me)]`, and then locks both. If nobody can hold one lock without the other, nobody waits with a lock in the hand. Some programs do it like this, with one big lock for all accounts. It is safe but slow, because then all payments wait for each other.
 2. No. Three can wait in the same queue as well as two. Remember to change `locked` in both places, so that it has a value for `cas` too.
 
 </details>

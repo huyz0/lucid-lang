@@ -53,7 +53,8 @@ expect "all servers can be updated": possible (all s in Server: s.runs == NewOnl
 
 - `latest` is the name that a person typed in last. The program doesn’t have it. It is only there so that the rule can compare.
 - `pick name from 1..2` chooses any new name. We only number them.
-- `def shown` says what a person sees who asks this server.
+- `def` gives a name to a calculation. `shown(s)` is what a person sees who asks the server `s`. Read `X if … else Y` like a sentence: X if that is true, and Y if not.
+- `all s in Server: …` means that it is true for every server. `s.runs` is the version that the server `s` runs.
 
 <div className="story">
 
@@ -75,7 +76,7 @@ It isn’t enough to copy later either. While old and new servers run side by si
 
 So first bring a version that writes to both columns, and copy when **all** servers do that:
 
-```qedo title="new-column.qed" {3,16-19,21-27,30}
+```qedo title="new-column.qed" {3,16-19,21-27,30,34}
 model "A new column"
 
 type Version = OldOnly | WriteBoth | NewOnly
@@ -179,6 +180,8 @@ expect "every server shows the latest name": always (all s in Server: shown(s) =
 expect "all servers can be updated": possible (all s in Server: s.runs == NewOnly)
 ```
 
+`s.runs in {ReadNew, NewOnly}` means that the server runs one of these two.
+
 <div className="story">
 
 ```text
@@ -191,14 +194,14 @@ A server stops writing the old column only when nobody reads it any more.
 
 ## In your code
 
-| Step                                               | Wait until                                       | Can you go back?                                         |
-| -------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------- |
-| 1. Add the new column, empty.                      |                                                  | Yes                                                      |
-| 2. Update to `WriteBoth`.                          | the column is there                              | Yes, until you copy. After that, you have to copy again. |
-| 3. Copy the old column to the new one.             | **every** server writes both                     | Yes                                                      |
-| 4. Compare both columns, then update to `ReadNew`. | the copy is finished, and there is no difference | Yes, to `WriteBoth`                                      |
-| 5. Update to `NewOnly`.                            | **every** server reads the new column            | Only to `ReadNew`. The old column is out of date now.    |
-| 6. Delete the old column.                          | **every** server runs `NewOnly`                  | No                                                       |
+| Step                                               | Wait until                                       | Can you go back?                                                                                     |
+| -------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| 1. Add the new column, empty.                      |                                                  | Yes                                                                                                  |
+| 2. Update to `WriteBoth`.                          | the column is there                              | Yes, until you copy. After that, first bring every server back to `WriteBoth`, and later copy again. |
+| 3. Copy the old column to the new one.             | **every** server writes both                     | Yes                                                                                                  |
+| 4. Compare both columns, then update to `ReadNew`. | the copy is finished, and there is no difference | Yes, to `WriteBoth`                                                                                  |
+| 5. Update to `NewOnly`.                            | **every** server reads the new column            | Only to `ReadNew`. The old column is out of date now.                                                |
+| 6. Delete the old column.                          | **every** server runs `NewOnly`                  | No                                                                                                   |
 
 Copy inside the database, and in small parts, so that nobody waits long:
 
@@ -208,6 +211,7 @@ UPDATE people SET new_name = old_name WHERE id BETWEEN 1 AND 1000;
 
 - **Don’t read the names into a script and write them back.** Somebody can change a name in between, and your script then writes the old one over it.
 - **Don’t copy only the empty ones.** While `OldOnly` and `WriteBoth` run side by side, a name can be in the new column already and be out of date.
+- **Must the old column always have a value** (`NOT NULL`)? Then allow it to be empty before step 5. Otherwise nobody can add a new person, because `NewOnly` leaves it out.
 - **Write both columns in one `UPDATE`,** so that never only one of them changes.
 - **Not only servers count.** Night jobs, scripts and reports read and write too. So does an old app on somebody’s phone, if it talks to the database without a server.
 

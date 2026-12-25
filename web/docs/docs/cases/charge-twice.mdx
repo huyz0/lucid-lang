@@ -49,7 +49,9 @@ expect "paid means charged": always (Shop.paid implies charged >= 1)
 expect "the robot can be paid": always possible Shop.paid
 ```
 
-`charged` counts how often the bank took the money. It stops counting at 2, because twice is already bad enough. That keeps the model small.
+- `charged` counts how often the bank took the money. `min` takes the smaller of two numbers, so it stops counting at 2. Twice is already bad enough, and the model stays small.
+- `always (Shop.paid implies charged >= 1)` means: if the shop thinks that it is paid, then the bank really took the money.
+- `always possible Shop.paid` means that from everywhere, there is still a way to a paid robot.
 
 The three rules belong together. The first one alone would be happy with a bank that never takes any money!
 
@@ -120,6 +122,7 @@ expect "the robot can be paid": always possible Shop.paid
 - `may crash` lets the bank stop between any two steps. `restart` lets it start again, from the beginning of its `process`.
 - `resetting letters` says what it forgets: the letter in its hand. It keeps the notebook, which is safe on the disk.
 - `loop` does the same again and again.
+- `receive PleasePay from to_bank` waits for a letter and takes it out of the mailbox.
 
 <div className="story">
 
@@ -236,7 +239,19 @@ For two requests at the same moment, [look for a race](../workflows/find-a-race.
 
 ## Try it yourself
 
-1. In the second model, let the bank write first and take the money in the next step. What goes wrong now?
+1. In the second model, let the bank write first and take the money in the next step:
+
+   ```qedo
+   if not notebook:
+       notebook = true
+       then take_money
+       charged = min(charged + 1, 2)
+   send Paid on to_shop
+   letters = 0
+   ```
+
+   What goes wrong now?
+
 2. In the last model, write `restart resetting letters, notebook`, so that the bank keeps the notebook only in its memory. What happens?
 
 <details>
