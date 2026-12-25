@@ -178,8 +178,11 @@ fn why_unread(text: &str, at: usize, stop: usize) -> Option<String> {
         let cut = text[end..stop].trim().is_empty();
         return cut.then(|| "it seems to be cut off".into());
     };
-    if !rest.contains('}') {
-        return Some("it seems to be cut off".into());
+    if !rest.contains([',', ']', '}']) {
+        // Unless the next line goes on with the record.
+        let next = text[end..].trim_start();
+        let cut = !next.starts_with([',', ']', '}']);
+        return cut.then(|| "it seems to be cut off".into());
     }
     let ends = |c: char| c.is_whitespace() || ",]}".contains(c);
     let first = rest.chars().next().map_or(0, char::len_utf8);
@@ -581,6 +584,12 @@ mod tests {
         // A record over several lines.
         let log = "{\n  \"qedo\":\n  {\n    \"step\": \"s\",\n    \"seq\": NaN\n  }\n}\n";
         assert_eq!(unread(log), [(2, String::new())]);
+        let log = "{\"qedo\": {\"seq\": NaN,\n  \"id\": 1}}\n";
+        assert_eq!(unread(log), [(1, from("NaN"))]);
+        for next in ["\n  }\n}\n", "\n, \"id\": 1}}"] {
+            let log = format!("{{\"qedo\": {{\"seq\": NaN{next}");
+            assert_eq!(unread(&log), [(1, String::new())], "{log}");
+        }
         // Each is told.
         let bad = "{\"qedo\":{\"seq\":NaN}}\n";
         assert_eq!(unread(&bad.repeat(3)), [(201, from("NaN"))]);
