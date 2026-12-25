@@ -1,0 +1,6 @@
+seed 1
+always (all a in Worker: not (holder == none and a is at critical))
+seed 2
+always (all a in Worker: not (holder == none and a is at critical))
+seed 3
+always (all a in Worker: not (holder == none and a is at critical))

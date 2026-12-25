@@ -1,0 +1,40 @@
+const N = 3
+const Names = {ana, ben}
+type Color = red | green
+type Age = 0..9
+type Point = { x: 0..5, on: bool }
+type Note = Text(from: Bee, color: Color) | Num(n: Age, who: Bee or none) | Stop
+var total: 0..20 = 0
+var best: 1..N or none = none
+var point: Point = Point { x: 0, on: false }
+var owner: map 1..N to Bee or none = map i in 1..N: none
+var ages: map Names to Age = map i in Names: 0
+var seen: set of Color = {}
+var open: bool = false
+var log: list of 0..3 max 2 = []
+channel notes: Note max 2
+channel box per Bee: Note max 1
+channel ticks per Clock: 1..N max 1
+def busy(b: Bee) = owner[b.id] == b
+actor Bee count N:
+    var age: Age = 0
+    var mate: Bee or none = none
+    process:
+        loop:
+            when busy(me) and total < 20
+            total += 1
+            then go
+            if mate == none:
+                mate = none
+            then rest
+    action Grow:
+        when age < 9 and owner[me.id] == none and ages[ana] > 0
+        age += 1
+actor Clock:
+    var time: Age = 0
+    action Tick:
+        when time != 9
+        time += 1
+expect "one": for each p, q in Bee where p != q:
+    never (p is at go and q is at go and p.age == q.age)
+expect "old": always (total <= 20 implies not (open or point.on))

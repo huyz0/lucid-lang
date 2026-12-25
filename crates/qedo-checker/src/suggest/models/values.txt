@@ -1,0 +1,87 @@
+a in Bee, b in Bee not 0, v in 1..N, w in Names, x in 0..9
+{0} busy(a)
+{} total < 20 (limit)
+{1} busy(b)
+{0} a.mate == none
+{1} b.mate == none
+{0} a.age < 9 (limit)
+{0} owner[a.id] == none
+{} ages[ana] > 0
+{1} b.age < 9 (limit)
+{1} owner[b.id] == none
+{} Clock.time == 9
+{0} a is at go
+{1} b is at go
+{0, 1} a.age == b.age
+{} total <= 20 (limit)
+{} open
+{} point.on
+{} red in seen
+{} green in seen
+{0} Text(from: a, color: red) in notes
+{0} Text(from: a, color: green) in notes
+{1} Text(from: b, color: red) in notes
+{1} Text(from: b, color: green) in notes
+{0, 4} Num(n: x, who: a) in notes
+{1, 4} Num(n: x, who: b) in notes
+{4} Num(n: x, who: none) in notes
+{} Stop in notes
+{0} Text(from: a, color: red) in box[a]
+{0} Text(from: a, color: green) in box[a]
+{0, 1} Text(from: b, color: red) in box[a]
+{0, 1} Text(from: b, color: green) in box[a]
+{0, 4} Num(n: x, who: a) in box[a]
+{0, 1, 4} Num(n: x, who: b) in box[a]
+{0, 4} Num(n: x, who: none) in box[a]
+{0} Stop in box[a]
+{0, 1} Text(from: a, color: red) in box[b]
+{0, 1} Text(from: a, color: green) in box[b]
+{1} Text(from: b, color: red) in box[b]
+{1} Text(from: b, color: green) in box[b]
+{0, 1, 4} Num(n: x, who: a) in box[b]
+{1, 4} Num(n: x, who: b) in box[b]
+{1, 4} Num(n: x, who: none) in box[b]
+{1} Stop in box[b]
+{0} a.id in ticks[Clock]
+{1} b.id in ticks[Clock]
+{2} v in ticks[Clock]
+{0} a is at rest
+{1} b is at rest
+{} best == none
+{2} owner[v] == none
+{0} best == a.id
+{1} best == b.id
+{2} best == v
+{0} owner[a.id] == a
+{0, 1} owner[a.id] == b
+{0, 1} owner[b.id] == a
+{1} owner[b.id] == b
+{0, 2} owner[v] == a
+{1, 2} owner[v] == b
+{3, 4} ages[w] == x (is 4)
+{3, 4} ages[w] < x (order of 4)
+{3, 4} x < ages[w] (order of 4)
+{0, 4} a.age == x (is 4)
+{0, 4} a.age < x (order of 4)
+{0, 4} x < a.age (order of 4)
+{0} a.mate == a
+{0, 1} a.mate == b
+{1, 4} b.age == x (is 4)
+{1, 4} b.age < x (order of 4)
+{1, 4} x < b.age (order of 4)
+{0, 1} b.mate == a
+{1} b.mate == b
+{4} Clock.time == x (is 4)
+{4} Clock.time < x (order of 4)
+{4} x < Clock.time (order of 4)
+{0, 1} a.age < b.age
+{0, 1} b.age < a.age
+{0} a.age == Clock.time
+{0} a.age < Clock.time
+{0} Clock.time < a.age
+{0, 1} a.mate == b.mate
+{1} b.age == Clock.time
+{1} b.age < Clock.time
+{1} Clock.time < b.age
+{0, 2} v == a.id
+{1, 2} v == b.id

@@ -41,6 +41,8 @@ mod reduce;
 pub mod report;
 pub mod sorted;
 pub mod store;
+#[cfg(not(target_family = "wasm"))]
+pub mod suggest;
 pub mod symmetry;
 pub mod tla;
 pub mod ty;

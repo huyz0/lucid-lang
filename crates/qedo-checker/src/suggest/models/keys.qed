@@ -1,0 +1,47 @@
+const N = 3
+const Top = 5
+type A = B
+type B = C
+type C = D
+type D = E
+type E = F
+type F = 1..N
+
+var shallow: B = 1
+var deep: A = 1
+var forks: map 1..N to Eater or none = map i in 1..N: none
+var links: map 1..N to 1..N = map i in 1..N: i
+var level: 0..Top = 0
+type Pair = { n: 0..2, m: 0..2 }
+var best: Pair = Pair { n: 0, m: 0 }
+var up: bool = false
+var down: bool = false
+def after(i: 1..N) = i mod N + 1
+action Reset:
+    when level < Top
+    when forks[1] == none and up
+    level = 0
+actor Eater count N:
+    var plate: map 1..N to 0..3 = map i in 1..N: 0
+    process:
+        when forks[after(me.id)] == none and links[links[me.id]] != 2 and plate[after(me.id)] < 3
+        then eat
+        if up:
+            then nap
+        else:
+            then walk
+        match up:
+            case true:
+                then sing
+            case false:
+                then hum
+        when 3 >= plate[me.id] and Top > level
+actor Guest in {4, 5}:
+    var n: 0..2 = 0
+    action Look:
+        pick i from 1..N
+        when forks[i] == none and [n][0] == n and n == Top and N < Top and max(n, 1) < 2 and best != Pair { n: 1, m: n }
+        n = 0
+expect "done": always all p, q in Eater: p != q implies not (p is done and ((q is at eat)))
+expect "tuple": always (deep, shallow) != (2, 3) and (deep) == (shallow)
+expect "other": always (some g in Guest: g.n > 1) or (some e in 1..N: forks[e] == none)
