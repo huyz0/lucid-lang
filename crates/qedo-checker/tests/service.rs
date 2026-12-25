@@ -186,6 +186,23 @@ fn configuration_errors_precede_http() {
         let failure = p.run(origin, ARGS, 2);
         assert!(failure.contains(err), "{failure}");
     }
+    // A name of several words is written as it is, or as one word.
+    p.write(
+        "two.qed",
+        &MODEL.replace("model \"Bank\"", "model \"My bank\""),
+    );
+    for (name, fits) in [("My bank", true), ("My_bank", true), ("Bank", false)] {
+        p.write(
+            "http.yaml",
+            &CFG.replace("model: Bank", &format!("model: {name}")),
+        );
+        let failure = p.run(origin, &["two.qed", "--attach", "http.yaml"], 2);
+        assert_eq!(
+            failure.contains("expected model My bank"),
+            !fits,
+            "{failure}"
+        );
+    }
     p.write("http.yaml", "# only a comment\n\nmodel: Other");
     assert!(p
         .run("https://[::1]:8443", ARGS, 2)

@@ -70,7 +70,6 @@ command does not look for methods by itself here. Run `qedo bind jar.qed shelf.g
 
 **3. A [mapping file](attached-models.md).** The model and the code stay as they are. `qedo attach` writes a
 first version if methods and fields have the names of the actions and variables. Name the type with `--host` if it is not called like the model.
-For TypeScript, also name the module with `--package jar`, for a file `jar.ts`.
 If the other names differ too, write the file by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
 
 ```yaml
@@ -97,7 +96,7 @@ This is how to say each thing:
 
 Each comment stands on a line of its own and starts with `//`. An action outside of actors has no prefix, as in
 `@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters in a
-comment or a mapping file: `@qedo.model Lemonade_stand Stand`.
+comment or a mapping file: `@qedo.model Lemonade_stand Stand`. Write one more in front if it starts with a digit: `_3_jars`.
 
 Most code needs neither `state` nor `reset` nor `observe` for generated tests: see [State](#state).
 
@@ -107,7 +106,7 @@ The rest of this page is about generated tests. A proof needs less code but a mo
 is annotations with [`qedo prove MODEL --lower --action ACTION`](native-annotations.md#proofs-from-compiler-output):
 
 - Every variable needs a field, not a getter, with exactly its name or the name in `@field`. None can be ignored.
-- The name of the model must be one word, and the model must not take in others with `use`.
+- The model must not take in others with `use`.
 
 The other ways have more rules, and each has its own page:
 
@@ -351,10 +350,10 @@ constructors, other objects that yours needs and cleaning up belong in the test.
 | TypeScript | `BankBinding` | An exported interface or class. An array, also for one variable, and no promise. Methods of actions and of reset can return a promise. | `forEachTest` with Vitest |
 
 `Bank` in these names is the type in your code. Go, Java and Kotlin adapters use the
-package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript, comments in the code and the
-mapping file must name the module to import, without its extension: `// @qedo.package bank`
-or `package: bank` for a file `bank.ts` in the folder of the adapter. With annotations in the model
-it is the name of the file. The adapter goes in the same folder. The module name can have only letters, digits and `_`, so a file `my-bank.ts` does not work.
+package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript the adapter
+imports the file with the type, such as `./my-bank` for `my-bank.ts`, so it goes in the same folder. To import another module
+of that folder, name it without its extension: `// @qedo.package bank` or `package: bank`. Comments must do so
+if none of the files with them has the type, or several have one of its name. The name can have only letters, digits, `_`, `-` and `.`.
 
 A type in Go, Kotlin, Rust or TypeScript cannot have type
 parameters, except those with defaults. Rust uses the surrounding

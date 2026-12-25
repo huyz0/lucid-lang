@@ -361,9 +361,14 @@ fn instrumentation_only_refreshes_selected_sections() {
     let prefix = "// @qedo.model Other\n// @qedo.commit unrelated tr\n";
     let body = "  // @qedo.model Bank Bank\n// @qedo.commit Teller.transfer log id\n";
     let suffix = "// @qedo.part OtherPart\n// @qedo.yield invalid\n";
+    let two = model(&BANK.replace("model \"Bank\"", "model \"My bank\""));
     for lang in ["java", "kt", "go", "rs", "ts"] {
         let input = format!("{prefix}{body}{suffix}");
         let updated = instrument::generate(&m, lang, &input).unwrap();
+        // A name of two words is one word in the code.
+        let as_one = |code: &str| code.replace("Bank Bank", "My_bank Bank");
+        let same = instrument::generate(&two, lang, &as_one(&input)).unwrap();
+        assert_eq!(same, as_one(&updated));
         assert!(updated.starts_with(prefix));
         assert!(updated.ends_with(suffix));
         assert_eq!(updated.matches("qedo:generated").count(), 1);
@@ -396,7 +401,9 @@ fn adapters_require_one_complete_binding_per_member() {
     for (original, invalid) in [
         ("Relay", "1Relay"),
         ("demo", "demo..sub"),
-        ("demo", "a-b"),
+        ("demo", "a/b"),
+        ("demo", "a\"b"),
+        ("demo", ".."),
         ("reset reset", "reset reset()"),
         ("observe value", "observe value!"),
         ("observe value", "observe value get()"),
@@ -1299,6 +1306,9 @@ fn a_model_name_becomes_a_name_in_code() {
     for name in ["Jar", "Jar-2"] {
         assert_eq!(named(name).unwrap_err(), "expected model Jar_2");
     }
+    for (name, word) in [("", "_"), ("3", "_3"), ("é 1", "__1"), ("_x", "_x")] {
+        assert_eq!(bind::word(name), word);
+    }
 }
 
 #[test]
@@ -1323,7 +1333,54 @@ fn the_package_is_read_from_the_source() {
         assert!(generated("// @qedo.package other\n").contains("package other"));
         assert!(!generated("// @qedo.package other\n").contains(package));
     }
-    assert!(bind::generate(&m, "go", source).is_err());
+    for (lang, what) in [("go", "the package of Jar"), ("ts", "the module of Jar")] {
+        let e = bind::generate(&m, lang, source).unwrap_err();
+        assert!(e.starts_with(what) && e.contains("`package:`"), "{e}");
+    }
+    let named = |lang, name| {
+        bind::generate(&m, lang, &format!("{source}// @qedo.package {name}\n")).map(|_| ())
+    };
+    for lang in ["go", "java", "kt"] {
+        for name in ["my-jar", "2jars"] {
+            let e = named(lang, name).unwrap_err();
+            assert_eq!(e, format!("{name} is not the name of a package"));
+        }
+    }
+    assert!(named("go", "jars.big").is_err());
+}
+
+#[test]
+fn an_adapter_imports_the_file_with_the_type() {
+    let m = model("model \"Jar\"\nvar n: 0..9 = 0\naction put:\n    n = 1\n");
+    let source = "// @qedo.model Jar Jar\n// @qedo.action put put\n\
+                  export class Jar { n = 0; put(): boolean { return true } }\n";
+    let from = |source: &str, file: &str| {
+        let file = std::path::Path::new(file);
+        bind::generate_for(
+            &m,
+            "ts",
+            source,
+            &["", source],
+            &["other.ts".as_ref(), file],
+        )
+    };
+    for name in ["jar", "my-jar", "jar.service", "2048", "_jar"] {
+        let import = format!("import type {{ Jar }} from \"./{name}\";");
+        let file = format!("src/{name}.ts");
+        assert!(from(source, &file).unwrap().contains(&import), "{name}");
+        // The name given in the code comes first.
+        let given = format!("// @qedo.package {name}\n{source}");
+        assert!(from(&given, "other.ts").unwrap().contains(&import));
+    }
+    for name in ["my jar", "a\"b", "jar..x", "$Host"] {
+        let e = from(source, &format!("{name}.ts")).unwrap_err();
+        assert!(e.contains("cannot import a file called"), "{e}");
+    }
+    // The type is somewhere else, and nobody says where.
+    let only = &source[..source.find("export").unwrap()];
+    let only = format!("{only}// @qedo.observe see\n");
+    let e = from(&only, "jar.ts").unwrap_err();
+    assert!(e.starts_with("the module of Jar is not known"), "{e}");
 }
 
 #[test]

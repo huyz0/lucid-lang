@@ -87,7 +87,8 @@ impl<'a> Service<'a> {
     fn parse(m: &'a Model, origin: &'a str, config: &'a str) -> Result<Self, String> {
         validate_origin(origin)?;
         let mut entries = mappings(config)?;
-        if entries.remove("model") != Some(m.name.as_str()) {
+        let name = entries.remove("model").unwrap_or_default();
+        if name != m.name && name != bind::word(&m.name) {
             return Err(format!("expected model {}", m.name));
         }
         let reset = endpoint(&mut entries, "reset")?;
