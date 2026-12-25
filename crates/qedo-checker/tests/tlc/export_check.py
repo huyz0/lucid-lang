@@ -9,7 +9,8 @@ Usage:
   export_check.py tla2tools.jar qedo model.qed...
   export_check.py tla2tools.jar qedo --random FIRST LAST [--keep DIR]
 
-`--random` writes the models of `random_models.py` with these seeds. Models
+`--random` writes the models of `random_models.py` with these seeds. One in
+five refines another model, or nearly does, and one uses another file. Models
 where the tools disagree are kept in DIR.
 """
 import collections
@@ -44,10 +45,6 @@ ANSWERS = re.compile(
     r"Error: (?:Invariant|Action property|Property|Temporal propert|The (?:invariant|property) of|"
     r"The behavior up to|The following behavior|The number of states|Deadlock reached|"
     r"This was|The error occurred|The nested|In evaluat)")
-
-# Models that need something without a translation yet. Each has to be refused,
-# or leave out rules, for just this reason. No other model may.
-LATER = {}
 
 
 def run(command, cwd=None):
@@ -330,14 +327,10 @@ def check(tlc, qedo, path, folder):
     """One result for each module of a model."""
     code, out, err = run([qedo, "export", "--tla", path, "--out", folder])
     name = os.path.basename(path)
-    later = set(re.findall(r": ([^:]*) is not supported yet$", err, re.M))
-    if later != LATER.get(name, set()) and not name.startswith("random"):
-        said = ", ".join(sorted(later)) or "nothing"
-        return [("error", f"{said} is not supported yet, which is not what LATER says")]
     if code != 0:
         kind = "error" if code != 2 else "unsupported" if "UNSUPPORTED" in err else "invalid"
         # Only models made for it may be refused, so that no gap goes unseen.
-        refused = name.startswith("refused_") or bool(later)
+        refused = name.startswith("refused_")
         if (kind == "unsupported") != refused and not name.startswith("random"):
             kind = "error"
         if "error: " not in err and kind == "invalid":
@@ -346,7 +339,7 @@ def check(tlc, qedo, path, folder):
     modules = [os.path.basename(l)[:-4] for l in out.splitlines() if l.endswith(".tla")]
     # TLA+ has no words for these; everything else has to be there.
     left_out = [l.removeprefix("LEFT OUT ") for l in err.splitlines() if l.startswith("LEFT OUT ")]
-    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|depends on the order of values|calls too many others or itself|is not supported yet", l)]
+    odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|depends on the order of values|calls too many others or itself", l)]
     if odd and not name.startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
@@ -377,8 +370,16 @@ def main():
                 path = job
                 if seeds is not None:
                     path = os.path.join(folder, f"random{job}.qed")
+                    text = random_models.model(job)
+                    refines = job % 5 == 3
+                    if refines:
+                        # One that refines another, or almost.
+                        pair = random_models.Pair(job, f"simple{job}.qed")
+                        with open(os.path.join(folder, f"simple{job}.qed"), "w") as f:
+                            f.write(pair.text)
+                        text = pair.refined
                     with open(path, "w") as f:
-                        f.write(random_models.model(job))
+                        f.write(text)
                     if job % 5 == 2:
                         # The same from another file, where all names have a dot.
                         used = f"used{job}.qed"
@@ -386,6 +387,12 @@ def main():
                         with open(path, "w") as f:
                             f.write(f'use "{used}" as M\n')
                 found = check(tlc, qedo, path, folder)
+                if seeds is not None and refines:
+                    # These always make sense, and every rule has a translation.
+                    # Only TLC itself may give up.
+                    whole = re.compile(r"ok \d+ states|skip TLC .*")
+                    found = [(kind, note) if kind in BAD or whole.fullmatch(f"{kind} {note}")
+                             else ("error", f"not compared: {kind}: {note}") for kind, note in found]
                 if keep and any(kind in BAD for kind, _ in found):
                     shutil.copytree(folder, os.path.join(keep, os.path.basename(path)[:-4]), dirs_exist_ok=True)
                 return job, found
@@ -409,7 +416,7 @@ def main():
         print(f"{n:>6} {note}")
     print(", ".join(f"{n} {kind}" for kind, n in counts.most_common()))
     # Leaving out too much would hide what goes wrong. Of the random models,
-    # one in eight makes no sense or has no state to start from.
+    # one in twelve makes no sense or has no state to start from.
     refused = counts["skip"] + counts["invalid"] + (counts["unsupported"] if seeds is not None else 0)
     if refused > 5 + sum(counts.values()) / 6:
         print("too many models were not compared")

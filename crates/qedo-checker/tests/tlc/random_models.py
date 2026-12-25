@@ -2,10 +2,12 @@
 
 `model(seed)` gives the text of a model. A third of them have one rule about
 whole runs, the others have some about states and steps. A quarter of them give
-many of their expressions a name with `def`. The same seed always gives the same
+many of their expressions a name with `def`. `Pair(seed, name)` gives a model
+and one that refines it, or nearly does. The same seed always gives the same
 model. `export_check.py` compares what Qedo and TLC say.
 """
 import random
+import re
 
 
 class Ty:
@@ -1191,6 +1193,92 @@ class Model:
 
 def model(seed):
     return Model(seed).text
+
+
+class Pair:
+    """A small model, and one that refines it from the file `name`, or almost."""
+
+    def __init__(self, seed, name):
+        self.r = random.Random(seed)
+        r, one = self.r, self.r.choice
+        self.actor, self.process = r.random() < 0.8, r.random() < 0.6
+        self.shift = r.random() < 0.4
+        fair = lambda: one(["", "", "", " (strongly fair)", " (unfair)"])
+        actions = [(f"action {n}{fair()}:", self.body(False)) for n in "AB"[: one([1, 2])]]
+        own = []
+        if self.actor and self.process:
+            body = self.body(True)
+            for label in ["mid", "late"][: one([0, 1, 1, 2])]:
+                body += [f"then {label}", *self.body(True)]
+            if r.random() < 0.7:
+                body = ["loop:", *("    " + l for l in body)]
+            own.append((f"process{fair()}:", body))
+        if self.actor and (not own or r.random() < 0.4):
+            own.append((f"action Own{fair()}:", self.body(True)))
+        rule = lambda: one(["always eventually {q}", "{p} leads to {q}", "eventually {q}"])
+        cond = lambda: one(["t == 0", "t == 2", "b", "not b"] + ["o == none", "C[1].q == 1"] * self.actor)
+        rules = [f'expect "live {i}": {rule().format(p=cond(), q=cond())}' for i in range(2)]
+        self.text = "\n".join(['model "Simple"', *self.parts(actions, own, "t", str), *rules]) + "\n"
+
+        self.change(one([*actions, *own])[1])
+        lines = self.parts(actions, own, "tt" if self.shift else "t", self.meant if self.shift else str)
+        if r.random() < 0.15:
+            first = one([l for l in lines if re.search(r"= (0|1|false)$", l) and "var" in l])
+            other = {"0": "1", "1": "2", "false": "true"}
+            lines[lines.index(first)] = re.sub(r"\w+$", lambda m: other[m[0]], first)
+        if r.random() < 0.4:
+            lines += ["var more: 0..1 = 0", "action More:", "    more = 1 - more"]
+        progress = " (progress)" if r.random() < 0.7 else ""
+        where = [" where:", "    t means tt - 1"] if self.shift else [""]
+        lines += ["done when true", f'refines "{name}"{progress}{where[0]}', *where[1:]]
+        self.refined = "\n".join(['model "Detailed"', *lines]) + "\n"
+
+    def body(self, own):
+        """Some lines of a step, which change something."""
+        r, one = self.r, self.r.choice
+        whens = ["t == 0", "t < 2", "b", "not b", "t == 1 or b"]
+        changes = ["t = (t + 1) mod 3", "t = 0", "t = 2", "b = not b", "b = t == 1"]
+        if self.actor:
+            whens += ["o == none"]
+            changes += ["o = none"]
+        if own:
+            whens += ["o == me", "q == 0", "me.id == 1"]
+            changes += ["o = me", "q = 1 - q", "q = 0"]
+        out = [f"when {one(whens)}"] if r.random() < 0.7 else []
+        if r.random() < 0.3:
+            out += ["pick k from 0..1", "t = k"]
+        out.append(one(changes))
+        if r.random() < 0.4:
+            out += [f"if {one(whens)}:", f"    {one(changes)}"]
+            if r.random() < 0.5:
+                out += ["else:", f"    {one(changes)}"]
+        return out
+
+    def change(self, body):
+        """Leaves out a line, or adds one, so that the steps may not fit."""
+        r = self.r.random()
+        plain = [i for i, l in enumerate(body) if "=" in l and not l.lstrip().startswith("if")]
+        i = self.r.choice(plain)
+        if r < 0.3 and len(plain) > 1 and not body[i - 1].endswith(":"):
+            del body[i]
+        elif r < 0.5:
+            body.insert(0, self.r.choice(["when b", "when t != 1"]))
+        elif r < 0.6:
+            indent = body[i][: len(body[i]) - len(body[i].lstrip())]
+            body[i] = indent + "b = not b"
+
+    def meant(self, line):
+        """`line` with `tt`, which is one more than `t`."""
+        found = re.fullmatch(r"( *)t = (.*)", line)
+        value = lambda text: re.sub(r"\bt\b", "(tt - 1)", text)
+        return f"{found[1]}tt = {value(found[2])} + 1" if found else value(line)
+
+    def parts(self, actions, own, t, say):
+        lines = [f"var {t}: " + ("1..3 = 1" if t == "tt" else "0..2 = 0"), "var b: bool = false"]
+        if self.actor:
+            lines += ["var o: C or none = none", "actor C count 2:", "    var q: 0..1 = 0"]
+            lines += [f"    {l}" for head, body in own for l in [head, *("    " + say(l) for l in body)]]
+        return lines + [l for head, body in actions for l in [head, *("    " + say(l) for l in body)]]
 
 
 if __name__ == "__main__":
