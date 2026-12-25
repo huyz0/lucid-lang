@@ -988,7 +988,7 @@ impl Run<'_> {
     fn halt(&self, at: usize, w: &Work<'_>) {
         let Some(halts) = self.halts else { return };
         let mut halts = halts.borrow_mut();
-        if halts.len() < 2 || halts.iter().all(|h| h.at != at) {
+        if halts.len() == 1 || halts.iter().all(|h| h.at != at) {
             halts.push(Halt {
                 at,
                 state: st!(w).to_vec(),

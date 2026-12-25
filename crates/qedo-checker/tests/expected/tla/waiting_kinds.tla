@@ -8,14 +8,6 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-RECURSIVE SumOver(_, _)
-SumOver(f, S) ==
-    IF S = {} THEN 0
-    ELSE CHOOSE n \in {
-        f[p[1]] + SumOver(f, p[2]):
-            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
-Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
-
 VARIABLES a, b, got, some_items, few, row
 vars == <<a, b, got, some_items, few, row>>
 
@@ -51,10 +43,6 @@ ASet ==
     /\ 0 \in {a, b}
     /\ UNCHANGED <<a, b, got, some_items, few, row>>
 
-AList ==
-    /\ <<a, b>> = <<b, a>>
-    /\ UNCHANGED <<a, b, got, some_items, few, row>>
-
 ATuple ==
     /\ <<a, 1>> = <<1, b>>
     /\ UNCHANGED <<a, b, got, some_items, few, row>>
@@ -63,12 +51,20 @@ Every ==
     /\ (\A k \in few: k > a)
     /\ UNCHANGED <<a, b, got, some_items, few, row>>
 
-HowMany ==
-    /\ Sum([k \in few |-> k]) = 0
-    /\ UNCHANGED <<a, b, got, some_items, few, row>>
-
 Minus ==
     /\ -a > 0
+    /\ UNCHANGED <<a, b, got, some_items, few, row>>
+
+NotBoth ==
+    /\ ((a = 2 /\ b = 2) \/ row.on) = TRUE
+    /\ UNCHANGED <<a, b, got, some_items, few, row>>
+
+Either ==
+    /\ (~(a = 1 \/ b = 2)) = TRUE
+    /\ UNCHANGED <<a, b, got, some_items, few, row>>
+
+IfThen ==
+    /\ ~(a = 2 => b = 9)
     /\ UNCHANGED <<a, b, got, some_items, few, row>>
 
 Next ==
@@ -76,11 +72,12 @@ Next ==
     \/ AVariant
     \/ ARecord
     \/ ASet
-    \/ AList
     \/ ATuple
     \/ Every
-    \/ HowMany
     \/ Minus
+    \/ NotBoth
+    \/ Either
+    \/ IfThen
 
 Spec == Init /\ [][Next]_vars
 =============================================================

@@ -9,6 +9,6 @@ Checking "Pool"
       Go waits for a free copy of H
       H[1] at start waits for `n == 3` (line 6), but n = 1 since step 1 (Go)
       K at again waits to `send 2 on box` (line 16), but box is full
-      T at get waits to `receive 3 from box` (line 21), but the next one in box is 1
+      T at get waits to `receive 3 from box` (line 21), but the next one in box is `1`
 6 reachable states, 7 steps, longest shortest path 3.
 Never happened: H[1] process.

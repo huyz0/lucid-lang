@@ -1,0 +1,15 @@
+Checking "Waiting with names"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 1 step:
+    0. initial state: turn = 1, a = 1, b = 2, R.ready = false, Q[1].on_ = false, Q[2].on_ = false, net = []
+    1. Put, sent empty: net = [empty]
+    no step is possible here, and this is not a finished state
+      Put waits to `send empty on net` (line 16), but net is full
+      Chosen waits for `Q[turn].on_` (line 31), but Q[1].on_ = false since the start and turn = 1 since the start
+      Counted waits for `len([a, b]) + (sum k in {b}: k) == 0` (line 34), but a = 1 since the start and b = 2 since the start
+      IfThen waits for `not (a == 1 implies b == 2)` (line 37), but a = 1 since the start and b = 2 since the start
+      Nested waits for `nested == 9` (line 40), but a = 1 since the start and b = 2 since the start
+      R.on full waits for a message, but the next one in net is `empty`
+      R.on half waits for a message, but the next one in net is `empty`
+2 reachable states, 1 step, longest shortest path 1.
+Never happened: Chosen, Counted, IfThen, Nested, R.on full, R.on half.

@@ -290,8 +290,6 @@ Qedo needs room in the channel for the second copy. With `max 1`, it can never p
 ### Thrown away: `drop when full` {#drop-when-full}
 
 ```qedo
-model "The first letter"
-
 type Letter = Hello | Please
 
 channel post: Letter max 1 (drop when full)
@@ -456,6 +454,8 @@ expect "Ana can get a yes": possible Ana.happy
 In a channel that keeps the order, only the first message can come out. If nobody has an `on` or a `receive` for it, it blocks all the others:
 
 ```qedo
+model "The first letter"
+
 type Letter = Hello | Please
 
 channel post: Letter max 1
@@ -495,7 +495,7 @@ Never happened: Grandma.on Please.
   1. Ana ran step start, sent Hello: Ana is at ask, post = [Hello]
   no step is possible here, and this is not a finished state
     Ana at ask waits to `send Please on post` (line 11), but post is full
-    Grandma.on Please waits for a message, but the next one in post is Hello
+    Grandma.on Please waits for a message, but the next one in post is `Hello`
 ```
 
 If she should just throw it away, say so:

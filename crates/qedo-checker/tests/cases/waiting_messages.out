@@ -9,7 +9,7 @@ Checking "Waiting for messages"
     5. Post, sent Bye: mail[Desk[ana]] = [Bye], mail[Desk[ben]] = [Bye]
     no step is possible here, and this is not a finished state
       Fill waits to `send Hi([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,…` (line 26), but wide is full
-      Post waits to `broadcast Bye on mail` (line 33), but a queue of mail is full
+      Post waits to `broadcast Bye on mail` (line 33), but mail[Desk[ana]] is full
       Desk[ana] waits for a message, but empty is empty
       Desk[ana].on Bye waits for `not got` (line 22), but Desk[ana].got = true since step 3 (Desk[ana])
       Desk[ben] waits for a message, but empty is empty

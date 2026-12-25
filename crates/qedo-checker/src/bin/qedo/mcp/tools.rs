@@ -483,6 +483,7 @@ fn explore(job: &Job) -> Outcome {
             false => "\nNo step is possible, and this is not a finished state (a deadlock).\n",
         });
         if !explore::legit_end(&m, state) {
+            out.push_str("Counted from step 1, the first of `steps`:\n");
             let run: Vec<_> = run.iter().map(|taken| taken.step.clone()).collect();
             for line in waiting(&m, &run) {
                 out.push_str(&format!("  {line}\n"));

@@ -6,16 +6,16 @@ Checking "Waiting for parts"
     2. Kid[2].Sleep: Kid[2].nap = 1
     3. time passes: Kid[1].nap = 0, Kid[2].nap = 0
     no step is possible here, and this is not a finished state
-      Part waits for `table[a].on` (line 14), but table[1].on = false since the start and a = 1 since the start
-      PartOfTwo waits for `table[k].n == a` (line 17), but table[2].n = 2 since the start and a = 1 since the start
-      Nested waits for `nested == 9` (line 20), but a = 1 since the start and b = 2 since the start
-      Parts waits for `b == 1` (line 23) and `(a == 2 or b == 3)` (line 23), but b = 2 since the start and a = 1 since the start
-      Last at start waits for `all k in Kid: k is done` (line 27)
-      Lazy at start waits for `Last is done` (line 31), but Last is at start since the start
-      Kid[1].Sleep waits for `nap == none` (line 38), but Kid[1].nap = 0 since step 3 (time passes)
-      Kid[1].Wake waits for `mine.on` (line 42), but Kid[1].mine.on = false since the start
-      Kid[1].Other waits for `Kid[3 - me.id].mine.on` (line 45), but Kid[2].mine.on = false since the start
-      Kid[1].Number waits for `me.id == 3` (line 48)
-      and 4 more
+      Part waits for `table[a].on` (line 11), but table[1].on = false since the start and a = 1 since the start
+      PartOfTwo waits for `table[k].n == a` (line 14), but table[2].n = 2 since the start and a = 1 since the start
+      Parts waits for `b == 1` (line 17), but b = 2 since the start
+      Last at start waits for `all k in Kid: k is done` (line 21)
+      Lazy at start waits for `Last is done` (line 25), but Last is at start since the start
+      Kid[1].Sleep waits for `nap == none` (line 32), but Kid[1].nap = 0 since step 3 (time passes)
+      Kid[1].Wake waits for `mine.on` (line 36), but Kid[1].mine.on = false since the start
+      Kid[1].Other waits for `Kid[3 - me.id].mine.on` (line 39), but Kid[2].mine.on = false since the start
+      Kid[1].Number waits for `me.id == 3` (line 42)
+      Kid[2].Sleep waits for `nap == none` (line 32), but Kid[2].nap = 0 since step 3 (time passes)
+      and 3 more
 9 reachable states, 11 steps, longest shortest path 3.
-Never happened: Part, PartOfTwo, Nested, Parts, Last process, Lazy process, Kid[1].Wake, Kid[1].Other, Kid[1].Number, Kid[2].Wake, Kid[2].Other, Kid[2].Number.
+Never happened: Part, PartOfTwo, Parts, Last process, Lazy process, Kid[1].Wake, Kid[1].Other, Kid[1].Number, Kid[2].Wake, Kid[2].Other, Kid[2].Number.

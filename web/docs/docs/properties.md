@@ -590,10 +590,12 @@ action BenKnocks:
 
 Below the story, there is a line for each action, handler and process that could still do something. It says:
 
-- **Where it stops:** the condition that is false, with its line in the file. If only a part of an `and` is false, you see only that part.
+- **Where it stops:** the condition that is false, with its line in the file. With several conditions joined by `and`, you see the first one that is false.
 - **What is there instead:** the value now, which step made it so, and who took that step. Here, both wait because of `ana_waits`, which Ana set in step 1.
 
-A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. After ten lines, Qedo only counts the rest.
+A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. If there are many lines, Qedo shows ten and counts the rest.
+
+Sometimes a line ends with `by then, in the same step`. A step happens as a whole, so what it sends or changes itself also counts. If a step sends two letters into a queue with room for one, the second letter never fits, although the queue is empty in the story. Put a `then` between the two.
 
 The line doesn’t promise that all is well once the value changes. Another condition can come right after this one.
 

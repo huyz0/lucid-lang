@@ -1,4 +1,4 @@
-# Conditions about parts of values, definitions, copies and timers.
+# Conditions about parts of values, copies and timers.
 model "Waiting for parts"
 
 type Row = { n: 0..9, on: bool }
@@ -7,17 +7,11 @@ var a: 0..3 = 1
 var b: 0..3 = 2
 var table: map 0..3 to Row = map k in 0..3: Row { n: k, on: false }
 
-def twice(k: 0..3) = k + b
-def nested = twice(a) + a
-
 action Part:
     when table[a].on
 
 action PartOfTwo(k: 2..2):
     when table[k].n == a
-
-action Nested:
-    when nested == 9
 
 action Parts:
     when a == 1 and b == 1 and (a == 2 or b == 3) and 1 / (b - 2) == 1 and a == 3

@@ -12,7 +12,7 @@ Checking "Many"
       Two waits for `x == 9` (line 22) or for `x == 8` (line 24)
       Cnt waits for `(count w in W: w is done) == 7` (line 27)
       S.on Ping waits for `ready` (line 32), but S.ready = false since the start
-      S.on Pong waits for a message, but the next one in net is Ping
+      S.on Pong waits for a message, but the next one in net is `Ping`
       S.on Quit waits for a message, but none of those in bag fits
       W[1] at c waits to `send Quit on net` (line 45), but net is full
       W[2] at start waits for `me.id == 1` (line 40)

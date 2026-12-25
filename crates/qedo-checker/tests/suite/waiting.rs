@@ -155,7 +155,9 @@ fn long_text_is_cut_or_left_out() {
     };
     let (long, line) = value(80);
     assert!(line.ends_with(&format!(", but v = {long} since the start")));
-    assert!(value(81).1.ends_with("`v == b` (line 4)"));
+    assert!(value(81)
+        .1
+        .ends_with("`v == b` (line 4), but v has been the same since the start"));
     let local = |n: usize| {
         let long = "a".repeat(n - 4);
         let step = "    let w = v\n    when w == b\n";
@@ -174,7 +176,7 @@ fn long_text_is_cut_or_left_out() {
         (long, waiting(&src).remove(1))
     };
     let (long, line) = message(80);
-    assert!(line.ends_with(&format!(", but the next one in c is {long}")));
+    assert!(line.ends_with(&format!(", but the next one in c is `{long}`")));
     assert!(message(81)
         .1
         .ends_with(", but the next one in c does not fit"));
@@ -188,6 +190,34 @@ fn definitions_that_call_themselves() {
     let text =
         "A waits for `f(y) == 1` (line 5), but y = 9 since the start and x = 0 since the start";
     assert_eq!(waiting(src), [text]);
+}
+
+/// The guard keeps the search from the part that takes for ever.
+#[test]
+fn what_the_step_does_not_look_at_is_not_worked_out() {
+    let fib = "def fib(k: 0..99) = k if k < 2 else fib(k - 1) + fib(k - 2)\nvar n: 0..99 = 90\n";
+    let line = "A waits for `n < 9` (line 4), but n = 90 since the start";
+    let own = format!("{fib}action A:\n    when n < 9 and fib(n) > 9\n");
+    assert_eq!(waiting(&own), [line]);
+    let line = "A waits for `(n < 9 and fib(n) > 9) or fib(9) < n` (line 4), but";
+    let inner = format!("{fib}action A:\n    when (n < 9 and fib(n) > 9) or fib(9) < n - 90\n");
+    let line = line.replace("< n`", "< n - 90`");
+    assert!(waiting(&inner)[0].starts_with(&line));
+}
+
+/// The value is too long to show, and set before the step stops.
+#[test]
+fn long_values_that_the_step_changed() {
+    let long = "a".repeat(80);
+    let src = format!(
+        "type T = {long} | b\nvar s: set of T = {{}}\nvar go: bool = true\naction A:\n    \
+         s = {{{long}}}\n    pick v from {{w for w in s if w == b}}\n    go = false\n"
+    );
+    let line = &waiting(&src)[0];
+    assert!(
+        line.ends_with(", but s changed by then, in the same step"),
+        "{line}"
+    );
 }
 
 #[test]

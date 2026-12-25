@@ -582,7 +582,7 @@ fn what_check_does_differently_from_a_walk() {
     let text = walk(&only, end.clone());
     assert!(
         text.contains(
-            "(a deadlock).\n  Up waits for `x < 3` (line 3), but x = 3 since step 3 (Up)\n"
+            "(a deadlock).\nCounted from step 1, the first of `steps`:\n  Up waits for `x < 3` (line 3), but x = 3 since step 3 (Up)\n"
         ),
         "{text}"
     );

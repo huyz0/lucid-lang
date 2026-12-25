@@ -1,0 +1,15 @@
+Checking "Waiting in the same step"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 1 step:
+    0. initial state: filled = false, Two is at start, All is at start, Get is at start, Old is at start, Helper[1] is at start, Helper[1] alive = false, Helper[2] is at start, Helper[2] alive = false, net = [], mail[Box[1]] = [], mail[Box[2]] = [], inbox = [], old[Box[1]] = [], old[Box[2]] = []
+    1. Fill, sent A, sent B: filled = true, inbox = [A], old[Box[2]] = [B]
+    no step is possible here, and this is not a finished state
+      Fill waits for `not filled` (line 36), but filled = true since step 1 (Fill)
+      Three waits for a free copy of Helper, but none is left by then, in the same step
+      Choice waits to `send B on net` (line 53) after changes of its own or for `not filled` (line 55)
+      Two at start waits to `send B on net` (line 17), but net is full by then, in the same step
+      All at start waits to `broadcast B on mail` (line 22), but mail[Box[1]] is full by then, in the same step
+      Get at start waits to `receive B from inbox` (line 27), but inbox is empty by then, in the same step
+      Old at start waits to `broadcast B on old` (line 33), but old[Box[2]] is full
+3 reachable states, 2 steps, longest shortest path 1.
+Never happened: Three, Two process, All process, Get process, Old process, Helper[1] process, Helper[2] process.

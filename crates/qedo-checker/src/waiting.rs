@@ -22,7 +22,8 @@ const LONG: usize = 80;
 const DEEP: u32 = 5;
 
 const MESSAGE: &str = "for a message";
-const EMPTY: &str = " is empty";
+/// After a value that the step has changed before it stops.
+const THEN: &str = " by then, in the same step";
 
 /// A line for each action, handler and process that cannot take a step in the
 /// last state of `run`.
@@ -99,17 +100,23 @@ impl Of<'_> {
     }
 
     fn line(&self, halts: &[Halt]) -> Option<String> {
-        let mut places: Vec<usize> = Vec::new();
+        let mut places: Vec<&Halt> = Vec::new();
         for halt in halts {
-            if !places.contains(&halt.at) {
-                places.push(halt.at);
+            if places.iter().all(|h| h.at != halt.at) {
+                places.push(halt);
             }
         }
         if let [halt] = halts {
             return Some(self.halt(halt));
         }
         // The choices of a step differ in their values.
-        let whats = places.iter().take(FEW).map(|&at| self.what(at));
+        let whats = places.iter().take(FEW).map(|halt| {
+            let what = self.what(halt.at);
+            match halt.state == self.state() {
+                true => what,
+                false => format!("{what} after changes of its own"),
+            }
+        });
         let mut whats: Vec<String> = whats.collect();
         if places.len() > FEW {
             whats.push("something else".into());
@@ -166,13 +173,13 @@ impl Of<'_> {
 
     /// The line for a step that stops in one place, with one set of values.
     fn halt(&self, halt: &Halt) -> String {
-        let (what, why) = self.explain(halt);
+        let (what, why, empty) = self.explain(halt);
         let mut name = self.name();
         if let (UnitKind::Program { .. }, I::Receive { .. }, Some((a, c)), true) = (
             &self.unit.kind,
             &self.prog.code[halt.at].i,
             self.unit.owner,
-            why.ends_with(EMPTY),
+            empty,
         ) {
             // The same for all its handlers.
             name = self.m.actor_copy_name(a, c);
@@ -183,8 +190,9 @@ impl Of<'_> {
         }
     }
 
-    /// What the step waits for, and what is there instead.
-    fn explain(&self, halt: &Halt) -> (String, String) {
+    /// What the step waits for, what is there instead, and whether that is an
+    /// empty queue.
+    fn explain(&self, halt: &Halt) -> (String, String, bool) {
         let env = Env {
             me: self.unit.owner,
             ..Env::new(self.m, &halt.state)
@@ -196,55 +204,72 @@ impl Of<'_> {
             slots: vec![],
             locals: vec![],
         };
+        let what = self.what(halt.at);
+        let changed = |slot: usize| halt.state[slot] != self.state()[slot];
+        let then = |changed: bool| if changed { THEN } else { "" };
         match &self.prog.code[halt.at].i {
             I::When(c) => {
-                let mut parts = Vec::new();
-                falses(&env, c, &mut frame, &mut parts);
-                let whats: Vec<String> = parts.iter().map(|p| self.quote(p.span)).collect();
-                parts.iter().for_each(|p| looks.find(p, &mut frame, true));
-                let what = match list(&whats, "and") {
-                    Some(all) => format!("for {all}"),
-                    None => self.what(halt.at),
-                };
-                (what, self.values(&looks, &halt.state))
+                let part = first_false(&env, c, &mut frame);
+                looks.find(part, &mut frame, true);
+                let what = format!("for {}", self.quote(part.span));
+                (what, self.values(&looks, &halt.state), false)
             }
             I::Pick(_, of, _) => {
                 looks.find(of, &mut frame, true);
-                (self.what(halt.at), self.values(&looks, &halt.state))
+                (what, self.values(&looks, &halt.state), false)
             }
             I::Receive { chan, .. } => {
-                let why = self.queue(&env, chan, &mut frame).map(|slot| {
-                    let name = &self.m.slots[slot].name;
-                    let ch = &self.m.channels[chan.chan as usize];
-                    match (&halt.state[slot], ch.delivery) {
-                        (Value::List(q), Delivery::Fifo) if !q.is_empty() => {
-                            let next = self.m.show(&q[0]);
-                            match next.chars().count() > LONG {
-                                true => format!("the next one in {name} does not fit"),
-                                false => format!("the next one in {name} is {next}"),
-                            }
+                let Some(slot) = self.queue(&env, chan, &mut frame) else {
+                    return (what, String::new(), false);
+                };
+                let name = &self.m.slots[slot].name;
+                let Value::List(q) = &halt.state[slot] else {
+                    unreachable!("a queue is a list")
+                };
+                let fifo = self.m.channels[chan.chan as usize].delivery == Delivery::Fifo;
+                let why = match q.first() {
+                    None => format!("{name} is empty"),
+                    Some(next) if fifo => {
+                        let next = self.m.show(next);
+                        match next.chars().count() > LONG {
+                            true => format!("the next one in {name} does not fit"),
+                            false => format!("the next one in {name} is `{next}`"),
                         }
-                        (Value::List(q), _) if !q.is_empty() => {
-                            format!("none of those in {name} fits")
-                        }
-                        _ => format!("{name}{EMPTY}"),
                     }
-                });
-                (self.what(halt.at), why.unwrap_or_default())
+                    Some(_) => format!("none of those in {name} fits"),
+                };
+                (what, why + then(changed(slot)), q.is_empty())
             }
             I::Send {
                 chan, broadcast, ..
             } => {
                 let ch = &self.m.channels[chan.chan as usize];
-                let why = match broadcast {
-                    true => Some(format!("a queue of {} is full", ch.name)),
-                    false => self
-                        .queue(&env, chan, &mut frame)
-                        .map(|slot| format!("{} is full", self.m.slots[slot].name)),
+                let slots = match broadcast {
+                    true => ch.base as usize..(ch.base + ch.instances) as usize,
+                    false => match self.queue(&env, chan, &mut frame) {
+                        Some(slot) => slot..slot + 1,
+                        None => return (what, String::new(), false),
+                    },
                 };
-                (self.what(halt.at), why.unwrap_or_default())
+                let full = |slot: &usize| matches!(&halt.state[*slot], Value::List(q) if q.len() >= ch.capacity);
+                // One that was full before says more.
+                let slot = slots.filter(full).min_by_key(|&slot| changed(slot));
+                let why = slot.map(|slot| {
+                    let name = &self.m.slots[slot].name;
+                    format!("{name} is full{}", then(changed(slot)))
+                });
+                (what, why.unwrap_or_default(), false)
             }
-            _ => (self.what(halt.at), String::new()),
+            I::Spawn { actor, .. } => {
+                let actor = &self.m.actors[*actor as usize];
+                let taken = |off| (0..actor.copies).any(|c| changed(actor.slot(c, off)));
+                let why = match actor.alive.is_some_and(taken) {
+                    true => format!("none is left{THEN}"),
+                    false => String::new(),
+                };
+                (what, why, false)
+            }
+            _ => (what, String::new(), false),
         }
     }
 
@@ -283,8 +308,10 @@ impl Of<'_> {
         };
         let long = shown.chars().count() > LONG;
         if read(self.state()).as_ref() != Some(&value) {
-            // The step changed it before it stopped.
-            return (!long).then(|| format!("{shown} by then"));
+            return Some(match long {
+                true => format!("{} changed{THEN}", look.text),
+                false => format!("{shown}{THEN}"),
+            });
         }
         let changed = (1..self.run.len())
             .rev()
@@ -296,7 +323,7 @@ impl Of<'_> {
                 self.by(i)
             )),
             (Some(i), false) => Some(format!("{shown} since step {i}{}", self.by(i))),
-            (None, true) => None,
+            (None, true) => Some(format!("{} has been the same since the start", look.text)),
             (None, false) => Some(format!("{shown} since the start")),
         }
     }
@@ -369,17 +396,24 @@ impl Looks<'_> {
                 }
             }
             K::Field(x, _) | K::Neg(x) | K::Not(x) | K::Expired(x) => self.find(x, frame, own),
+            // Only what the step has looked at too: the rest can take long.
+            K::Binary(op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies), a, b) => {
+                let decides = *op == BinaryOp::Or;
+                self.find(a, frame, own);
+                if self.is(a, frame) != Some(decides) {
+                    self.find(b, frame, own);
+                }
+            }
             K::Index(a, b) | K::Binary(_, a, b) => {
                 self.find(a, frame, own);
                 self.find(b, frame, own);
             }
             K::Cond(c, a, b) => {
                 self.find(c, frame, own);
-                let yes = eval(self.env, c, frame).and_then(|v| as_bool(self.env, &v, c.span));
-                match yes {
-                    Ok(true) => self.find(a, frame, own),
-                    Ok(false) => self.find(b, frame, own),
-                    Err(_) => {}
+                match self.is(c, frame) {
+                    Some(true) => self.find(a, frame, own),
+                    Some(false) => self.find(b, frame, own),
+                    None => {}
                 }
             }
             K::Call(id, args) => {
@@ -418,6 +452,11 @@ impl Looks<'_> {
         }
     }
 
+    fn is(&self, e: &E, frame: &mut Vec<Value>) -> Option<bool> {
+        let v = eval(self.env, e, frame).ok()?;
+        as_bool(self.env, &v, e.span).ok()
+    }
+
     fn slot(&mut self, slot: usize) {
         let text = self.env.m.slots[slot].name.clone();
         let path = vec![];
@@ -428,6 +467,7 @@ impl Looks<'_> {
     fn keys(&mut self, e: &E, frame: &mut Vec<Value>, own: bool) {
         match &e.k {
             K::Field(x, _) => self.keys(x, frame, own),
+            K::ActorIndex(_, i) if !matches!(i.k, K::Local(_)) => self.find(i, frame, own),
             K::Index(x, i) => {
                 self.keys(x, frame, own);
                 // The key itself is shown, so its name says little.
@@ -477,19 +517,16 @@ impl Looks<'_> {
     }
 }
 
-/// The parts of a condition, joined by `and`, that are false. A part that
-/// fails, and those after it, say nothing.
-fn falses<'e>(env: &Env, e: &'e E, frame: &mut Vec<Value>, out: &mut Vec<&'e E>) -> bool {
-    if let K::Binary(BinaryOp::And, a, b) = &e.k {
-        return falses(env, a, frame, out) && falses(env, b, frame, out);
-    }
-    match eval(env, e, frame).and_then(|v| as_bool(env, &v, e.span)) {
-        Ok(true) => true,
-        Ok(false) => {
-            out.push(e);
-            true
-        }
-        Err(_) => false,
+/// The part of a false condition, joined by `and`, at which the step stops.
+/// It does not look at those after it.
+fn first_false<'e>(env: &Env, e: &'e E, frame: &mut Vec<Value>) -> &'e E {
+    let K::Binary(BinaryOp::And, a, b) = &e.k else {
+        return e;
+    };
+    let v = eval(env, a, frame).and_then(|v| as_bool(env, &v, a.span));
+    match v {
+        Ok(true) => first_false(env, b, frame),
+        _ => first_false(env, a, frame),
     }
 }
 

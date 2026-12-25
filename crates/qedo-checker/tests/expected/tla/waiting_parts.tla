@@ -14,9 +14,6 @@ Kid == 1..2
 VARIABLES a, b, table, Last_pc, Lazy_pc, nap, mine
 vars == <<a, b, table, Last_pc, Lazy_pc, nap, mine>>
 
-twice(k) == k + b
-nested == twice(a) + a
-
 TypeOK ==
     /\ a \in 0..3
     /\ b \in 0..3
@@ -41,10 +38,6 @@ PartOfTwo ==
     /\ \E k \in {2}:
          /\ table[k].n = a
          /\ UNCHANGED <<a, b, table, Last_pc, Lazy_pc, nap, mine>>
-
-Nested ==
-    /\ nested = 9
-    /\ UNCHANGED <<a, b, table, Last_pc, Lazy_pc, nap, mine>>
 
 Parts ==
     /\ (a = 1 /\ b = 1 /\ (a = 2 \/ b = 3) /\ Quot(1, b - 2) = 1 /\ a = 3) = TRUE
@@ -93,7 +86,6 @@ Tick ==
 Next ==
     \/ Part
     \/ PartOfTwo
-    \/ Nested
     \/ Parts
     \/ Last_process
     \/ Lazy_process

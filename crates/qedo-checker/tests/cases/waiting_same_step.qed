@@ -1,0 +1,56 @@
+# Steps that stop because of what they did before, in the same step.
+model "Waiting in the same step"
+
+type Msg = A | B
+
+channel net: Msg max 1
+channel mail per Box: Msg max 1
+channel inbox: Msg max 1
+channel old per Box: Msg max 1
+var filled: bool = false
+
+actor Box count 2
+
+actor Two:
+    process:
+        send A on net
+        send B on net
+
+actor All:
+    process:
+        broadcast A on mail
+        broadcast B on mail
+
+actor Get:
+    process:
+        receive A from inbox
+        receive B from inbox
+
+actor Old:
+    process:
+        when filled
+        send A on old[Box[1]]
+        broadcast B on old
+
+action Fill:
+    when not filled
+    filled = true
+    send A on inbox
+    send B on old[Box[2]]
+
+actor Helper pool 2:
+    process:
+        when filled and not filled
+
+action Three(n: 1..1):
+    spawn Helper
+    spawn Helper
+    spawn Helper
+
+action Choice(n: 1..2):
+    if n == 1:
+        send A on net
+        send B on net
+    else:
+        when not filled
+        filled = true
