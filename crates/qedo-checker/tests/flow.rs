@@ -296,11 +296,12 @@ fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     dir.script(
         "bin/go",
         r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ "$PWD" = "$CODE_DIR" ]; then
-    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${GOROOT:-${CODE:-.}}" linux riscv64
+    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${CODE_ROOT:-${CODE:-.}}" linux riscv64
     exit
 fi
 [ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
 [ "$GOWORK $GOOS $GOARCH $GO111MODULE $GOTOOLCHAIN" = "off linux riscv64 on auto" ] || exit 9
+[ "$0" -ef "$GOROOT/bin/go" ] || exit 9
 echo "$0" >> "$LOG"
 printf '#!/bin/sh\ncat right.json\n' > "$4"
 chmod +x "$4""#,
@@ -313,7 +314,11 @@ chmod +x "$4""#,
             .env("ROOT", dir.path(""))
             .env("CODE_DIR", &dir.0)
             .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
-            .envs([("GO111MODULE", "off"), ("GOTOOLCHAIN", "go1.9+auto")]);
+            .envs([
+                ("GO111MODULE", "off"),
+                ("GOTOOLCHAIN", "go1.9+auto"),
+                ("GOROOT", "old"),
+            ]);
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
@@ -382,11 +387,11 @@ chmod +x "$4""#,
     // One of an old Go cannot read the library of a newer one. The code can ask
     // for another Go than the usual one, which then has to build it.
     let script = fs::read_to_string(dir.path("bin/go")).unwrap();
-    // GOROOT names another Go, but not in the version.
+    // With a GOROOT in the environment, the version can be that of another one.
     for (key, code) in [
         ("CODE", "go1.31rc1"),
         ("CODE", "devel go1.32-a1b2 X:nojsonv2"),
-        ("GOROOT", "other"),
+        ("CODE_ROOT", "other"),
     ] {
         let own = format!("{code}/bin/go");
         dir.script(&own, script.split_once('\n').unwrap().1);

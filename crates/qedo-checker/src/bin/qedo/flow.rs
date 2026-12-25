@@ -131,9 +131,10 @@ fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
                 let mut c = Command::new(Path::new(root).join("bin/go"));
                 c.args(["build", "-mod=readonly", "-o"]).arg(to).arg(".");
                 // Settings for the user's code must not decide how this is built.
-                c.env("GOWORK", "off").env("GOOS", os).env("GOARCH", arch);
                 // `auto` is this very Go, or a newer one if this is too old.
-                c.env("GO111MODULE", "on").env("GOTOOLCHAIN", "auto");
+                c.env("GOROOT", root).env("GOTOOLCHAIN", "auto");
+                c.env("GOOS", os).env("GOARCH", arch);
+                c.env("GO111MODULE", "on").env("GOWORK", "off");
                 c
             })
             .map(Command::new)
