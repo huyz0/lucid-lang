@@ -586,6 +586,9 @@ fn what_check_does_differently_from_a_walk() {
         ),
         "{text}"
     );
+    let nobody = "var x: 0..3 = 0\nactor H:\n    var y: bool = false\n";
+    let text = walk(nobody, json!([]));
+    assert!(text.ends_with("(a deadlock).\n"), "{text}");
     let text = walk(&limits("deadlock off"), end);
     assert!(
         text.contains("\nNo step is possible. The model allows this.\n"),

@@ -11,7 +11,7 @@ Checking "Waiting with names"
       Nested waits for `nested == 9` (line 40), but a = 1 since the start and b = 2 since the start
       SeveralChoices waits for `a > n + 1` (line 43), but a = 1 since the start
       Table waits for `[false, false, false][k]` (line 47), but k = 2
-      R.on full waits for a message, but the next one in net is `empty`
-      R.on half waits for a message, but the next one in net is `empty`
+      R.on full waits for `full` (line 21), but the next one in net is `empty`
+      R.on half waits for `half` (line 24), but the next one in net is `empty`
 2 reachable states, 1 step, longest shortest path 1.
 Never happened: Chosen, Counted, IfThen, Nested, SeveralChoices, Table, R.on full, R.on half.

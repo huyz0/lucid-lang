@@ -200,7 +200,8 @@ impl Of<'_> {
     }
 
     fn explain(&self, halt: &Halt) -> Why {
-        let i = &self.prog.code[halt.at].i;
+        let ins = &self.prog.code[halt.at];
+        let i = &ins.i;
         let reads = match i {
             I::When(e) | I::Pick(_, e, _) => Reads::new(e),
             _ => Reads::default(),
@@ -251,6 +252,11 @@ impl Of<'_> {
                 };
                 why.queue = Some(is + then(changed(slot)));
                 why.empty = q.is_empty();
+                if let (UnitKind::Program { .. }, false) = (&self.unit.kind, why.empty) {
+                    // There is a message, so say which one it takes.
+                    let span = self.prog.spans.get(halt.at).unwrap_or(&ins.span);
+                    why.what = format!("for {}", self.quote(*span));
+                }
             }
             I::Send {
                 chan, broadcast, ..
@@ -367,14 +373,15 @@ impl Of<'_> {
         }
     }
 
-    /// The slot that says whether the copy with this slot is in use. What a
-    /// copy of a pool has counts from when it was taken from the pool.
+    /// The slot that says that the copy with this slot is in use. What a copy
+    /// of a pool has then counts from when it was taken from the pool.
     fn alive(&self, slot: usize) -> Option<usize> {
         self.m.actors.iter().find_map(|actor| {
             let alive = actor.alive?;
             let own = |c: &u32| (actor.slot(*c, 0)..actor.slot(*c + 1, 0)).contains(&slot);
             let copy = (0..actor.copies).find(own)?;
-            Some(actor.slot(copy, alive))
+            let used = self.state()[actor.slot(copy, alive)] == Value::Bool(true);
+            used.then(|| actor.slot(copy, alive))
         })
     }
 

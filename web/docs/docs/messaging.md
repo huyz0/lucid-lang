@@ -495,7 +495,7 @@ Never happened: Grandma.on Please.
   1. Ana ran step start, sent Hello: Ana is at ask, post = [Hello]
   no step is possible here, and this is not a finished state
     Ana at ask waits to `send Please on post` (line 11), but post is full
-    Grandma.on Please waits for a message, but the next one in post is `Hello`
+    Grandma.on Please waits for `Please` (line 15), but the next one in post is `Hello`
 ```
 
 If she should just throw it away, say so:

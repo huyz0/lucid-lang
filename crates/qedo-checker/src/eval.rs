@@ -811,8 +811,8 @@ pub(crate) fn get_local(frame: &[Value], l: Local) -> Value {
 /// one, a literal), so reading it touches no reference counts; other
 /// expressions are computed as by [`eval`].
 pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x, Value>> {
-    if env.reads.is_some() {
-        return eval(env, e, frame).map(Cow::Owned);
+    if let Some(reads) = env.reads {
+        return reads::value(env, reads, e, frame).map(Cow::Owned);
     }
     let span = e.span;
     match &e.k {

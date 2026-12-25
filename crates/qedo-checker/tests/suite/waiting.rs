@@ -371,3 +371,59 @@ fn lines_fit_the_run_that_is_shown() {
         assert!(line.contains(&since), "{line}\n{text}");
     }
 }
+
+/// Two handlers for the same message differ in what they want of it.
+#[test]
+fn a_handler_says_which_message_it_takes() {
+    let src = r"type M = Data(n: 0..3) | Ping
+channel net: M max 1
+actor S:
+    var got: bool = false
+    on Data(n: 2) from net:
+        got = true
+    on Ping from net:
+        got = true
+actor A:
+    process:
+        send Data(n: 1) on net
+        then again
+        send Ping on net
+";
+    let next = "but the next one in net is `Data(n: 1)`";
+    let lines = waiting(src);
+    assert_eq!(
+        lines[..2],
+        [
+            format!("S.on Data waits for `Data(n: 2)` (line 5), {next}"),
+            format!("S.on Ping waits for `Ping` (line 7), {next}"),
+        ]
+    );
+}
+
+/// What a copy keeps after it is back in its pool did not change then.
+#[test]
+fn a_copy_back_in_its_pool() {
+    let src = r"var x: 0..2 = 0
+actor H pool 1:
+    var g: 0..3 = 1
+    process:
+        stop
+action Go:
+    when x == 0
+    x = 1
+    spawn H
+action See:
+    when x == 1 and H[1].g == 2
+actor A:
+    process:
+        when x == 2
+";
+    let lines = waiting(src);
+    assert_eq!(
+        lines[..2],
+        [
+            "Go waits for `x == 0` (line 7), but x = 1 since step 1 (Go)",
+            "See waits for `H[1].g == 2` (line 11), but H[1].g = 1 since the start",
+        ]
+    );
+}

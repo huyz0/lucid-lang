@@ -156,6 +156,16 @@ pub(crate) fn eval_noted(env: &Env, reads: &Reads, e: &E, frame: &mut Vec<Value>
     noted(env, reads, e, frame).map(|(v, _)| v)
 }
 
+/// The value of any expression, with notes. `eval` gives the same, but takes
+/// more of the stack, which counts for calls in calls.
+#[cold]
+pub(crate) fn value(env: &Env, reads: &Reads, e: &E, frame: &mut Vec<Value>) -> R<Value> {
+    match is_noted(e) {
+        true => eval_noted(env, reads, e, frame),
+        false => eval(env, e, frame),
+    }
+}
+
 /// The value, and whether it is a variable or a part of one. If so, the first
 /// note that `e` made is about it.
 fn noted(env: &Env, reads: &Reads, e: &E, frame: &mut Vec<Value>) -> R<(Value, bool)> {
@@ -200,7 +210,7 @@ fn noted(env: &Env, reads: &Reads, e: &E, frame: &mut Vec<Value>) -> R<(Value, b
         K::Index(x, i) => {
             let (of, part) = noted(env, reads, x, frame)?;
             let before = reads.count();
-            let mut key = eval(env, i, frame)?;
+            let mut key = value(env, reads, i, frame)?;
             if let (K::Local(_), true) = (&i.k, part) {
                 // The key itself is shown, so its name says little.
                 reads.notes.borrow_mut().truncate(before);
