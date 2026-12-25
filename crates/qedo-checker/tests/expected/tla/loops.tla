@@ -129,15 +129,16 @@ Walker_between ==
     /\ IF 1 <= Len(row)
        THEN /\ turn
             /\ IF row[1].type = "Dry"
-               THEN /\ sum' = Min({sum + row[1].minutes, 12})
-                    /\ pc' = "dried"
-                    /\ loop' = loop
-                    /\ n' = n
-                    /\ Walker_loop' = SubSeq(row, 2, Len(row))
-                    /\ job' = row[1]
-                    /\ Walker_loop_2' = none
-                    /\ k' = none
-                    /\ UNCHANGED <<todo, row, done, turn>>
+               THEN /\ LET new_sum_2 == Min({sum + row[1].minutes, 12})
+                       IN  /\ sum' = new_sum_2
+                           /\ pc' = "dried"
+                           /\ loop' = loop
+                           /\ n' = n
+                           /\ Walker_loop' = SubSeq(row, 2, Len(row))
+                           /\ job' = row[1]
+                           /\ Walker_loop_2' = none
+                           /\ k' = none
+                           /\ UNCHANGED <<todo, row, done, turn>>
                ELSE /\ IF row[1].type = "Wash"
                        THEN /\ pc' = "washed"
                             /\ loop' = loop
@@ -150,15 +151,16 @@ Walker_between ==
                        ELSE /\ IF 2 <= Len(row)
                                THEN /\ turn
                                     /\ IF row[2].type = "Dry"
-                                       THEN /\ sum' = Min({sum + row[2].minutes, 12})
-                                            /\ pc' = "dried"
-                                            /\ loop' = loop
-                                            /\ n' = n
-                                            /\ Walker_loop' = SubSeq(row, 3, Len(row))
-                                            /\ job' = row[2]
-                                            /\ Walker_loop_2' = none
-                                            /\ k' = none
-                                            /\ UNCHANGED <<todo, row, done, turn>>
+                                       THEN /\ LET new_sum_5 == Min({sum + row[2].minutes, 12})
+                                               IN  /\ sum' = new_sum_5
+                                                   /\ pc' = "dried"
+                                                   /\ loop' = loop
+                                                   /\ n' = n
+                                                   /\ Walker_loop' = SubSeq(row, 3, Len(row))
+                                                   /\ job' = row[2]
+                                                   /\ Walker_loop_2' = none
+                                                   /\ k' = none
+                                                   /\ UNCHANGED <<todo, row, done, turn>>
                                        ELSE /\ IF row[2].type = "Wash"
                                                THEN /\ pc' = "washed"
                                                     /\ loop' = loop
@@ -187,15 +189,16 @@ Walker_between ==
        ELSE /\ IF 2 <= Len(row)
                THEN /\ turn
                     /\ IF row[2].type = "Dry"
-                       THEN /\ sum' = Min({sum + row[2].minutes, 12})
-                            /\ pc' = "dried"
-                            /\ loop' = loop
-                            /\ n' = n
-                            /\ Walker_loop' = SubSeq(row, 3, Len(row))
-                            /\ job' = row[2]
-                            /\ Walker_loop_2' = none
-                            /\ k' = none
-                            /\ UNCHANGED <<todo, row, done, turn>>
+                       THEN /\ LET new_sum_8 == Min({sum + row[2].minutes, 12})
+                               IN  /\ sum' = new_sum_8
+                                   /\ pc' = "dried"
+                                   /\ loop' = loop
+                                   /\ n' = n
+                                   /\ Walker_loop' = SubSeq(row, 3, Len(row))
+                                   /\ job' = row[2]
+                                   /\ Walker_loop_2' = none
+                                   /\ k' = none
+                                   /\ UNCHANGED <<todo, row, done, turn>>
                        ELSE /\ IF row[2].type = "Wash"
                                THEN /\ pc' = "washed"
                                     /\ loop' = loop

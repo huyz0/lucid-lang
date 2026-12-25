@@ -38,9 +38,10 @@ Down ==
 
 Drop ==
     /\ flags # {}
-    /\ flags' = flags \ {Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]}
-    /\ on_' = Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]
-    /\ UNCHANGED <<a, b>>
+    /\ LET new_flags == flags \ {Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]}
+       IN  /\ flags' = new_flags
+           /\ on_' = Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]
+           /\ UNCHANGED <<a, b>>
 
 Next ==
     \/ Up

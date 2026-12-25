@@ -26,8 +26,9 @@ Init ==
 
 A ==
     /\ \E a \in s:
-         /\ s' = {b \in s: b # a} \cup {a}
-         /\ y' = a
+         /\ LET new_s == {b \in s: b # a} \cup {a}
+            IN  /\ s' = new_s
+                /\ y' = a
 
 B ==
     /\ y' = Sum([<<a_1, b>> \in ({a \in s: a > 0}) \X ({a \in s: a > 0}) |-> a_1])

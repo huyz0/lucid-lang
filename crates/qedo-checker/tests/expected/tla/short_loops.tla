@@ -34,22 +34,23 @@ Init ==
     /\ x = 0
 
 Span ==
-    /\ (0 \in span(lo, hi) => Assert((0 + 0) \in 0..30, "x would leave its type"))
-    /\ LET new_x == (IF 1 \in span(lo, hi) THEN (IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 2
-       IN  /\ (1 \in span(lo, hi) => Assert(((IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 1) \in 0..30, "x would leave its type"))
-           /\ LET new_x_1 == (IF 2 \in span(lo, hi) THEN new_x ELSE IF 1 \in span(lo, hi) THEN (IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 3
-              IN  /\ (2 \in span(lo, hi) => Assert(new_x \in 0..30, "x would leave its type"))
+    /\ LET all == span(lo, hi)
+       IN  /\ (0 \in all => Assert((0 + 0) \in 0..30, "x would leave its type"))
+           /\ (1 \in all => Assert(((IF 0 \in all THEN 0 + 0 ELSE 0) + 1) \in 0..30, "x would leave its type"))
+           /\ LET new_x == (IF 2 \in all THEN (IF 1 \in all THEN (IF 0 \in all THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in all THEN 0 + 0 ELSE 0) + 2 ELSE IF 1 \in all THEN (IF 0 \in all THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in all THEN 0 + 0 ELSE 0) + 3
+              IN  /\ (2 \in all => Assert(((IF 1 \in all THEN (IF 0 \in all THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in all THEN 0 + 0 ELSE 0) + 2) \in 0..30, "x would leave its type"))
                   /\ lo' = (lo + 1) % 4
-                  /\ x' = (IF 3 \in span(lo, hi) THEN new_x_1 ELSE IF 2 \in span(lo, hi) THEN new_x ELSE IF 1 \in span(lo, hi) THEN (IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in span(lo, hi) THEN 0 + 0 ELSE 0)
+                  /\ x' = (IF 3 \in all THEN new_x ELSE IF 2 \in all THEN (IF 1 \in all THEN (IF 0 \in all THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in all THEN 0 + 0 ELSE 0) + 2 ELSE IF 1 \in all THEN (IF 0 \in all THEN 0 + 0 ELSE 0) + 1 ELSE IF 0 \in all THEN 0 + 0 ELSE 0)
                   /\ UNCHANGED <<hi, l, s>>
 
 Rev ==
-    /\ LET new_x == IF (IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0) < 9 THEN ((IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0) * 3) + rev(l)[2] ELSE IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0
-       IN  /\ (1 <= Len(rev(l)) => Assert((IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0) \in 0..30, "x would leave its type"))
-           /\ LET new_x_1 == IF (IF 2 <= Len(rev(l)) THEN new_x ELSE IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0) < 9 THEN ((IF 2 <= Len(rev(l)) THEN new_x ELSE IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0) * 3) + rev(l)[3] ELSE IF 2 <= Len(rev(l)) THEN new_x ELSE IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0
-              IN  /\ (2 <= Len(rev(l)) => Assert(new_x \in 0..30, "x would leave its type"))
+    /\ LET all == rev(l)
+           new_x == IF (IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0) < 9 THEN ((IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0) * 3) + all[2] ELSE IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0
+       IN  /\ (1 <= Len(all) => Assert((IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0) \in 0..30, "x would leave its type"))
+           /\ LET new_x_1 == IF (IF 2 <= Len(all) THEN new_x ELSE IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0) < 9 THEN ((IF 2 <= Len(all) THEN new_x ELSE IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0) * 3) + all[3] ELSE IF 2 <= Len(all) THEN new_x ELSE IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0
+              IN  /\ (2 <= Len(all) => Assert(new_x \in 0..30, "x would leave its type"))
                   /\ l' = (IF Len(l) < 3 THEN Append(l, Len(l)) ELSE <<>>)
-                  /\ x' = (IF 3 <= Len(rev(l)) THEN new_x_1 ELSE IF 2 <= Len(rev(l)) THEN new_x ELSE IF 1 <= Len(rev(l)) THEN IF 0 < 9 THEN (0 * 3) + rev(l)[1] ELSE 0 ELSE 0)
+                  /\ x' = (IF 3 <= Len(all) THEN new_x_1 ELSE IF 2 <= Len(all) THEN new_x ELSE IF 1 <= Len(all) THEN IF 0 < 9 THEN (0 * 3) + all[1] ELSE 0 ELSE 0)
                   /\ UNCHANGED <<lo, hi, s>>
 
 Twice ==
@@ -95,9 +96,10 @@ Pairs ==
                                                                                              /\ \E new_x_14 \in {IF 15 <= Len(all) THEN new_x_12 ELSE IF 14 <= Len(all) THEN new_x_11 ELSE IF 13 <= Len(all) THEN new_x_10 ELSE IF 12 <= Len(all) THEN new_x_9 ELSE IF 11 <= Len(all) THEN new_x_8 ELSE IF 10 <= Len(all) THEN (IF 9 <= Len(all) THEN new_x_7 + all[9] ELSE new_x_7) + all[10] ELSE IF 9 <= Len(all) THEN new_x_7 + all[9] ELSE new_x_7}:
                                                                                                   /\ (14 <= Len(all) => Assert(new_x_11 \in 0..30, "x would leave its type"))
                                                                                                   /\ (15 <= Len(all) => Assert(new_x_12 \in 0..30, "x would leave its type"))
-                                                                                                  /\ hi' = size(s) + size({1, 2})
-                                                                                                  /\ x' = (IF 16 <= Len(all) THEN new_x_14 + all[16] ELSE new_x_14)
-                                                                                                  /\ UNCHANGED <<lo, l, s>>
+                                                                                                  /\ LET new_hi == size(s) + size({1, 2})
+                                                                                                     IN  /\ hi' = new_hi
+                                                                                                         /\ x' = (IF 16 <= Len(all) THEN new_x_14 + all[16] ELSE new_x_14)
+                                                                                                         /\ UNCHANGED <<lo, l, s>>
 
 Next ==
     \/ Span

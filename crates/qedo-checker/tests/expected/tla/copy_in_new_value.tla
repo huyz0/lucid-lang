@@ -43,9 +43,10 @@ Message(self) ==
 
 P_Record(self) ==
     /\ step[self] = 1
-    /\ hits' = (IF mk(self).by = "b" THEN hits + 1 ELSE hits)
-    /\ step' = [step EXCEPT ![self] = 2]
-    /\ UNCHANGED <<queue, leader, group, pair, m>>
+    /\ LET test == mk(self).by = "b"
+       IN  /\ hits' = (IF test THEN hits + 1 ELSE hits)
+           /\ step' = [step EXCEPT ![self] = 2]
+           /\ UNCHANGED <<queue, leader, group, pair, m>>
 
 Queue(self) ==
     /\ step[self] = 2 /\ Len(queue) < 2

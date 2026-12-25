@@ -50,10 +50,11 @@ Record(events, progress) ==
 
 Fill ==
     /\ \E q \in {0, 1}:
-         /\ held' = more_(held)
-         /\ rec' = [rec EXCEPT !.left = IF q = 1 THEN deep(more_(held)) ELSE 0]
-         /\ UNCHANGED <<m, busy, t, pc, wire, n, loop, i>>
-         /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Fill"]>>, FALSE)
+         /\ LET new_rec == IF q = 1 THEN deep(more_(held)) ELSE 0
+            IN  /\ held' = more_(held)
+                /\ rec' = [rec EXCEPT !.left = new_rec]
+                /\ UNCHANGED <<m, busy, t, pc, wire, n, loop, i>>
+                /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Fill"]>>, FALSE)
 
 Sender ==
     /\ \E p \in {[type |-> "Put", n |-> 0], [type |-> "Take"]}:

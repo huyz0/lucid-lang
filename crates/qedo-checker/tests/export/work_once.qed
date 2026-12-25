@@ -6,6 +6,11 @@ var n: 0..2 = 0
 var l: list of 0..2 max 3 = [0, 1, 2]
 var e: set of (0..5, 0..5) = {(i, i + 1) for i in 0..4}
 
+var big: int = 0
+var m: map 0..9 to bool = {k: false for k in 0..9}
+
+def turn(k: 0..3) = fold t from 0 for j in 1..5: (t + k + j) mod 4
+
 action InFold:
     when n < 2
     for i in 1..8:
@@ -30,6 +35,24 @@ action Pairs (fair):
     when n < 2 and len(closure(closure(closure(e)))) == 15
     for i in 1..6:
         x = min(max(min(max(x, i mod 3), 2), min(3, x)), max(x, 1))
+    n += 1
+action Calls (fair):
+    when n < 2
+    for i in 1..9:
+        x = turn(x)
+    n += 1
+action Ends (fair):
+    when n < 2
+    for i in 1..8:
+        if n == 0 or i != 3:
+            big = fold t from 0 for j in 1..8: max(t, big) + (1 if j == i else 0)
+    big = 0
+    n += 1
+action Places (fair):
+    when n < 2 and not m[0]
+    for i in 1..9:
+        m[choose k in 0..9: not m[k]] = true
+    m = {k: false for k in 0..9}
     n += 1
 
 expect "the end": eventually n == 2

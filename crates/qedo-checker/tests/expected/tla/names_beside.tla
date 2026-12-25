@@ -41,11 +41,11 @@ Down(self) ==
     /\ msg < 5
     /\ LET j_1 == msg % 3
            j_2 == msg % 2
-       IN  /\ \E new_msg_1 \in {(IF msg = 1 THEN (msg + j_1) - j_1 ELSE IF msg = 3 THEN (msg + j_2) - j_2 ELSE Min({Cardinality({j_3 \in 0..1: msg >= 2}), 2}) + (IF \A j_3 \in 0..1: j_3 < 2 THEN 0 ELSE 1)) + 1}:
-                /\ (msg = 1 => Assert(((msg + j_1) - j_1) \in 0..9, "msg would leave its type"))
-                /\ ((~(msg = 1) /\ msg = 3) => Assert(((msg + j_2) - j_2) \in 0..9, "msg would leave its type"))
-                /\ msg' = new_msg_1
-                /\ UNCHANGED <<j, new_msg>>
+           new_msg_1 == (IF msg = 1 THEN (msg + j_1) - j_1 ELSE IF msg = 3 THEN (msg + j_2) - j_2 ELSE Min({Cardinality({j_3 \in 0..1: msg >= 2}), 2}) + (IF \A j_3 \in 0..1: j_3 < 2 THEN 0 ELSE 1)) + 1
+       IN  /\ (msg = 1 => Assert(((msg + j_1) - j_1) \in 0..9, "msg would leave its type"))
+           /\ ((~(msg = 1) /\ msg = 3) => Assert(((msg + j_2) - j_2) \in 0..9, "msg would leave its type"))
+           /\ msg' = new_msg_1
+           /\ UNCHANGED <<j, new_msg>>
 
 Long(self) ==
     /\ msg < 5

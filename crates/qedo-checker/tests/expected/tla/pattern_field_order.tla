@@ -84,13 +84,13 @@ On_Col(self) ==
 On_x4(self) ==
     /\ c0[self] # <<>>
     /\ LET msg == Head(c0[self])
-       IN  /\ \E new_c0 \in {[q \in B |-> IF Len([c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q]) < 1 THEN Append([c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q], [type |-> "Ack"]) ELSE [c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q]]}:
-                /\ LET event == [kind |-> "receive", actor |-> "B", id |-> self, channel |-> "c0", msg |-> msg]
-                       test == event.kind = "receive" /\ event.actor = "A"
-                   IN  /\ c0' = new_c0
-                       /\ ms' = (IF test THEN ms \cup {event.id} ELSE ms)
-                       /\ UNCHANGED <<g, ks, fr, seen, mk, opt, steps, A_v, B_v, S_v, pc, mc>>
-                       /\ Record(<<event, [kind |-> "send", actor |-> "B", id |-> self, channel |-> "c0", msg |-> msg], [kind |-> "send", actor |-> "B", id |-> self, channel |-> "c0", msg |-> [type |-> "Ack"]]>>, FALSE)
+           new_c0 == [q \in B |-> IF Len([c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q]) < 1 THEN Append([c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q], [type |-> "Ack"]) ELSE [c0 EXCEPT ![self] = IF Len(Tail(c0[self])) < 1 THEN Append(Tail(c0[self]), msg) ELSE Tail(c0[self])][q]]
+           event == [kind |-> "receive", actor |-> "B", id |-> self, channel |-> "c0", msg |-> msg]
+           test == event.kind = "receive" /\ event.actor = "A"
+       IN  /\ c0' = new_c0
+           /\ ms' = (IF test THEN ms \cup {event.id} ELSE ms)
+           /\ UNCHANGED <<g, ks, fr, seen, mk, opt, steps, A_v, B_v, S_v, pc, mc>>
+           /\ Record(<<event, [kind |-> "send", actor |-> "B", id |-> self, channel |-> "c0", msg |-> msg], [kind |-> "send", actor |-> "B", id |-> self, channel |-> "c0", msg |-> [type |-> "Ack"]]>>, FALSE)
 
 Act5(self) ==
     /\ A_v[fr] > B_v[self]

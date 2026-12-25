@@ -92,13 +92,15 @@ Actor2_process ==
     \/ Actor2_s15
 
 Act18 ==
-    /\ LET new_v6 == IF Len(IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6) < 2 THEN Append(IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6, Min({Max({w10, 0}), 1})) ELSE IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6
-       IN  /\ Assert(Len((IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6)) <= 2 /\ (IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6) \in Seq(0..1), "v6 would leave its type")
-           /\ LET test == \E x20 \in {"red", "green"}: 0 # w10
-              IN  /\ v6' = new_v6
-                  /\ w10' = (IF test THEN IF 2 \notin {0, 2} THEN Min({Max({2, 1}), 2}) ELSE w10 ELSE w10)
-                  /\ UNCHANGED <<v7, v8, v9, pc, net11>>
-                  /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> 1, name |-> "Act18"]>>, FALSE)
+    /\ LET new_v6 == IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6
+       IN  /\ \E new_v6_1 \in {IF Len(new_v6) < 2 THEN Append(new_v6, Min({Max({w10, 0}), 1})) ELSE new_v6}:
+                /\ Assert(Len(new_v6) <= 2 /\ new_v6 \in Seq(0..1), "v6 would leave its type")
+                /\ LET test == \E x20 \in {"red", "green"}: 0 # w10
+                       new_w10 == IF 2 \notin {0, 2} THEN Min({Max({2, 1}), 2}) ELSE w10
+                   IN  /\ v6' = new_v6_1
+                       /\ w10' = (IF test THEN new_w10 ELSE w10)
+                       /\ UNCHANGED <<v7, v8, v9, pc, net11>>
+                       /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> 1, name |-> "Act18"]>>, FALSE)
 
 Duplicate ==
     /\ Len(net11) < 1

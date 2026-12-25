@@ -49,8 +49,9 @@ Act8 ==
     /\ (3 >= v5 => v6 # v6)
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act8"]
            test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
+           new_seen == Min({seen + 1, 2})
        IN  /\ v6' = "red"
-           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+           /\ seen' = (IF test THEN new_seen ELSE seen)
            /\ UNCHANGED <<v5, w7, crashed>>
            /\ Record(<<event>>, FALSE)
 

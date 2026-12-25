@@ -9,6 +9,11 @@ Min(set) ==
     CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 Max(set) ==
     CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+\* The first element of a sequence that fits. SubSeq computes all elements.
+First(seq, Fits(_)) ==
+    CHOOSE x \in {
+        s[CHOOSE i \in DOMAIN s: Fits(s[i]) /\ \A j \in 1..(i - 1): ~Fits(s[j])]:
+            s \in {SubSeq(seq, 1, Len(seq))}}: TRUE
 \* The last of the results: each comes from the one before and an element.
 Fold(seq, start, Step(_, _)) ==
     CHOOSE x \in {
@@ -30,20 +35,26 @@ Closure(set) ==
                 <<R, {<<q[1][1], q[2][2]>>: q \in {q \in R \X R: q[1][2] = q[2][1]}}>>:
                     R \in {set}}}: TRUE
 
-VARIABLES x, n, l, e
-vars == <<x, n, l, e>>
+VARIABLES x, n, l, e, big, m
+vars == <<x, n, l, e, big, m>>
+
+turn(k) == Fold([i \in 1..5 |-> i], 0, LAMBDA t, j: ((t + k) + j) % 4)
 
 TypeOK ==
     /\ x \in 0..3
     /\ n \in 0..2
     /\ Len(l) <= 3 /\ l \in Seq(0..2)
     /\ e \in SUBSET ((0..5) \X (0..5))
+    /\ big \in Int
+    /\ m \in [0..9 -> BOOLEAN]
 
 Init ==
     /\ x = 0
     /\ n = 0
     /\ l = <<0, 1, 2>>
     /\ e = {<<x_1, x_1 + 1>>: x_1 \in 0..4}
+    /\ big = 0
+    /\ m = [x_1 \in 0..9 |-> FALSE]
 
 InFold ==
     /\ n < 2
@@ -64,7 +75,7 @@ InFold ==
                                                     /\ Assert(new_x_6 \in 0..3, "x would leave its type")
                                                     /\ x' = new_x_7
                                                     /\ n' = n + 1
-                                                    /\ UNCHANGED <<l, e>>
+                                                    /\ UNCHANGED <<l, e, big, m>>
 
 InSum ==
     /\ n < 2
@@ -78,7 +89,7 @@ InSum ==
                                            IN  /\ \E new_x_7 \in {Sum([j \in 1..4 |-> IF (j + 8 >= 0 /\ j <= 4 /\ j * 8 < 1000000) THEN (new_x_6 + j) % 4 ELSE 0]) % 4}:
                                                     /\ x' = new_x_7
                                                     /\ n' = n + 1
-                                                    /\ UNCHANGED <<l, e>>
+                                                    /\ UNCHANGED <<l, e, big, m>>
 
 Lists ==
     /\ n < 2
@@ -123,7 +134,7 @@ Lists ==
                                                                                                                             /\ Assert(Len(new_l_18) <= 3 /\ new_l_18 \in Seq(0..2), "l would leave its type")
                                                                                                                             /\ n' = n + 1
                                                                                                                             /\ l' = new_l_19
-                                                                                                                            /\ UNCHANGED <<x, e>>
+                                                                                                                            /\ UNCHANGED <<x, e, big, m>>
 
 Short ==
     /\ n < 2
@@ -144,16 +155,90 @@ Short ==
                                                     /\ Assert(new_x_6 \in 0..3, "x would leave its type")
                                                     /\ x' = new_x_7
                                                     /\ n' = n + 1
-                                                    /\ UNCHANGED <<l, e>>
+                                                    /\ UNCHANGED <<l, e, big, m>>
 
 Pairs ==
     /\ n < 2 /\ Cardinality(Closure(Closure(Closure(e)))) = 15
-    /\ LET new_x == Min({Max({Min({Max({Min({Max({Min({Max({x, 1 % 3}), 2}), Min({3, x})}), Max({x, 1})}), 2 % 3}), 2}), Min({3, Min({Max({Min({Max({x, 1 % 3}), 2}), Min({3, x})}), Max({x, 1})})})}), Max({Min({Max({Min({Max({x, 1 % 3}), 2}), Min({3, x})}), Max({x, 1})}), 1})})
-           new_x_1 == Min({Max({Min({Max({Min({Max({Min({Max({new_x, 3 % 3}), 2}), Min({3, new_x})}), Max({new_x, 1})}), 4 % 3}), 2}), Min({3, Min({Max({Min({Max({new_x, 3 % 3}), 2}), Min({3, new_x})}), Max({new_x, 1})})})}), Max({Min({Max({Min({Max({new_x, 3 % 3}), 2}), Min({3, new_x})}), Max({new_x, 1})}), 1})})
-       IN  /\ \E new_x_2 \in {Min({Max({Min({Max({Min({Max({Min({Max({new_x_1, 5 % 3}), 2}), Min({3, new_x_1})}), Max({new_x_1, 1})}), 6 % 3}), 2}), Min({3, Min({Max({Min({Max({new_x_1, 5 % 3}), 2}), Min({3, new_x_1})}), Max({new_x_1, 1})})})}), Max({Min({Max({Min({Max({new_x_1, 5 % 3}), 2}), Min({3, new_x_1})}), Max({new_x_1, 1})}), 1})})}:
-                /\ x' = new_x_2
-                /\ n' = n + 1
-                /\ UNCHANGED <<l, e>>
+    /\ LET new_x == Min({Max({Min({Max({x, 1 % 3}), 2}), Min({3, x})}), Max({x, 1})})
+       IN  /\ \E new_x_1 \in {Min({Max({Min({Max({new_x, 2 % 3}), 2}), Min({3, new_x})}), Max({new_x, 1})})}:
+                /\ LET new_x_2 == Min({Max({Min({Max({new_x_1, 3 % 3}), 2}), Min({3, new_x_1})}), Max({new_x_1, 1})})
+                   IN  /\ \E new_x_3 \in {Min({Max({Min({Max({new_x_2, 4 % 3}), 2}), Min({3, new_x_2})}), Max({new_x_2, 1})})}:
+                            /\ LET new_x_4 == Min({Max({Min({Max({new_x_3, 5 % 3}), 2}), Min({3, new_x_3})}), Max({new_x_3, 1})})
+                               IN  /\ \E new_x_5 \in {Min({Max({Min({Max({new_x_4, 6 % 3}), 2}), Min({3, new_x_4})}), Max({new_x_4, 1})})}:
+                                        /\ x' = new_x_5
+                                        /\ n' = n + 1
+                                        /\ UNCHANGED <<l, e, big, m>>
+
+Calls ==
+    /\ n < 2
+    /\ LET new_x == turn(x)
+       IN  /\ \E new_x_1 \in {turn(new_x)}:
+                /\ Assert(new_x \in 0..3, "x would leave its type")
+                /\ LET new_x_2 == turn(new_x_1)
+                   IN  /\ Assert(new_x_1 \in 0..3, "x would leave its type")
+                       /\ \E new_x_3 \in {turn(new_x_2)}:
+                            /\ Assert(new_x_2 \in 0..3, "x would leave its type")
+                            /\ LET new_x_4 == turn(new_x_3)
+                               IN  /\ Assert(new_x_3 \in 0..3, "x would leave its type")
+                                   /\ \E new_x_5 \in {turn(new_x_4)}:
+                                        /\ Assert(new_x_4 \in 0..3, "x would leave its type")
+                                        /\ LET new_x_6 == turn(new_x_5)
+                                           IN  /\ Assert(new_x_5 \in 0..3, "x would leave its type")
+                                               /\ \E new_x_7 \in {turn(new_x_6)}:
+                                                    /\ Assert(new_x_6 \in 0..3, "x would leave its type")
+                                                    /\ LET new_x_8 == turn(new_x_7)
+                                                       IN  /\ Assert(new_x_7 \in 0..3, "x would leave its type")
+                                                           /\ x' = new_x_8
+                                                           /\ n' = n + 1
+                                                           /\ UNCHANGED <<l, e, big, m>>
+
+Ends ==
+    /\ n < 2
+    /\ LET new_big == Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, big}) + (IF j = 1 THEN 1 ELSE 0))
+       IN  /\ IF (n = 0 \/ 1 # 3) => new_big \in -8..8
+              THEN /\ \E new_big_1 \in {IF (n = 0 \/ 2 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 2 THEN 1 ELSE 0)) ELSE none}:
+                        /\ IF (n = 0 \/ 2 # 3) => new_big_1 \in -8..8
+                           THEN /\ \E new_big_2 \in {IF (n = 0 \/ 3 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 3 THEN 1 ELSE 0)) ELSE none}:
+                                     /\ IF (n = 0 \/ 3 # 3) => new_big_2 \in -8..8
+                                        THEN /\ \E new_big_3 \in {IF (n = 0 \/ 4 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 4 THEN 1 ELSE 0)) ELSE none}:
+                                                  /\ IF (n = 0 \/ 4 # 3) => new_big_3 \in -8..8
+                                                     THEN /\ \E new_big_4 \in {IF (n = 0 \/ 5 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 5 THEN 1 ELSE 0)) ELSE none}:
+                                                               /\ IF (n = 0 \/ 5 # 3) => new_big_4 \in -8..8
+                                                                  THEN /\ \E new_big_5 \in {IF (n = 0 \/ 6 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 5 # 3 THEN new_big_4 ELSE IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 6 THEN 1 ELSE 0)) ELSE none}:
+                                                                            /\ IF (n = 0 \/ 6 # 3) => new_big_5 \in -8..8
+                                                                               THEN /\ \E new_big_6 \in {IF (n = 0 \/ 7 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 6 # 3 THEN new_big_5 ELSE IF n = 0 \/ 5 # 3 THEN new_big_4 ELSE IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 7 THEN 1 ELSE 0)) ELSE none}:
+                                                                                         /\ IF (n = 0 \/ 7 # 3) => new_big_6 \in -8..8
+                                                                                            THEN /\ \E new_big_7 \in {IF (n = 0 \/ 8 # 3) THEN Fold([i \in 1..8 |-> i], 0, LAMBDA t, j: Max({t, IF n = 0 \/ 7 # 3 THEN new_big_6 ELSE IF n = 0 \/ 6 # 3 THEN new_big_5 ELSE IF n = 0 \/ 5 # 3 THEN new_big_4 ELSE IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big}) + (IF j = 8 THEN 1 ELSE 0)) ELSE none}:
+                                                                                                      /\ LET new_big_8 == IF n = 0 \/ 8 # 3 THEN new_big_7 ELSE IF n = 0 \/ 7 # 3 THEN new_big_6 ELSE IF n = 0 \/ 6 # 3 THEN new_big_5 ELSE IF n = 0 \/ 5 # 3 THEN new_big_4 ELSE IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big
+                                                                                                             new_big_9 == IF n = 0 \/ 8 # 3 THEN new_big_7 ELSE IF n = 0 \/ 7 # 3 THEN new_big_6 ELSE IF n = 0 \/ 6 # 3 THEN new_big_5 ELSE IF n = 0 \/ 5 # 3 THEN new_big_4 ELSE IF n = 0 \/ 4 # 3 THEN new_big_3 ELSE IF n = 0 \/ 3 # 3 THEN new_big_2 ELSE IF n = 0 \/ 2 # 3 THEN new_big_1 ELSE IF n = 0 \/ 1 # 3 THEN new_big ELSE big
+                                                                                                         IN  /\ IF (n = 0 \/ 8 # 3) => new_big_7 \in -8..8
+                                                                                                                THEN /\ n' = n + 1
+                                                                                                                     /\ big' = 0
+                                                                                                                     /\ UNCHANGED <<x, l, e, m>>
+                                                                                                                ELSE UNCHANGED vars
+                                                                                            ELSE UNCHANGED vars
+                                                                               ELSE UNCHANGED vars
+                                                                  ELSE UNCHANGED vars
+                                                     ELSE UNCHANGED vars
+                                        ELSE UNCHANGED vars
+                           ELSE UNCHANGED vars
+              ELSE UNCHANGED vars
+
+Places ==
+    /\ n < 2 /\ ~m[0]
+    /\ LET at == First([i \in 1..10 |-> i - 1], LAMBDA k: ~m[k])
+       IN  /\ \E at_1 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE][k])}:
+                /\ \E at_2 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE][k])}:
+                     /\ \E at_3 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE][k])}:
+                          /\ \E at_4 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE, ![at_3] = TRUE][k])}:
+                               /\ \E at_5 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE, ![at_3] = TRUE, ![at_4] = TRUE][k])}:
+                                    /\ \E at_6 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE, ![at_3] = TRUE, ![at_4] = TRUE, ![at_5] = TRUE][k])}:
+                                         /\ \E at_7 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE, ![at_3] = TRUE, ![at_4] = TRUE, ![at_5] = TRUE, ![at_6] = TRUE][k])}:
+                                              /\ \E at_8 \in {First([i \in 1..10 |-> i - 1], LAMBDA k: ~[m EXCEPT ![at] = TRUE, ![at_1] = TRUE, ![at_2] = TRUE, ![at_3] = TRUE, ![at_4] = TRUE, ![at_5] = TRUE, ![at_6] = TRUE, ![at_7] = TRUE][k])}:
+                                                   /\ LET new_m == [k \in 0..9 |-> FALSE]
+                                                      IN  /\ n' = n + 1
+                                                          /\ m' = new_m
+                                                          /\ UNCHANGED <<x, l, e, big>>
 
 Next ==
     \/ InFold
@@ -161,6 +246,9 @@ Next ==
     \/ Lists
     \/ Short
     \/ Pairs
+    \/ Calls
+    \/ Ends
+    \/ Places
 
 Fairness ==
     /\ WF_vars(InFold)
@@ -168,6 +256,9 @@ Fairness ==
     /\ WF_vars(Lists)
     /\ WF_vars(Short)
     /\ WF_vars(Pairs)
+    /\ WF_vars(Calls)
+    /\ WF_vars(Ends)
+    /\ WF_vars(Places)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
