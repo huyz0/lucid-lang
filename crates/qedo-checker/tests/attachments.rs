@@ -267,7 +267,7 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     );
     p.cli(&["bind", "bank.qed", "--model", "Bank"], false);
     p.cli(&["bind", "bank.qed", "bank.go", "--attach", "extra"], false);
-    for name in ["Bank model", "", "2banks"] {
+    for name in ["", "2banks", "Bank model"] {
         p.write(
             "bank.qed",
             &MODEL.replace("\"Bank\"", &format!("\"{name}\"")),
