@@ -97,6 +97,12 @@ for (const page of [
   "cases/charge-twice",
   "cases/old-price",
   "cases/old-answer",
+  "cases/same-page",
+  "cases/missed-message",
+  "cases/nobody-left",
+  "cases/last-seat",
+  "cases/cancel-first",
+  "cases/one-in-charge",
   "generated/go",
   "generated/jvm",
   "generated/rust",
@@ -106,7 +112,7 @@ for (const page of [
   const text = readFileSync(file, "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     // Models that the case itself is about are only on the page.
-    if (/^(robot|price-tag|typing)\.qed$/.test(title)) continue;
+    if (/^(robot|price-tag|typing|party|chat|team|seat|pizza|report)\.qed$/.test(title)) continue;
     const same = sources.some(
       (file) =>
         file.replaceAll("\\", "/").endsWith(`/${title}`) &&
@@ -116,7 +122,7 @@ for (const page of [
     files++;
   }
 }
-assert.equal(files, 45);
+assert.equal(files, 77);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");

@@ -1,0 +1,13 @@
+model "The last admin"
+
+var admins: set of 1..2 = {1, 2}
+
+actor Admin count 2:
+    action leave:
+        when me.id in admins and len(admins) > 1
+        admins = without(admins, me.id)
+
+done when len(admins) == 1
+
+expect "somebody is left": always len(admins) >= 1
+expect "an admin can leave": possible len(admins) == 1

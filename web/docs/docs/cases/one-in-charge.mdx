@@ -3,6 +3,9 @@ slug: /cases/one-in-charge
 sidebar_label: Only one in charge
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Only one in charge
 
 **Use this when** several servers could do a job, but only one should: write the report of the day, tidy up, load data from another company. They use a lock that runs out by itself, often called a **lease**.
@@ -203,12 +206,510 @@ This is a cousin of [Don’t lose a job](lost-job.mdx). There, one job must coun
 
 ## Check your code
 
-You don’t need a slow server for this. In a test, save a report with turn 2, and then another one with turn 1. The first one must still be there, and your method must say that the second one was refused.
+You don’t need a slow server for this. In a small test, save a report with turn 2, and then another one with turn 1. The first one must still be there, and your method must say that the second one was refused.
+
+### With the lock
+
+[Finding a race](../workflows/find-a-race.mdx) can also run two servers and the clock in every order. Its model has one `action` for each step:
+
+```qedo title="day-report.qed"
+model "The report, one step at a time"
+
+var turn: 0..2 = 0
+var free: bool = true
+var report: 0..2 = 0
+
+actor Server count 2:
+    var mine: 0..2 = 0
+
+    action take_lock:
+        when free and mine == 0
+        free = false
+        turn += 1
+        mine = turn
+
+    action write:
+        when mine > 0
+        if mine >= report:
+            report = mine
+        if mine == turn:
+            free = true
+
+action time_is_up:
+    when not free
+    free = true
+
+expect "no old report over a new one": always report >= was report
+expect "the new report can be there": possible report == 2
+```
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="report_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+// A Database has the lock, and the report with the turn that wrote it.
+type Database struct {
+	lock         sync.Mutex // Makes each step one step, like a transaction.
+	turn, report int
+	free         bool
+	diary        *qedo.Tracer
+}
+
+// Work is what one server does: it takes its turn, and writes the report.
+func (d *Database) Work(server int) int {
+	d.diary.Checkpoint(server) // The others may come in here.
+	mine := d.takeLock(server)
+	if mine == 0 {
+		return 0
+	}
+	d.diary.Checkpoint(server) // And here, while the server is slow.
+	d.write(server, mine)
+	return 2
+}
+
+func (d *Database) takeLock(server int) int {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+	if !d.free {
+		return 0
+	}
+	d.free = false
+	d.turn++
+	d.log(d.diary.Step("take_lock").Actor("Server", server))
+	return d.turn
+}
+
+func (d *Database) write(server, mine int) {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+	if mine >= d.report {
+		d.report = mine
+	}
+	if mine == d.turn {
+		d.free = true
+	}
+	d.log(d.diary.Step("write").Actor("Server", server))
+}
+
+func (d *Database) TimeIsUp() bool {
+	d.diary.Checkpoint(3)
+	d.lock.Lock()
+	defer d.lock.Unlock()
+	if d.free {
+		return false
+	}
+	d.free = true
+	d.log(d.diary.Step("time_is_up"))
+	return true
+}
+
+func (d *Database) log(entry *qedo.Event) {
+	entry.Set("turn", d.turn).Set("free", d.free).Set("report", d.report).Emit()
+}
+
+func TestDayReport(t *testing.T) {
+	qedo.Explore(t, "day-report.qed", func(diary *qedo.Tracer) qedo.System {
+		database := &Database{free: true, diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				{Name: "Server 1", Run: func() int { return database.Work(1) }},
+				{Name: "Server 2", Run: func() int { return database.Work(2) }},
+				qedo.OneStep("Clock", database.TimeIsUp),
+			},
+			State: func() map[string]any {
+				return map[string]any{
+					"turn": database.turn, "free": database.free, "report": database.report,
+				}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/report.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::{Event, Tracer};
+use serde_json::json;
+use std::sync::Mutex;
+
+/// The lock, and the report with the turn that wrote it.
+struct Tables {
+    turn: i64,
+    free: bool,
+    report: i64,
+}
+
+struct Database {
+    tables: Mutex<Tables>, // Makes each step one step, like a transaction.
+    diary: Tracer,
+}
+
+impl Database {
+    /// What one server does: it takes its turn, and writes the report.
+    fn work(&self, server: u32) -> usize {
+        self.diary.checkpoint(server); // The others may come in here.
+        let Some(mine) = self.take_lock(server) else {
+            return 0;
+        };
+        self.diary.checkpoint(server); // And here, while the server is slow.
+        self.write(server, mine);
+        2
+    }
+
+    fn take_lock(&self, server: u32) -> Option<i64> {
+        let mut tables = self.tables.lock().unwrap();
+        if !tables.free {
+            return None;
+        }
+        tables.free = false;
+        tables.turn += 1;
+        log(self.diary.step("take_lock").actor("Server", server), &tables);
+        Some(tables.turn)
+    }
+
+    fn write(&self, server: u32, mine: i64) {
+        let mut tables = self.tables.lock().unwrap();
+        if mine >= tables.report {
+            tables.report = mine;
+        }
+        if mine == tables.turn {
+            tables.free = true;
+        }
+        log(self.diary.step("write").actor("Server", server), &tables);
+    }
+
+    fn time_is_up(&self) -> bool {
+        self.diary.checkpoint(3);
+        let mut tables = self.tables.lock().unwrap();
+        if tables.free {
+            return false;
+        }
+        tables.free = true;
+        log(self.diary.step("time_is_up"), &tables);
+        true
+    }
+}
+
+fn log(entry: Event, tables: &Tables) {
+    let entry = entry.state("turn", tables.turn).state("free", tables.free);
+    entry.state("report", tables.report).emit();
+}
+
+#[test]
+fn day_report() {
+    let new_database = |diary| {
+        let tables = Mutex::new(Tables { turn: 0, free: true, report: 0 });
+        let state = |database: &Database| {
+            let tables = database.tables.lock().unwrap();
+            json!({"turn": tables.turn, "free": tables.free, "report": tables.report})
+        };
+        System::new(Database { tables, diary }, state)
+            .call("Server 1", |database| database.work(1))
+            .call("Server 2", |database| database.work(2))
+            .call("Clock", |database| database.time_is_up())
+    };
+    explore("day-report.qed", new_database, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="report.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** The database: the lock, and the report with the turn that wrote it. */
+class Database {
+  turn = 0;
+  free = true;
+  report = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** What one server does: it takes the lock, and writes the report. */
+  async work(server: number): Promise<number> {
+    await this.diary.checkpoint(server); // The others may come in here.
+    if (!this.free) return 0;
+    this.free = false;
+    const mine = ++this.turn;
+    this.log("take_lock", server);
+    await this.diary.checkpoint(server); // And here, while the server is slow.
+    // One step, because both are in the same database:
+    if (mine >= this.report) {
+      this.report = mine;
+    }
+    if (mine === this.turn) {
+      this.free = true;
+    }
+    this.log("write", server);
+    return 2;
+  }
+
+  async timeIsUp(): Promise<boolean> {
+    await this.diary.checkpoint(3);
+    if (this.free) return false;
+    this.free = true;
+    this.log("time_is_up");
+    return true;
+  }
+
+  log(step: string, server?: number) {
+    const event = this.diary.step(step);
+    if (server) event.actor("Server", server);
+    event.set("turn", this.turn).set("free", this.free).set("report", this.report).emit();
+  }
+}
+
+it("never puts an old report over a new one", async () => {
+  await explore("day-report.qed", (diary) => {
+    const database = new Database(diary);
+    return {
+      calls: {
+        "Server 1": () => database.work(1),
+        "Server 2": () => database.work(2),
+        Clock: () => database.timeIsUp(),
+      },
+      state: () => ({ turn: database.turn, free: database.free, report: database.report }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/ReportTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ReportTest {
+  /** Has the lock, and the report with the turn that wrote it. */
+  static class Database {
+    int turn = 0;
+    boolean free = true;
+    int report = 0;
+    final Tracer diary;
+
+    Database(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** What one server does: it takes its turn, and writes the report. */
+    int work(int server) {
+      diary.checkpoint(server); // The others may come in here.
+      int mine = takeLock(server);
+      if (mine == 0) return 0;
+      diary.checkpoint(server); // And here, while the server is slow.
+      write(server, mine);
+      return 2;
+    }
+
+    // Synchronized makes each step one step, like a transaction.
+    synchronized int takeLock(int server) {
+      if (!free) return 0;
+      free = false;
+      turn++;
+      log(diary.step("take_lock").actor("Server", server));
+      return turn;
+    }
+
+    synchronized void write(int server, int mine) {
+      if (mine >= report) {
+        report = mine;
+      }
+      if (mine == turn) {
+        free = true;
+      }
+      log(diary.step("write").actor("Server", server));
+    }
+
+    boolean timeIsUp() {
+      diary.checkpoint(3);
+      synchronized (this) {
+        if (free) return false;
+        free = true;
+        log(diary.step("time_is_up"));
+        return true;
+      }
+    }
+
+    void log(Tracer.Event entry) {
+      entry.set("turn", turn).set("free", free).set("report", report).emit();
+    }
+  }
+
+  @Test
+  void dayReport() {
+    Explore.explore("day-report.qed", diary -> {
+      var database = new Database(diary);
+      return new Explore.Calls(
+              () -> Map.of(
+                  "turn", database.turn, "free", database.free, "report", database.report))
+          .steps("Server 1", () -> database.work(1))
+          .steps("Server 2", () -> database.work(2))
+          .call("Clock", () -> database.timeIsUp());
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/ReportTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class ReportTest {
+    /** Has the lock, and the report with the turn that wrote it. */
+    class Database(val diary: Tracer) {
+        var turn = 0
+        var free = true
+        var report = 0
+
+        /** What one server does: it takes its turn, and writes the report. */
+        fun work(server: Int): Int {
+            diary.checkpoint(server) // The others may come in here.
+            val mine = takeLock(server) ?: return 0
+            diary.checkpoint(server) // And here, while the server is slow.
+            write(server, mine)
+            return 2
+        }
+
+        // Synchronized makes each step one step, like a transaction.
+        @Synchronized
+        private fun takeLock(server: Int): Int? {
+            if (!free) return null
+            free = false
+            turn++
+            log(diary.step("take_lock").actor("Server", server))
+            return turn
+        }
+
+        @Synchronized
+        private fun write(server: Int, mine: Int) {
+            if (mine >= report) {
+                report = mine
+            }
+            if (mine == turn) {
+                free = true
+            }
+            log(diary.step("write").actor("Server", server))
+        }
+
+        fun timeIsUp(): Boolean {
+            diary.checkpoint(3)
+            synchronized(this) {
+                if (free) return false
+                free = true
+                log(diary.step("time_is_up"))
+                return true
+            }
+        }
+
+        private fun log(entry: Tracer.Event) {
+            entry.set("turn", turn).set("free", free).set("report", report).emit()
+        }
+    }
+
+    @Test
+    fun dayReport() {
+        Explore.explore("day-report.qed") { diary ->
+            val database = Database(diary)
+            Explore.Calls {
+                mapOf(
+                    "turn" to database.turn,
+                    "free" to database.free,
+                    "report" to database.report,
+                )
+            }
+                .steps("Server 1") { database.work(1) }
+                .steps("Server 2") { database.work(2) }
+                .call("Clock") { database.timeIsUp() }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the others can come in. The second one is the moment when the server stands still.
+- A server that finds the lock taken does nothing and returns 0. Otherwise it returns 2, for two steps of the model. (In Java and Kotlin, such a call needs `steps` in place of `call`.)
+- Saving the report and giving the lock back are one step here, as in one transaction. That keeps the test small.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run DayReport .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test report
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run report.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests ReportTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests ReportTest
+```
+
+</TabItem>
+</Tabs>
+
+All 380 orders pass. Now write without comparing: change the condition `mine >= report` to `true`, and run it again:
+
+```text
+explore: 30 of 380 orders fail.
+```
+
+In the first of them, server 1 takes the lock, its time runs out, server 2 writes the new report, and then server 1 writes the old one.
 
 ## Try it yourself
 
 1. In the first model, delete the action `TimeIsUp`. Does the rule hold? Why do we need `TimeIsUp` anyway?
-2. In the last model, the server may write if its number is greater than the last one **or the same**. When would the same number come twice?
+2. In the model of [the fix](#the-fix-show-your-number), the server may write if its number is greater than the last one **or the same**. When would the same number come twice?
 
 <details>
 <summary>Answers</summary>

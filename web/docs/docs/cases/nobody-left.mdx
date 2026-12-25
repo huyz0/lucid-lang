@@ -3,6 +3,9 @@ slug: /cases/nobody-left
 sidebar_label: Keep the last admin
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Keep the last admin
 
 **Use this when** a rule is about several rows together: at least one admin, no more than ten guests, never less than zero on two accounts together.
@@ -167,7 +170,336 @@ You can see it with your own eyes. Open two windows with `psql`, and in both beg
 1. **Without the lock:** take `FOR UPDATE` out of the `SELECT` from above, and run it in both windows. Both show Ana and Ben. Now remove Ana in the first window and Ben in the second, and end both with `COMMIT;`. Both work, and nobody is left.
 2. **With the lock:** make both admins again, and do the same with `FOR UPDATE`. The second window waits at its `SELECT`. Remove Ana in the first window and end it with `COMMIT;`. Now the second window goes on, and it shows only Ben. Your program counts one admin and says no.
 
-In a test, let two threads do it at the same time, many times over. A test can be lucky, so keep the model beside it.
+### In a test
+
+If a test only starts two threads, it is lucky most of the time. [Finding a race](../workflows/find-a-race.mdx) tries every order instead. Its model has one `action` for the whole method, because nobody may come in between:
+
+```qedo title="last-admin.qed"
+model "The last admin"
+
+var admins: set of 1..2 = {1, 2}
+
+actor Admin count 2:
+    action leave:
+        when me.id in admins and len(admins) > 1
+        admins = without(admins, me.id)
+
+done when len(admins) == 1
+
+expect "somebody is left": always len(admins) >= 1
+expect "an admin can leave": possible len(admins) == 1
+```
+
+`me.id` is the number of the admin who leaves, 1 or 2.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="admin_test.go"
+package cases
+
+import (
+	"slices"
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type Team struct {
+	lock   sync.Mutex
+	admins []int
+	diary  *qedo.Tracer
+}
+
+// Leave lets an admin leave, but never the last one.
+func (t *Team) Leave(admin int) bool {
+	t.diary.Checkpoint(admin) // The other one may come in here.
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	enough := len(t.admins) > 1
+	if !enough {
+		return false
+	}
+	t.admins = slices.DeleteFunc(t.admins, func(other int) bool { return other == admin })
+	t.diary.Step("leave").Actor("Admin", admin).Set("admins", t.admins).Emit()
+	return true
+}
+
+func TestLastAdmin(t *testing.T) {
+	qedo.Explore(t, "last-admin.qed", func(diary *qedo.Tracer) qedo.System {
+		team := &Team{admins: []int{1, 2}, diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				qedo.OneStep("Admin 1", func() bool { return team.Leave(1) }),
+				qedo.OneStep("Admin 2", func() bool { return team.Leave(2) }),
+			},
+			State: func() map[string]any { return map[string]any{"admins": team.admins} },
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/admin.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+struct Team {
+    admins: Mutex<Vec<u32>>,
+    diary: Tracer,
+}
+
+impl Team {
+    /// Lets an admin leave, but never the last one.
+    fn leave(&self, admin: u32) -> bool {
+        self.diary.checkpoint(admin); // The other one may come in here.
+        let mut admins = self.admins.lock().unwrap();
+        let enough = admins.len() > 1;
+        if !enough {
+            return false;
+        }
+        admins.retain(|other| *other != admin);
+        self.diary.step("leave").actor("Admin", admin).state("admins", &*admins).emit();
+        true
+    }
+}
+
+#[test]
+fn last_admin() {
+    let new_team = |diary| {
+        let admins = Mutex::new(vec![1, 2]);
+        let state = |team: &Team| json!({"admins": *team.admins.lock().unwrap()});
+        System::new(Team { admins, diary }, state)
+            .call("Admin 1", |team| team.leave(1))
+            .call("Admin 2", |team| team.leave(2))
+    };
+    explore("last-admin.qed", new_team, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="admin.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+class Team {
+  admins = [1, 2];
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Lets an admin leave, but never the last one. */
+  async leave(admin: number): Promise<boolean> {
+    await this.diary.checkpoint(admin); // The other one may come in here.
+    const enough = this.admins.length > 1;
+    if (!enough) return false;
+    this.admins = this.admins.filter((other) => other !== admin);
+    this.diary.step("leave").actor("Admin", admin).set("admins", this.admins).emit();
+    return true;
+  }
+}
+
+it("keeps an admin when both leave at once", async () => {
+  await explore("last-admin.qed", (diary) => {
+    const team = new Team(diary);
+    return {
+      calls: { "Admin 1": () => team.leave(1), "Admin 2": () => team.leave(2) },
+      state: () => ({ admins: team.admins }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/AdminTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+class AdminTest {
+  static class Team {
+    final Set<Integer> admins = new TreeSet<>(Set.of(1, 2));
+    final Tracer diary;
+
+    Team(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Lets an admin leave, but never the last one. */
+    boolean leave(int admin) {
+      diary.checkpoint(admin); // The other one may come in here.
+      synchronized (this) {
+        boolean enough = admins.size() > 1;
+        if (!enough) return false;
+        admins.remove(admin);
+        diary.step("leave").actor("Admin", admin).set("admins", admins).emit();
+        return true;
+      }
+    }
+  }
+
+  @Test
+  void lastAdmin() {
+    Explore.explore("last-admin.qed", diary -> {
+      var team = new Team(diary);
+      return new Explore.Calls(() -> Map.of("admins", team.admins))
+          .call("Admin 1", () -> team.leave(1))
+          .call("Admin 2", () -> team.leave(2));
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/AdminTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class AdminTest {
+    class Team(val diary: Tracer) {
+        val admins = mutableSetOf(1, 2)
+
+        /** Lets an admin leave, but never the last one. */
+        fun leave(admin: Int): Boolean {
+            diary.checkpoint(admin) // The other one may come in here.
+            synchronized(this) {
+                val enough = admins.size > 1
+                if (!enough) return false
+                admins.remove(admin)
+                diary.step("leave").actor("Admin", admin).set("admins", admins).emit()
+                return true
+            }
+        }
+    }
+
+    @Test
+    fun lastAdmin() {
+        Explore.explore("last-admin.qed") { diary ->
+            val team = Team(diary)
+            Explore.Calls { mapOf("admins" to team.admins) }
+                .call("Admin 1") { team.leave(1) }
+                .call("Admin 2") { team.leave(2) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` marks the place where the other one can come in.
+- The lock stands for the transaction and its `FOR UPDATE`. TypeScript needs none here: where there is no `await`, nobody can come in between.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run LastAdmin .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test admin
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run admin.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests AdminTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests AdminTest
+```
+
+</TabItem>
+</Tabs>
+
+It passes. Now count too early: delete the line that sets `enough`, and set it before the checkpoint instead:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go
+enough := len(t.admins) > 1
+t.diary.Checkpoint(admin)
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+let enough = self.admins.lock().unwrap().len() > 1;
+self.diary.checkpoint(admin);
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts
+const enough = this.admins.length > 1;
+await this.diary.checkpoint(admin);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+boolean enough = admins.size() > 1;
+diary.checkpoint(admin);
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin
+val enough = admins.size > 1
+diary.checkpoint(admin)
+```
+
+</TabItem>
+</Tabs>
+
+Run it again:
+
+```text
+explore: 4 of 6 orders fail.
+```
+
+Both counted two admins, and both left.
 
 ## Try it yourself
 

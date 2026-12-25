@@ -53,6 +53,44 @@ price() {
     try "$file" 's/[a-z.]*tag < version/true/' "3 of 20 orders fail" "$@"
 }
 
+# Counts the admins before the checkpoint, not after it.
+# $1: test file, $2: the line that counts, then the test command.
+admin() {
+    file=$1 look=$2
+    shift 2
+    try "$file" "/enough :*= /d; s/.*heckpoint(admin)/$look &/" \
+        "4 of 6 orders fail" "$@"
+}
+
+# Saves without comparing the versions. $1: test file, then the test command.
+page() {
+    file=$1
+    shift
+    try "$file" 's/seen !==* [a-z.]*version/false/' "12 of 20 orders fail" "$@"
+}
+
+# Takes the order, also after a cancel. $1: test file, then the test command.
+pizza() {
+    file=$1
+    shift
+    try "$file" 's/[a-z.*]*order ===* [":.A-Za-z]*Unknown"*/true/' \
+        "45 of 90 orders fail" "$@"
+}
+
+# Writes the report without comparing. $1: test file, then the test command.
+report() {
+    file=$1
+    shift
+    try "$file" 's/mine >= [a-z.]*report/true/' "30 of 380 orders fail" "$@"
+}
+
+# Sells the seat without looking. $1: test file, then the test command.
+seat() {
+    file=$1
+    shift
+    try "$file" 's/\(mine :*=\) .*== guest/\1 true/' "644 of 990 orders fail" "$@"
+}
+
 for language in ${*:-go rust typescript java kotlin}; do
     cd "$here/$language"
     for model in *.qed; do
@@ -64,25 +102,55 @@ for language in ${*:-go rust typescript java kotlin}; do
     go)
         click click_test.go 'seen := b.paid;' go test -run DoubleClick .
         price price_test.go go test -run OldPrice .
+        admin admin_test.go 'enough := len(t.admins) > 1;' go test -run LastAdmin .
+        page page_test.go go test -run SharedPage .
+        pizza pizza_test.go go test -run PizzaOrder .
+        report report_test.go go test -run DayReport .
+        seat seat_test.go go test -run OneSeat .
         ;;
     rust)
         click tests/click.rs 'let seen = self.account.lock().unwrap().paid;' \
             cargo test --test click
         price tests/price.rs cargo test --test price
+        admin tests/admin.rs 'let enough = self.admins.lock().unwrap().len() > 1;' \
+            cargo test --test admin
+        page tests/page.rs cargo test --test page
+        pizza tests/pizza.rs cargo test --test pizza
+        report tests/report.rs cargo test --test report
+        seat tests/seat.rs cargo test --test seat
         ;;
     typescript)
         [ -d node_modules ] || npm install --no-package-lock
         click click.test.ts 'const seen = this.paid;' npx vitest run click.test.ts
         price price.test.ts npx vitest run price.test.ts
         try search.test.ts '/if (mine /d' "4 of 6 orders fail" npx vitest run search.test.ts
+        admin admin.test.ts 'const enough = this.admins.length > 1;' \
+            npx vitest run admin.test.ts
+        page page.test.ts npx vitest run page.test.ts
+        try chat.test.ts 's/[.]*this.shown, //' "14 of 35 orders fail" npx vitest run chat.test.ts
+        pizza pizza.test.ts npx vitest run pizza.test.ts
+        report report.test.ts npx vitest run report.test.ts
+        seat seat.test.ts npx vitest run seat.test.ts
         ;;
     java)
         click src/test/java/ClickTest.java 'boolean seen = paid;' gradle test --tests ClickTest
         price src/test/java/PriceTest.java gradle test --tests PriceTest
+        admin src/test/java/AdminTest.java 'boolean enough = admins.size() > 1;' \
+            gradle test --tests AdminTest
+        page src/test/java/PageTest.java gradle test --tests PageTest
+        pizza src/test/java/PizzaTest.java gradle test --tests PizzaTest
+        report src/test/java/ReportTest.java gradle test --tests ReportTest
+        seat src/test/java/SeatTest.java gradle test --tests SeatTest
         ;;
     kotlin)
         click src/test/kotlin/ClickTest.kt 'val seen = paid;' gradle test --tests ClickTest
         price src/test/kotlin/PriceTest.kt gradle test --tests PriceTest
+        admin src/test/kotlin/AdminTest.kt 'val enough = admins.size > 1;' \
+            gradle test --tests AdminTest
+        page src/test/kotlin/PageTest.kt gradle test --tests PageTest
+        pizza src/test/kotlin/PizzaTest.kt gradle test --tests PizzaTest
+        report src/test/kotlin/ReportTest.kt gradle test --tests ReportTest
+        seat src/test/kotlin/SeatTest.kt gradle test --tests SeatTest
         ;;
     esac
     echo "$language: passes, and fails when broken"

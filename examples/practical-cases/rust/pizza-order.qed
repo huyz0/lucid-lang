@@ -1,0 +1,23 @@
+model "One order"
+
+type State = Unknown | Waiting | InOven | Cancelled
+
+var order: State = Unknown
+var told: bool = false
+
+action order_arrives:
+    if order == Unknown:
+        order = Waiting
+
+action cancel_arrives:
+    told = true
+    if order != InOven:
+        order = Cancelled
+
+action bake:
+    when order == Waiting
+    order = InOven
+
+expect "a cancel is not forgotten": always (told implies order == Cancelled or order == InOven)
+expect "a cancelled order stays cancelled": always (was order == Cancelled implies order == Cancelled)
+expect "a pizza can be baked": possible order == InOven

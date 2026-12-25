@@ -208,7 +208,129 @@ async function start() {
 
 ## Check your code
 
-A test needs to stop your page at the bad moment. [Finding a race](../workflows/find-a-race.mdx) can do that: put one checkpoint before the page asks for the old messages, and one before it uses the answer. The model for it needs an `action` for each step in place of the `process`.
+A test needs to stop your page at the bad moment. [Finding a race](../workflows/find-a-race.mdx) can do that. This is TypeScript, because the mistake lives in the browser. The model has one `action` for each step, and no `process`:
+
+```qedo title="new-messages.qed"
+model "A chat, one step at a time"
+
+var sent: 0..2 = 0
+var shown: set of 1..2 = {}
+
+action write:
+    when sent < 2
+    sent += 1
+    if App.listens:
+        shown = with(shown, sent)
+
+actor App:
+    var listens: bool = false
+    var loaded: bool = false
+    var ready: bool = false
+    var answer: set of 1..2 = {}
+
+    action listen:
+        listens = true
+
+    action load:
+        when listens
+        loaded = true
+        answer = {n for n in 1..2 if n <= sent}
+
+    action show:
+        when loaded
+        shown = shown | answer
+        ready = true
+
+expect "every message shows up": always (App.ready implies shown == {n for n in 1..2 if n <= sent})
+expect "the app gets ready": possible App.ready
+```
+
+News arrive at once here, without a channel. That is enough, because the mistake is in what the app does with them. `{n for n in 1..2 if n <= sent}` is the set of all messages that were sent.
+
+```ts title="chat.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** The server and one app. Each message is only its number. */
+class Chat {
+  sent: number[] = [];
+  listens = false;
+  shown = new Set<number>();
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Sends two messages. An app that listens gets them as news. */
+  async write(): Promise<number> {
+    for (const message of [1, 2]) {
+      await this.diary.checkpoint(1); // The app may come in here.
+      this.sent.push(message);
+      if (this.listens) this.shown.add(message);
+      this.log("write");
+    }
+    return 2;
+  }
+
+  /** Listens first, and then loads the old messages. */
+  async start(): Promise<number> {
+    await this.diary.checkpoint(2); // A message may come in here.
+    this.listens = true;
+    this.log("listen", "App");
+    await this.diary.checkpoint(2); // And here, on the way to the server.
+    const answer = [...this.sent];
+    this.log("load", "App");
+    await this.diary.checkpoint(2); // And here, on the way back.
+    this.shown = new Set([...this.shown, ...answer]);
+    this.log("show", "App");
+    return 3;
+  }
+
+  log(step: string, actor?: string) {
+    const event = this.diary.step(step);
+    if (actor) event.actor(actor);
+    event
+      .set("sent", this.sent.length)
+      .set("shown", [...this.shown])
+      .emit();
+  }
+}
+
+it("shows every message", async () => {
+  await explore("new-messages.qed", (diary) => {
+    const chat = new Chat(diary);
+    return {
+      calls: { Writer: () => chat.write(), App: () => chat.start() },
+      state: () => ({ sent: chat.sent.length, shown: [...chat.shown] }),
+    };
+  });
+});
+```
+
+- The `checkpoint` lines mark where a message can come in between, or the app.
+- Each call returns how many steps of the model it took.
+
+You find both files in the folder `examples/practical-cases/typescript`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need. Choose TypeScript there, and write `practical-cases` wherever it says `cookie-jar`. Then run:
+
+```sh
+npx vitest run chat.test.ts
+```
+
+All 35 orders pass. Now put the answer in the place of everything that was there. In `start`, write:
+
+```ts
+this.shown = new Set([...answer]);
+```
+
+Run it again:
+
+```text
+explore: 14 of 35 orders fail.
+```
+
+In the first of them, the messages come after the app has loaded, and then its old answer takes them away.
 
 By hand it works too: let the server read the messages, **then** wait five seconds before it sends them. Write a message in that time.
 

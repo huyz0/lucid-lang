@@ -14,7 +14,7 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // Run the tests again when a model changes.
-    inputs.files("double-click.qed", "old-price.qed")
+    inputs.files(fileTree(projectDir) { include("*.qed") })
     // Show which step went wrong, not only which test.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
