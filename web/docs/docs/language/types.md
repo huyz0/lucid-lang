@@ -18,19 +18,25 @@ Types do two jobs:
 
 The examples on this page are small pieces of a model. If you have never written one, start with [Your first file](../learn/first-file.mdx). These are the words that you meet here:
 
-| Word               | What it does                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `var`              | something that the model remembers, with its type and its first value                                                                                         |
-| `const`            | a name for a value that never changes                                                                                                                         |
-| `action`           | something that can happen, in one step                                                                                                                        |
-| `when`             | the action can only happen if this is true                                                                                                                    |
-| `=`                | puts a new value into a variable: `jar = 2`                                                                                                                   |
-| `+=` and `-=`      | add to a number or take away from it: `jar -= 1` makes it one less                                                                                            |
-| `==` and `!=`      | ask whether two values are the same, or not the same                                                                                                          |
-| `pick f from …`    | takes one of several values and calls it `f`. Qedo tries each of them.                                                                                        |
-| `done when`        | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../generated/properties.md#deadlock-and-termination). |
-| `expect "a name":` | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../generated/properties.md).                |
-| `check:`           | settings for the check                                                                                                                                        |
+| Word                     | What it does                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `var`                    | something that the model remembers, with its type and its first value                                                                               |
+| `const`                  | a name for a value that never changes                                                                                                               |
+| `action`                 | something that can happen, in one step                                                                                                              |
+| `action Eat(who: Names)` | the action can happen with each of the names. Qedo tries all of them.                                                                               |
+| `when`                   | the action can only happen if this is true                                                                                                          |
+| `=`                      | puts a new value into a variable: `jar = 2`                                                                                                         |
+| `+=` and `-=`            | add to a number or take away from it: `jar -= 1` makes it one less                                                                                  |
+| `==` and `!=`            | ask whether two values are the same, or not the same                                                                                                |
+| `pick f from …`          | takes one of several values and calls it `f`. Qedo tries each of them.                                                                              |
+| `done when`              | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../properties.md#deadlock-and-termination). |
+| `expect "a name":`       | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../properties.md).                |
+| `possible`               | the rule holds if there is a way to such a moment                                                                                                   |
+| `eventually`             | the rule holds if such a moment always comes, sooner or later                                                                                       |
+| `P implies Q`            | if `P` is true, `Q` must be true as well                                                                                                            |
+| `actor Kid count 2`      | two kids who take steps, `Kid[1]` and `Kid[2]`                                                                                                      |
+| `0..3`                   | the whole numbers from 0 to 3                                                                                                                       |
+| `check:`                 | settings for the check                                                                                                                              |
 
 To try an example, write `model "Try it"` above it. If it has no action, Qedo reports a deadlock, because nothing can happen. That says nothing about the type.
 
@@ -577,7 +583,7 @@ var turn: Kid = Kid[1]
 | `Kid`            | `{Kid[1], Kid[2]}` | without a number: all the kids |
 | `len(Kid)`       | `2`                | how many kids are there?       |
 
-If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with nothing but a name, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](../generated/language/actors.md) has more.
+If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with nothing but a name, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](actors.md) has more.
 
 **Watch out:** the number is not the kid. `turn == 1` is an error here. Write `turn == Kid[1]` or `turn.id == 1`.
 
@@ -592,7 +598,7 @@ var jar: Amount = 3
 var bowl: Amount = 0
 ```
 
-It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](../generated/language/modules.md#modules) has the name of the module in front, as in `Lock.Owners`.
+It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](modules.md#modules) has the name of the module in front, as in `Lock.Owners`.
 
 ## Names that you list in a constant {#constant-set}
 
@@ -674,17 +680,17 @@ type Maybe = Flavour or none
 | `len(Queue)`   | `13`    | 1 empty list, 3 with one flavour, 9 with two |
 | `len(Jar)`     | `64`    | 4 for each flavour: 4 × 4 × 4                |
 
-Qedo only visits the values that your model can reach, which are often far fewer. If a check is slow, [Checking models](../generated/checking.md#keeping-the-state-space-small) helps you to make the model smaller.
+Qedo only visits the values that your model can reach, which are often far fewer. If a check is slow, [Checking models](../checking.md#keeping-the-state-space-small) helps you to make the model smaller.
 
 ## What you can’t write {#not-types}
 
-| You may look for                            | Use instead                                                                                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| text, such as `"lemon"`                     | [a choice](#enum): `lemon`. Quotes are only for names of models, rules and files, and for messages. |
-| `1.5`                                       | whole numbers in a smaller unit, such as cents or half cookies                                      |
-| a date or a time                            | a small number that counts days or ticks, or [a timer](../generated/messaging.md#discrete-time)     |
-| a list without `max`                        | a small `max`; two or three are often enough                                                        |
-| a type that contains itself, such as a tree | a map from each thing to its parent, for example `map Folder to Folder or none`                     |
+| You may look for                            | Use instead                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| text, such as `"lemon"`                     | [a choice](#enum): `lemon`. Quotes are only for names of models, rules and files, and for what Qedo prints after `assert` or `fail`. |
+| `1.5`                                       | whole numbers in a smaller unit, such as cents or half cookies                                                                       |
+| a date or a time                            | a small number that counts days or ticks, or [a timer](../messaging.md#discrete-time)                                                |
+| a list without `max`                        | a small `max`; two or three are often enough                                                                                         |
+| a type that contains itself, such as a tree | a map from each thing to its parent, for example `map Folder to Folder or none`                                                      |
 
 The tree looks like this:
 
@@ -701,4 +707,4 @@ var parent: map Folder to Folder or none = {home: none, photos: home, summer: ph
 
 ## Next {#next}
 
-[Variables and constants](../generated/language/variables.md) shows every way to start. [Expressions](../generated/language/expressions.md) lists everything that you can calculate with these values.
+[Variables and constants](variables.md) shows every way to start. [Expressions](expressions.md) lists everything that you can calculate with these values.

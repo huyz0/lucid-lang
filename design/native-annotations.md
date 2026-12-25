@@ -1,8 +1,13 @@
 # Native annotations
 
-An annotation is a line in a model that starts with `@` and says where the real code is. It changes
-nothing about the model. The lesson [Bind your code](https://huyz0.github.io/qedo/docs/connect/bind/)
-shows the first ones, and [Bindings](bindings.md) says what the code may look like.
+An annotation is a line in a model that starts with `@`. It says which part of your code belongs to
+the next line of the model, like a sticker with a name on it. It changes nothing about the model:
+`qedo check` gives the same answer with and without it, and never looks for the code.
+
+The commands that use your code read the annotations: `qedo bind`, `qedo tests --bind`, `qedo prove`,
+`qedo instrument` and `qedo service`. If this is new to you, start with the lesson
+[Bind your code](https://huyz0.github.io/qedo/docs/connect/bind/). [Bindings](bindings.md) says what the
+code may look like.
 
 ## Delivery plan
 
@@ -22,102 +27,331 @@ latest commit, merge into main and verify the resulting patch.
 
 ## Syntax
 
-```qedo
-@location("../src", package="bank")
-@bind("Bank")
-@reset("set")
-@observe("balances")
-model "Bank"
-
-@field("available")
-var balance: 0..30 = 30
-
-actor Teller count 2:
-    @bind("withdraw")
-    @commit("return")
-    action debit:
-        when balance >= 10
-        balance -= 10
-```
-
 | Annotation | Before | What it says |
 | --- | --- | --- |
-| `@location("src")`, `@location(package="bank")`, `@location("src", package="bank")` | model, actor, action | Where the code is: a path, a package, or a path with a package |
-| `@location(url="http://localhost:8080")` | model | The URL of a service, for [`qedo service`](#verification-without-application-edits) |
-| `@bind("Bank")`, `@bind("Alt.kt", "Alt.debit")` | model, actor, action | The type or the method, alone or with its file |
-| `@field("available")` | variable | The field or getter that holds the variable. A proof needs the field. |
-| `@ignore` | variable, actor, action | Leave it out of the comparison with the code. `qedo check` still sees it. `qedo bind` needs a method for every action, so there it works for variables only. `qedo prove`, `qedo instrument` and `qedo service` need every variable. |
-| `@reset("set")` | model, actor | The method or endpoint that sets the state. For a service only before the model. |
-| `@observe("balances")` | model, actor | The method or endpoint that returns the state. For a service only before the model. |
-| `@commit("return")` | action | Where the step happens. `"return"` is the only choice, and the default. |
+| [`@location("src")`](#location-where-the-code-is) | model, actor, action | where the code is |
+| [`@bind("Shelf")`](#bind-a-type-or-method-with-another-name) | model, actor, action | the name of the type or method in the code, if it is not the one in the model |
+| [`@field("inside")`](#field-a-field-with-another-name) | variable | the name of the field in the code, if it is not the one in the model |
+| [`@ignore`](#ignore-do-not-compare) | variable, actor, action | do not compare this with the code |
+| [`@reset("Fill")`](#reset-a-method-that-sets-the-values) | model, actor | the method that sets the values |
+| [`@observe("Look")`](#observe-a-method-that-returns-the-values) | model, actor | the method that returns the values |
+| [`@commit("return")`](#commit-when-the-step-happens) | action | when the step happens |
 
-Put an annotation on a line of its own before the declaration, with the same indentation.
-Arguments are quoted strings. Only `@location` may repeat, and `@ignore` stands alone.
+The rules for writing them:
 
-`qedo check` never reads the code, so it works where the code is missing.
+- An annotation has a line of its own, directly before the thing that it belongs to, and starts in the same column.
+- What stands in the parentheses is text in quotes. Only `@ignore` has no parentheses.
+- Several can stand below each other. Only `@location` can be there twice.
+- If the names are the same, you need no annotation. In Go, an action `take` finds the method `Take`.
+
+The examples below all belong to this Go code. It has a jar, and a shelf where everything has another name:
+
+```go
+// src/kitchen.go
+package kitchen
+
+type Jar struct{ cookies int }
+
+func (j *Jar) Take(kid int) bool {
+	if j.cookies == 0 {
+		return false
+	}
+	j.cookies--
+	return true
+}
+
+type Shelf struct{ inside, eaten int }
+
+func (s *Shelf) Grab(kid int) bool {
+	if s.inside == 0 {
+		return false
+	}
+	s.inside--
+	s.eaten++
+	return true
+}
+
+func (s *Shelf) Fill(inside, eaten int) { s.inside, s.eaten = inside, eaten }
+func (s *Shelf) Look() (int, int)       { return s.inside, s.eaten }
+```
+
+### `@location`: where the code is
+
+The names in the model and in the code are the same here, so this one line is enough:
+
+```qedo
+@location("src")
+model "Jar"
+
+var cookies: 0..3 = 3
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+```
+
+Qedo looks for a type `Jar` in the folder `src` beside the model, and for its field `cookies` and its
+method `Take`.
+
+| Write | Qedo looks |
+| --- | --- |
+| `@location("src/kitchen.go")` | in this file |
+| `@location("src")` | in this folder and all folders in it |
+| `@location(package="kitchen")` | in the package `kitchen`, in the folder of the model and all folders in it |
+| `@location("src", package="kitchen")` | in the package `kitchen` below `src` |
+| two lines with `@location` | in both places |
+| `@location(url="http://localhost:8080")` | nowhere: this is the address of a service, for [`qedo service`](#a-service) |
+
+Before an actor or an action, a path starts at the place that the model names. With `@location("src")` before the model,
+`@location("kitchen.go")` before an action means `src/kitchen.go`.
+
+### `@bind`: a type or method with another name
+
+Before the model or an actor, it names the type. Before an action, it names the method:
+
+```qedo
+@location("src")
+@bind("Shelf")
+model "Jar"
+
+var inside: 0..3 = 3
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    @bind("Grab")
+    action take:
+        when inside > 0
+        inside -= 1
+        eaten += 1
+```
+
+Before an action, you can also name the file, the type and the method in one line. The path starts at the `@location` of the model:
+`@bind("kitchen.go", "Shelf.Grab")`. If two packages have a type with this name, write the package too: `@bind("kitchen.Shelf")`.
+
+`qedo bind` needs all actions of a model in one type. `qedo prove` looks at one action, so there each can have its own.
+
+### `@field`: a field with another name
+
+The jar in the model has `cookies`, and the shelf in the code has `inside`:
+
+```qedo
+@location("src")
+@bind("Shelf")
+model "Jar"
+
+@field("inside")
+var cookies: 0..3 = 3
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    @bind("Grab")
+    action take:
+        when cookies > 0
+        cookies -= 1
+        eaten += 1
+```
+
+It can also name a method that only returns the value, called a **getter**. A [proof](#proofs-from-compiler-output) needs the field itself.
+Two variables cannot have the same field.
+
+### `@ignore`: do not compare
+
+Sometimes the model counts something that the code does not have. The jar in the code has no `eaten`:
+
+```qedo
+@location("src")
+model "Jar"
+
+var cookies: 0..3 = 3
+@ignore
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+        eaten += 1
+```
+
+`qedo check` still sees `eaten`. But a test cannot find a mistake in it.
+
+**Watch out:** `qedo bind` accepts `@ignore` only before a variable, because it needs a method for every action.
+`qedo prove`, `qedo instrument` and `qedo service` need every variable.
+
+### `@reset`: a method that sets the values
+
+You need this only if the model can begin in several ways. The test then calls the method with the values that it wants:
+
+```qedo
+@location("src")
+@bind("Shelf")
+@reset("Fill")
+model "Jar"
+
+var inside: 0..3 = any
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    @bind("Grab")
+    action take:
+        when inside > 0
+        inside -= 1
+        eaten += 1
+```
+
+The method takes one value for each variable. The names of its parameters decide which is which, or else the
+order of the variables in the model. If the model always begins in the same way, each test makes a new object instead.
+[State](bindings.md#state) has more about both.
+
+### `@observe`: a method that returns the values
+
+After each step, the test compares the values. It reads the fields by itself, so you rarely need this.
+Use it if the values are not in fields. The method returns them in the order of the variables in the model:
+
+```qedo
+@location("src")
+@bind("Shelf")
+@observe("Look")
+model "Jar"
+
+var cookies: 0..3 = 3
+var eaten: 0..3 = 0
+
+actor Kid count 2:
+    @bind("Grab")
+    action take:
+        when cookies > 0
+        cookies -= 1
+        eaten += 1
+```
+
+**Watch out:** the names do not matter here, only the order. If two variables have changed places, the tests fail.
+
+`@observe` does not work together with `@ignore`.
+
+### `@commit`: when the step happens
+
+`@commit("return")` says that the step has happened when the method returns with a yes. That is what Qedo takes anyway,
+and nothing else is possible yet. So you never need this line.
+
+### A service
+
+If your program is a service that answers over HTTP, the annotations name addresses in place of methods:
+
+```qedo
+@location(url="http://localhost:8080")
+@reset("POST /test/reset")
+@observe("GET /balances")
+model "Bank"
+
+@field("fromBalance")
+var alice: 0..30 = 30
+@field("toBalance")
+var bob: 0..30 = 0
+
+actor Teller count 2:
+    @bind("POST /transfer")
+    action transfer:
+        when alice >= 10
+        alice -= 10
+        bob += 10
+```
+
+`@field` is the name of the value in the JSON that the service reads and writes. `@reset` and `@observe`
+can stand only before the model.
+
+**Watch out:** the next command sends real requests, and it deletes what the service has stored. Use a service that is only for tests:
+
+```sh
+qedo service bank.qed --base-url http://localhost:8080
+```
+
+The address must be exactly the one in the model. [External HTTP services](attached-models.md#external-http-services)
+shows what the requests and answers look like. With annotations, the number of the teller is called `id` and the answer
+is `{"accepted":true}` or `{"accepted":false}`. The arguments of an action are sent beside `id`, under
+their names in the model, so an action of an actor with several copies cannot have a parameter called `id`.
 
 ## Finding local sources
 
-Run `qedo locations model.qed` to list the matching sources at each
-explicit location. Output includes the model path and declaration line.
-The command reads local files only. A URL is a service target, so this
-command rejects it.
+To see which files Qedo finds at each `@location`, run:
 
-* `@location("src")` searches below the model's directory. Use a specific
-  file to restrict the location. Repeat the annotation for multiple roots.
-* `@location(package="com.example")` searches the enclosing roots by
-  declared Java, Kotlin or Go package. Rust and TypeScript use matching
-  directory components, such as `com/example`. A package name is an exact
-  filter. Combine it with a path to limit the search.
-* An actor inherits the model roots. An action inherits its enclosing
-  roots. Child paths resolve under each inherited directory, or beside an
-  inherited file. A package filter is inherited unless explicitly replaced.
-* Each explicit location must find a supported file. Results are sorted and
-  deduplicated. Directory searches skip build outputs, dependencies and
-  symlinks just as inline project discovery does.
+```sh
+qedo locations jar.qed
+```
+
+It prints the line of the `model`, `actor` or `action` below the `@location`, and the file:
+
+```
+jar.qed:2 /home/ana/party/src/kitchen.go
+```
+
+- A path starts at the folder of the model, and not at the folder where you run the command.
+- Each `@location` must lead to a file with code, or the command stops.
+- It leaves out folders that hold no code of yours, such as those for build results and dependencies, and does not follow links to other folders.
+- `package` is the exact name that stands in a file of Go, Java or Kotlin. For Rust and TypeScript it is a folder: `com.example` means `com/example`.
+- An actor takes over the places of the model, and an action those of its actor. A `package` holds there too, until they name another.
 
 ## Inspecting local bindings
 
-Run `qedo bindings model.qed` to print a JSON plan without executing
-application code. The model name supplies the default host. A model or
-actor can override it with `@bind("demo.Bank")`. Reset and observation
-methods inherit independently. An action can keep that host and bind a
-method with `@bind("withdraw")`, or select another implementation with
-`@bind("Alt.kt", "Alt.debit")`. A file argument acts as a location under
-the inherited roots and must identify exactly one file. Combining it with
-a location on the same declaration is an error.
+To see what each action is connected to, run:
 
-The report uses qualified actor names and byte offsets for actions.
-A null method means the action still needs convention discovery.
-Variable names default to their Qedo spelling. Use `@field("total")`
-to change the implementation name. Two variables cannot claim one field.
-Ignored actors, actions and variables appear under `ignored`. Ignoring an
-actor excludes its whole subtree. Keep legacy attachment headers separate
-from native annotations.
+```sh
+qedo bindings jar.qed --resolve
+```
+
+It prints JSON for programs, but you can read it too:
+
+```json
+{"actions":{"Kid.take":{"commit":null,"definition":81,"files":["/home/ana/party/src/kitchen.go"],
+  "host":"Jar","method":"Take","observe":null,"offset":76,"reset":null}},
+ "fields":{"cookies":"cookies"},"ignored":[]}
+```
+
+| Part | What it says |
+| --- | --- |
+| `host`, `method` | the type and the method of this action |
+| `files` | where they are |
+| `reset`, `observe`, `commit` | what the annotations of the same name say, or `null` |
+| `fields` | the field of each variable |
+| `ignored` | what has an `@ignore` |
+| `offset`, `definition` | where the action is in the model and the method is in the code, counted in bytes from the start of the file |
+
+Without `--resolve`, the command only reads the annotations. It then leaves out the methods that it would have to look for.
+Neither form runs your code.
 
 ## Discovery
 
-Run `qedo bindings model.qed --resolve` to select a file and find each
-method declaration. With just `@location("src")`, a model named Bank
-looks for Bank and maps Teller.debit to debit. Go uses Debit. Conventional
-reset and observe methods (Reset and Observe in Go) are included when
-present. Tests use one that you do not name only if it is the only method of its name,
-if the parameters of reset have the names of the variables, and if observe takes nothing and returns something.
-Otherwise they read the fields. Explicit method names must exist, and have no overloads. The definition offset is the
-UTF-8 byte position of the method name in the selected source.
+**Discovery** is how Qedo finds what you did not name:
 
-Discovery checks direct methods of Java, Kotlin and TypeScript classes
-or interfaces, Go interfaces and structs, and Rust traits and structs. It rejects duplicate hosts,
-overloads and multiple actions targeting the same method. Narrow a search
-with a package-qualified host or a file binding. Field names describe the
-expected state mapping. The implementation compiler checks signatures and
-visibility when building an adapter.
+| What | Where Qedo looks |
+| --- | --- |
+| the type | a type with the name of the model |
+| the method of an action | a method with the name of the action, in Go with a capital: `Take` |
+| the field of a variable | [a field or getter](bindings.md#state) with the name of the variable |
+| a method that sets the values | `reset`, in Go `Reset`. Tests use it only if its parameters have the names of the variables. |
+| a method that returns the values | `observe`, in Go `Observe`. Tests use it only if it takes nothing and returns something. |
+
+It stops with a message if it finds nothing, or if it cannot choose:
+
+| Qedo says | What to do |
+| --- | --- |
+| `missing method Jar.Grab` | Name the method with `@bind`, or correct the name. |
+| `no matching source for @location` | Correct the path. It starts at the folder of the model. |
+| `provide exactly one attachment` | The model has no annotation yet. Begin with `@location`. |
+
+- Two types with the same name: name the file in `@location`, or write the package too.
+- Two methods with the same name (overloads): bind a small method with a name of its own.
+- Two actions cannot share one method.
+
+It finds methods in classes and interfaces of Java, Kotlin and TypeScript, in structs and interfaces of Go, and in
+structs and traits of Rust. It does not find those that a type inherits.
 
 ## Verification without application edits
 
-Add `@location("attached/Bank.java")` directly above the model declaration
-in a copy of examples/bank.qed saved as examples/native-bank.qed.
-Then run these commands from the repository root.
+With annotations, all of these work without a change to your code. For example, write
+`@location("attached/Bank.java")` directly before `model` in a copy of
+[`examples/bank.qed`](../examples/bank.qed), save it as `examples/native-bank.qed`, and run from the root of the repository:
 
 ```sh
 qedo bind examples/native-bank.qed
@@ -125,26 +359,21 @@ qedo prove examples/native-bank.qed --impl Bank --action Teller.transfer
 qedo instrument examples/native-bank.qed --impl Bank --action Teller.transfer --actor-id teller -o Staged.java
 ```
 
-Generated adapters require a single host and complete action mappings. Without
-a method for reset or observation, the adapter
-[reads the fields of the type](bindings.md#state), by their `@field` names,
-and leaves out variables with `@ignore`. The parameters of reset and the values of an
-observation follow the order of the variables in the model. The [results of the methods](bindings.md#refusals)
-say whether the code refused. Field aliases identify direct fields for sequential
-proofs and trace emission, and JSON keys for services. Proofs and staged
-instrumentation select one action and use the existing direct-field
-recognizer. They can work without reset or observe methods. The only
-supported commit point is the successful return, also the default.
-Instrumentation writes a new file. Existing sidecars and comment headers
-remain supported separately.
+| Command | What it does | What it needs |
+| --- | --- | --- |
+| `qedo bind` | writes the [adapter](bindings.md) for generated tests | one type with a method for every action |
+| `qedo prove` | [proves](#proofs-from-compiler-output) that one method follows its action | the program [Z3](https://github.com/Z3Prover/z3) on your PATH, and the fields of all variables. It works without `reset` and `observe`. |
+| `qedo instrument` | writes a copy of the file in which one method also [logs its steps](attached-models.md#runtime-instrumentation) | the fields of all variables, and `--actor-id` with the variable that holds the number of the copy |
+
+`qedo prove` without `--lower` and `qedo instrument` accept only models with two variables, and methods of a [very simple shape](attached-models.md#static-proofs).
 
 ### Proofs from compiler output
 
-Add `--lower` to check the method as the compiler sees it. This accepts
-local variables, helpers, early returns, pointers, bounded loops and mutexes,
-where the recognizer above needs a fixed shape. It works for Go, Java, Kotlin,
-Rust and TypeScript, and uses the compiler of the language: Go 1.25, JDK 17 or
-later, `rustc`, or Node.js with the project's `typescript`.
+Add `--lower`, and Qedo proves the method as the compiler sees it. This accepts nearly ordinary code:
+local variables, calls of other methods, early returns, pointers, loops with an end and locks.
+It works for Go, Java, Kotlin, Rust and TypeScript, and needs Z3 and the compiler of the language: Go 1.25, JDK 17 or
+later, `rustc`, or Node.js with the package `typescript`, version 5 or 6, in your project. The lesson
+[Prove a method](https://huyz0.github.io/qedo/docs/connect/prove/) shows it step by step.
 [Build Kotlin first](flow-format.md#java-and-kotlin).
 
 ```qedo
@@ -169,54 +398,31 @@ action take(k: 0..LIMIT):
 qedo prove account.qed --lower --action take
 ```
 
-`@field` can name a field of a struct stored in the object. Parameters of the
-action match the method's by name. The report names the source line of a
+`@field` can also name a field inside of another one, as `waiters.len` here. The parameters of the
+action and of the method belong together if they have the same name. The report names the source line of a
 counterexample, says whether calls can interleave and lists every assumption.
 [Flow programs](flow-format.md) explains what a proof covers and how to add
 a language.
 
-For a disposable HTTP test service, annotate the model and action like this.
-
-```qedo
-@location(url="http://localhost:8080")
-@reset("POST /test/reset")
-@observe("GET /balances")
-model "Bank"
-
-@field("fromBalance")
-var alice: 0..30 = 30
-@field("toBalance")
-var bob: 0..30 = 0
-
-actor Teller count 2:
-    @bind("POST /transfer")
-    action transfer:
-        when alice >= 10
-        alice -= 10
-        bob += 10
-```
-
-Only `qedo service bank.qed --base-url http://localhost:8080` sends
-requests. It resets service state. The origin must match exactly. Use
-JSON keys `id` and `accepted` for the actor ID and result. The arguments of an
-action with parameters are sent beside the ID, under their names in the model, so
-an action of an actor with several copies cannot have a parameter called `id`. The existing
-service sidecar supports custom names for the ID and the result.
-
 ## Studio
 
-Studio highlights annotation names and reports syntax, argument and
-declaration errors through the browser checker. For a model opened from a
+Studio colours annotations and shows mistakes in them while you type. For a model opened from a
 [GitHub repository](../web/studio/README.md#open-a-github-repository), it also
-finds the method of each action in that repository. For other models it treats
-paths and packages as text. It never contacts endpoints.
+finds the method of each action in that repository. For other models it does not look for the code.
+It never sends anything to a service.
 
 ## Language server
 
-Run `qedo lsp` through an editor's Language Server Protocol client.
-Use stdio, the file pattern `*.qed` and language ID `qedo`. Put the
-Qedo executable on PATH and open the folder containing both models and
-implementation files.
+A **language server** is a program that helps your editor to understand a language. Qedo's is `qedo lsp`. For VS Code,
+there is an [extension](https://huyz0.github.io/qedo/docs/vscode/) that starts it. Other editors need the program `qedo` on the
+PATH, and a few lines of setup.
+
+| In the editor | What you get |
+| --- | --- |
+| while you type | mistakes in the model, with the place |
+| after `@` | the list of annotations |
+| **Go to definition** on an action or its annotation | the method in your code |
+| colours | for annotations, keywords, texts and numbers |
 
 For example, in Neovim with the built-in LSP client, add this to init.lua.
 
@@ -250,14 +456,9 @@ comment-token = "#"
 language-servers = ["qedo"]
 ```
 
-The server accepts full-document edits. It publishes parser and type
-diagnostics and offers completions after `@`. Clients supporting semantic
-tokens can highlight annotations, keywords, strings and integers.
-Positions use UTF-16. Editing does not require an implementation checkout.
+Open the folder that holds both the models and the code. **Go to definition** looks for the code only when you ask for it, and
+only inside of that folder. It reads the code as it is saved on the disk, and the model as it is in the editor. It does not
+follow links to other folders, and never contacts a service. Everything else works without the code.
 
-Use Go to Definition on an action header or its annotation to open the
-mapped method declaration. Only that request searches local sources.
-The model can have unsaved edits. Implementation files are read from disk.
-Navigation needs a local file URI and a workspace root. It accepts relative
-paths within the workspace and rejects symlinks, missing sources and
-ambiguous methods. HTTP targets are never contacted.
+For the author of an editor plugin: the server talks over stdio, takes whole documents, counts positions in UTF-16, and uses the
+language ID `qedo` for `*.qed`.

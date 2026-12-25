@@ -15,7 +15,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | --- | --- |
 | (none) / `fifo` | only the head message can be delivered |
 | `reorder` | any message can be delivered |
-| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: a message sent again and again is eventually delivered |
+| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: an `on` that can take a message again and again eventually takes one. For `receive`, write `process (strongly fair)` |
 | `unfair loss` | lossy without fair loss (every message may be lost forever) |
 | `duplicate` | a step that copies any message |
 | `drop when full` | `send` on a full channel drops the message instead of waiting |
@@ -32,7 +32,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | `on Ping from inbox[me]:` | actor | per-copy queue; a variant without fields has no `()` |
 | `receive Reply(n: k) from inbox[me]` | process | a step that waits for a matching message |
 | `receive m from inbox[me]` then `match m:` | process | take any message, then branch on it |
-| `ignore Ping, Other` | actor | drop these messages when they are at the head and no handler takes them |
+| `ignore Ping, Other` | actor | may drop these messages when they can be delivered, also if a handler takes them; only for channels that this actor reads with `on`, not with `receive` |
 
 Use `_` for a field you do not care about: `on Data(n: _) from net:`. A handler may start with `when` guards like an action. Steps cannot read a channel (`when len(net) == 0` is an error); keep a counter variable if a step needs one.
 
@@ -48,7 +48,7 @@ Events for patterns and monitors: `Client[1] sends Request`, `Server receives Re
 
 - `may crash`: adds a step that crashes the copy; a crashed copy takes no steps and receives nothing.
 - `restart resetting x, y`: adds a step that brings a crashed copy back with x, y at their initial values; other variables persist (like a disk). Needs `may crash`.
-- Liveness rarely holds with crashes, because a copy may crash just before every delivery. Check recovery with `always possible P` instead.
+- Liveness rarely holds with crashes, because a copy may crash and never restart. Check recovery with `always possible P` instead.
 - `may pause`: the copy may stop taking steps, so all its steps are unfair.
 - Crashes, restarts and the loss or duplication of a message are never forced either: a run may stop where only they are possible.
 
@@ -80,7 +80,7 @@ actor Client count 2:
     action Send:
         when got < 2 and (retry == none or retry expired)
         send Request(from: me, n: got) on to_server
-        start retry for 2                # the global tick counts it down
+        start retry for 2                # "time passes" counts it down
     action Chatter (unfair):
         when got == 0
         send Noise on to_server
@@ -97,7 +97,7 @@ actor Server (may crash, restart resetting handled):
 
 done when all c in Client: c.got == 2
 expect "clients can finish": possible (all c in Client: c.got == 2)
-# `eventually` would fail: the server may crash just before every delivery.
+# `eventually` would fail: the server may crash and never start again.
 expect "clients can always still finish": always possible (all c in Client: c.got == 2)
 expect "a restart forgets": possible (Server.handled == 0 and (some c in Client: c.got > 0))
 ```

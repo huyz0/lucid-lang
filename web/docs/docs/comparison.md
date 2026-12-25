@@ -83,7 +83,7 @@ Both checkers find 4 states and no error. In TLA+ a step is a formula that relat
 - Results are written as numbered steps in plain words, and [Studio](generated/studio-guide.md) draws them.
 - Channels that lose messages, crashes and timers are part of the language. In TLA+ you model them yourself. PlusCal has processes, like the actors in Qedo.
 - `always possible` asks whether the system can still recover from every state. TLA+ has no direct way to say this.
-- The [link to real code](generated/real-code.md) is part of the tool. It checks logs, writes tests and proves single methods. TLA+ has this in separate projects: [a published method](https://arxiv.org/abs/2404.16075) checks logs with TLC, and [Specular](https://github.com/specular-org/Specular) has AI agents write a TLA+ model of existing code and reproduce the bugs it finds.
+- The [link to real code](real-code.md) is part of the tool. It checks logs, writes tests and proves single methods. TLA+ has this in separate projects: [a published method](https://arxiv.org/abs/2404.16075) checks logs with TLC, and [Specular](https://github.com/specular-org/Specular) has AI agents write a TLA+ model of existing code and reproduce the bugs it finds.
 - [`qedo export --tla`](generated/tla-export.md) writes a model for the tools of TLA+, so you can check a result with TLC or carry on there.
 
 **What TLA+ does better**
@@ -121,4 +121,4 @@ A model can find the mistake in a protocol, and a verified language can then pro
 
 - TLA+: [the tools](https://github.com/tlaplus/tlaplus), [Web Explorer](https://docs.tlapl.us/using:tla_web_explorer), [Apalache features](https://apalache-mc.org/docs/apalache/features.html), [TLAPS](https://github.com/tlaplus/tlapm)
 - Rattle: [README](https://github.com/anthropics/rattle), [guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md)
-- Qedo: [Checking models](generated/checking.md), [Proofs for every size](generated/induction.md), [What a proof shows](generated/flow-format.md#what-a-proof-shows)
+- Qedo: [Checking models](checking.md), [Proofs for every size](generated/induction.md), [What a proof shows](generated/flow-format.md#what-a-proof-shows)

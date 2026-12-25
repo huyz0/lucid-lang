@@ -317,9 +317,9 @@ When all is well, the last line counts the tests:
 
 Use it whenever the model or the code changes.
 
-If that line is missing, the jar was not fully tested. Qedo then says [what to look for](../generated/real-code.md#when-tests-did-not-run).
+If that line is missing, the jar was not fully tested. Qedo then says [what to look for](../real-code.md#when-tests-did-not-run).
 
-To let your build server watch over the jar, commit both files and add `--check` before `--`. Then Qedo writes nothing. It fails if the model has changed and somebody forgot to make the files again. [One command from model to result](../generated/real-code.md#one-command-from-model-to-result) has the details.
+To let your build server watch over the jar, commit both files and add `--check` before `--`. Then Qedo writes nothing. It fails if the model has changed and somebody forgot to make the files again. [One command from model to result](../real-code.md#one-command-from-model-to-result) has the details.
 
 ## What the tests can’t tell you
 
@@ -410,4 +410,4 @@ A web service can be tested without an adapter: [`qedo service`](../generated/at
 
 These kids took turns. [Check real runs from logs](logs.mdx) lets them all reach in at once.
 
-Full details: [the format of the tests and how much they cover](../generated/real-code.md#generated-tests), and [the command line](../command-line.md#check-real-code).
+Full details: [the format of the tests and how much they cover](../real-code.md#generated-tests), and [the command line](../command-line.md#check-real-code).

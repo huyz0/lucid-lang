@@ -1,14 +1,152 @@
 # Attached models
 
-Map a standalone model to an existing testable API. The mapping lives beside
-the model or in its opening comments. Neither command edits application files. [Bindings](bindings.md) compares this
-with the other ways to bind, and says what the code may look like.
+A **mapping file** is a small file that says which part of your code belongs to which part of the model.
+Use it if you may change neither the model nor the code. [Three ways to bind](bindings.md#three-ways-to-bind) compares it
+with annotations in the model and comments in the code.
+
+| You want to… | See |
+| --- | --- |
+| let Qedo write the file | [Let Qedo write it](#let-qedo-write-it) |
+| write or change it yourself | [Mapping rules](#mapping-rules) |
+| have one file less | [Keep the mapping with the model](#keep-the-mapping-with-the-model) |
+| prove a method | [Static proofs](#static-proofs) |
+| add log lines to a method | [Runtime instrumentation](#runtime-instrumentation) |
+| test a service over HTTP | [External HTTP services](#external-http-services) |
+
+## Let Qedo write it
+
+Here is a jar in Go, and a model of it:
+
+```go
+// src/kitchen.go
+package kitchen
+
+type Jar struct{ cookies int }
+
+func (j *Jar) Take(kid int) bool {
+	if j.cookies == 0 {
+		return false
+	}
+	j.cookies--
+	return true
+}
+```
+
+```qedo
+model "Jar"
+
+var cookies: 0..3 = 3
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+```
+
+This command looks into the code and writes the file:
+
+```sh
+qedo attach jar.qed --to src/kitchen.go -o jar.attach.yaml
+```
+
+```yaml
+model: Jar
+source: src/kitchen.go
+host: Jar
+state: cookies
+action.Kid.take: Take
+```
+
+Then name the file whenever a command needs it:
+
+```sh
+qedo bind jar.qed --attach jar.attach.yaml -o src/binding_test.go
+```
+
+This writes the [adapter](bindings.md#adapters), with which [generated tests](https://huyz0.github.io/qedo/docs/real-code/#generated-tests) call your code.
+Neither command changes the model or the code.
+
+`qedo attach` finds a type with the name of the model, and methods with the names of the actions, in Go with a capital. If
+your names are others, help it with these options, or write the file by hand:
+
+| Option | What it says |
+| --- | --- |
+| `--to FILE` | the file with the code |
+| `-o FILE` | where to write. Without it, the text goes to the screen. It never replaces a file, because you may have changed it. |
+| `--host Shelf` | the name of the type |
+| `--reset Fill` | the method that sets the values |
+| `--observe Look` | the method that returns the values |
+| `--package kitchen` | the package, if Qedo should not take the one of the file |
+| `--inline` | writes the text [for the model file](#keep-the-mapping-with-the-model) |
+
+## Mapping rules
+
+Each line has a word, a colon and a value. This file is for a shelf where all names are different from those in the model:
+
+```yaml
+# Lines like this one are notes for people.
+model: Jar
+source: src/kitchen.go
+host: Shelf
+field.cookies: inside
+ignore: eaten
+action.Kid.take: Grab
+```
+
+| Line | What it says |
+| --- | --- |
+| `model: Jar` | the name of the model. If it is not one word, write `_` for the other characters: `Lemonade_stand`. If it starts with a digit, write `_` in front: `_3_jars`. |
+| `source: src/kitchen.go` | the file with the code. The path starts at the folder of the model. Write `/` between folders, also on Windows. |
+| `host: Shelf` | the class, struct, interface or trait in the code |
+| `action.Kid.take: Grab` | the method of this action. Every action needs a line. Outside of actors it is `action.take`. |
+| `field.cookies: inside` | the field or [getter](bindings.md#state) of this variable, if it has another name |
+| `ignore: eaten` | variables that tests do not compare, with spaces in between |
+| `reset: Fill` | the method that sets the values. Most code [does not need it](bindings.md#state). |
+| `observe: Look` | the method that returns the values. Most code does not need it either. |
+| `state: cookies eaten` | the order in which `reset` takes the values and `observe` returns them |
+| `package: kitchen` | the package. You rarely need it, because Qedo takes it from the file. In TypeScript, it is the name of another file to import, without its ending: `my-jar`. |
+
+- Values have no quotes, and nothing is indented.
+- **Watch out:** the names in `state` are only as right as you write them. If two of them have changed places, the tests fail.
+- `reset` and `observe` are used only if the file names them. `qedo attach` writes them if it finds `reset` with parameters that have the names of the variables, and `observe` that returns something.
+- In Java, `observe` can return an object. Then list its getters too: `observe: balances getFirst getSecond`.
+- Each name must belong to one method in this file. A type can inherit nothing that you need, and two methods cannot share a name. Otherwise bind a small class around it.
+- A proof and `qedo instrument` need `reset`, `observe`, `state` and every variable. They refuse `field` and `ignore`, and structs.
+
+The names of the results and what counts as a no are the same for all ways to bind: see [Arguments](bindings.md#arguments), [State](bindings.md#state)
+and [Refusals](bindings.md#refusals).
+
+## Keep the mapping with the model
+
+The same lines can stand at the top of the model file, as a comment between two marks. Then you have one file less, and no command needs
+`--attach`:
+
+```qedo
+# @qedo.attach
+# model: Jar
+# source: src/kitchen.go
+# host: Jar
+# state: cookies
+# action.Kid.take: Take
+# @qedo.end
+
+model "Jar"
+
+var cookies: 0..3 = 3
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+```
+
+`qedo attach --inline` prints these lines, for you to copy. `qedo check` skips them.
+
+Use one way only. If there is a file and also a comment, the command stops with `provide exactly one attachment`.
 
 ## Try the bank example
 
-Run from the repository root with the native CLI on PATH. Use a fresh output
-directory. The source path in both formats and in `--to` is relative to the
-model's directory. CLI input and output file arguments use the working directory.
+The Qedo repository has a bank in Rust to try all this with. Run these from its root folder:
 
 ```sh
 mkdir -p target/attached
@@ -21,65 +159,9 @@ diff -u crates/qedo-trace/tests/generated/bank.rs target/attached/bank.rs
 cargo test -p qedo-trace --test bank
 ```
 
-The example compares the generated adapter with the one compiled by the Rust
-bank suite. The suite exercises a correct bank, a faulty guard and incorrect
-refusals. For your application, compile the generated adapter in the test
-module and supply a fresh instance through the [native runner](bindings.md#adapters).
-Generating an adapter alone does not execute tests or prove correctness.
-
-## Keep the mapping with the model
-
-Add `--inline` to the discovery command without `-o` and paste the printed
-header before the model declaration. For example, the Bank header is
-
-```qedo
-# @qedo.attach
-# model: Bank
-# source: ../crates/qedo-trace/tests/bank.rs
-# host: Bank
-# reset: set
-# observe: balances
-# state: alice bob
-# action.Teller.transfer: transfer
-# @qedo.end
-```
-
-Run `qedo bind examples/bank.qed` to print the adapter. Regular model checks
-ignore this header. The sidecar is the same block without the two markers or
-comment prefixes. Choose one format. Providing both is an error. Existing
-`qedo bind model.qed source.kt` uses source annotations independently.
-Both commands print to stdout without `-o`. `qedo attach -o` never replaces a file,
-because you may have edited the mapping. `qedo bind -o` replaces an adapter that it
-wrote before, but no other file. See
-[Build integration](bindings.md#keeping-an-adapter-up-to-date)
-for checking in CI that an adapter is up to date.
-
-## Mapping rules
-
-* Use a flat YAML subset, one plain `key: value` per line. Use ASCII identifiers
-  and forward slashes in paths. No nested keys, quoted values or expressions.
-* Discovery defaults to the model name, `reset`, `observe`, and each action's
-  final name (capitalized in Go). Override with `--host`, `--reset`, `--observe`
-  and `--package`. For renamed actions, write the mapping directly, e.g.
-  `action.Teller.transfer: pay`. List every variable in reset argument and
-  snapshot order. Check this order before running tests.
-* Discovery leaves out `reset` and `observe` if the type has no methods of those names, or
-  several, if the parameters of `reset` do not have the names of the variables, or if `observe` returns nothing.
-  The adapter then [reads the fields](bindings.md#state). To use a single method with other parameters, name it. Write
-  `field.now: helping` for a field with another name, and `ignore: helped` for
-  variables that tests should not compare. Proofs and checkpoints need both
-  methods and every variable, and refuse `field` and `ignore`.
-* Select one Rust trait or struct, Go interface or struct, or Java, Kotlin or TypeScript class
-  or interface in a single file. `qedo bind` finds the package, and
-  takes the file as the module of TypeScript. Use `package` to name another. With an
-  attachment, `prove` and `instrument` do not take structs. For Java snapshot
-  objects, list getters after the method, e.g. `observe: balances getFirst getSecond`.
-* Discovery checks unique direct method names. Overloads, inherited methods
-  and multi-file declarations require a simpler test-facing API. The compiler
-  checks signatures and visibility. The test suite owns construction, dependency
-  setup and cleanup. An API with
-  [results that do not tell a refusal](bindings.md#refusals)
-  may require a test fixture. See the [binding contract](bindings.md#three-ways-to-bind).
+`--to` starts at the folder of the model, so it begins with `../`. The other files start at the folder where you are. `diff` prints
+nothing, because the new adapter is the same as the one in the repository. The last command runs the tests with it: on a
+correct bank, and on wrong ones that must fail.
 
 ## Release plan
 
@@ -92,46 +174,46 @@ for checking in CI that an adapter is up to date.
 
 ## Static proofs
 
-With Z3 on PATH, check the [plain Java bank](../examples/attached/Bank.java)
-from the repository root.
+A test tries some numbers. A **proof** shows that a method follows its action for all numbers. It needs the program
+[Z3](https://github.com/Z3Prover/z3) on your PATH. Try it with [a bank in Java](../examples/attached/Bank.java), from the root of the Qedo repository:
 
 ```sh
 qedo prove examples/bank.qed --attach examples/attached/bank.attach.yaml \
   --impl Bank --action Teller.transfer
 ```
 
-For an inline model header omit `--attach`. Choose the concrete implementation
-in the mapped file with `--impl`. The host API and the implementation may be
-different types. The caller is responsible for their relationship. This
-mode resolves syntax in a single file and rejects `--compiler` and `--model`.
-Use `--smt-out DIR` to inspect the obligations. A proof exits 0, a counterexample
-exits 1 and unsupported input or solver failure exits 2.
+`--impl` names the class with the code. It can be another one than `host`, for example if `host` is an interface.
 
-Add `--lower` to [prove from compiler output](native-annotations.md#proofs-from-compiler-output)
-instead, which accepts more code.
+| Exit code | What it means |
+| --- | --- |
+| 0 | proved |
+| 1 | not true. Qedo prints numbers for which the method does something else. |
+| 2 | no answer: the method is too complicated for this kind of proof, or Z3 gave up |
 
-The proof compares one sequential action on bounded integer states satisfying
-the invariants. It checks initial domain membership, the guard, success on
-enabled writes and the resulting state. A mapping assumes that the two fields
-in state order store the model values and that reset and observation agree
-with them. It assumes compiled code, ordinary integer fields with no property
-side effects and no interference. It does not verify those assumptions,
-reachability, concurrent calls, or other actions.
+This kind of proof reads the text of the method, and knows only one simple shape. The model must have exactly two variables, and
+the method must change both. So the jar above is too small for it, but [`--lower`](native-annotations.md#proofs-from-compiler-output) can prove it.
 
-Use one leading `when` followed by linear scalar assignments, writing each
-variable at most once so every write is checked against its bounds. Updates see
-earlier writes. The host method must reject with an early comparison of the
-first field to a nonnegative decimal literal, update each field in order with
-`+=` or `-=` and a nonnegative decimal literal, then return a Boolean literal.
-Use explicit receivers (`this`, Rust `&mut self`, Go pointer receiver `b`).
-Java, Kotlin and TypeScript use an unbraced refusal as in the example.
-Rust and Go use a braced refusal. Rust ends with a Boolean tail expression.
+1. The method begins with a comparison of the first field with a number, and says no: `if (this.alice < 10) return false;`
+2. Then it changes each field once, in the order of `state`, with `+=` or `-=` and a number, not with `++` or `--`.
+3. It ends with `return true;`, in Rust with `true`.
+
+In the same way, the action has one `when` at the start, and changes each variable at most once. Write the object in front of
+each field: `this.` in Java, Kotlin and TypeScript, `self.` in Rust, and `b.` in Go, where the receiver must be called `b`. In Rust and Go, the no stands in
+braces. In the others, it has none.
+
+For nearly every other method, use annotations and [`qedo prove --lower`](native-annotations.md#proofs-from-compiler-output). It
+accepts much more. The lesson [Prove a method](https://huyz0.github.io/qedo/docs/connect/prove/) shows it.
+
+**What such a proof does not show:** it looks at one call that nobody disturbs. It does not look at two calls at the same time, or at other methods. It
+believes that the fields hold the values that `state` names, and that `reset` and `observe` are right.
+
+With `--smt-out DIR`, you get the questions that Qedo asked Z3.
 
 ## Runtime instrumentation
 
-Build a separate copy with a trace statement immediately before its successful
-return. This example requires a JDK. Run from the repository root with a fresh
-output directory.
+[`qedo verify`](https://huyz0.github.io/qedo/docs/real-code/#step-events) compares a log with the model. If your method has the simple shape from
+[Static proofs](#static-proofs), Qedo can add the line that writes the log. It writes a new file, and yours stays as it is.
+This example needs a JDK. Run it from the root of the Qedo repository:
 
 ```sh
 mkdir -p target/trace
@@ -142,74 +224,66 @@ java -cp target/trace RunBank 2>target/trace/bank.log
 qedo verify examples/bank.qed target/trace/bank.log
 ```
 
-The example attempts four transfers. Three succeed and emit JSON records with
-the action, teller ID and both updated balances. The fourth is refused. Use
-negative test cases to check refusals and whether they mutate state.
+The program tries four transfers. Three work, and each writes an event with the teller and both balances. The fourth is refused,
+so it writes nothing. To test a no, use [generated tests](https://huyz0.github.io/qedo/docs/real-code/#generated-tests) with `--negative`.
 
-Use a sidecar or omit `--attach` for a model header. Supply the in-scope
-numeric ID variable with `--actor-id` for counted actors only. Compile the
-new file in place of the original in the test build. An existing output
-is never overwritten. This works with the direct-field method shapes described
-above, without requiring a solver. The generated Rust, Go, JVM or TypeScript
-code uses standard diagnostic output. Go uses the built-in `println` and
-TypeScript uses `console.error`. Capture one sequential run per log, starting
-from the model's initial state. Only the selected action is observed.
-Logging reads both fields and can change timing. Use isolated test data
-because these values appear in the log.
+- `--actor-id teller` names the parameter that holds the number of the copy. Leave it out if the actor has no copies.
+- Use the new file in place of the old one, in a build for tests only. The values stand in the log, so don't use real data.
+- The events go where the program writes its errors. Write one run into each log, and start it as the model starts.
+- Only this one action writes events.
+- The command never replaces a file.
 
 ## External HTTP services
 
-**Use an isolated test instance with disposable data.** The `service`
-command resets the service before each case and sends real action requests.
-It leaves the last state in place. It requires no application source or
-Qedo library. The API must already provide equivalent operations.
+`qedo service` tests a program that answers over HTTP. It needs neither your code nor a library: it sends the
+[generated tests](https://huyz0.github.io/qedo/docs/real-code/#generated-tests) as requests, and compares the answers.
 
-Run the [local example](../examples/attached/bank_service.py) in one terminal.
+**Watch out:** it sends real requests, and sets the data of the service again before each test. Use a service that is only for tests.
+
+Try it with [a small bank](../examples/attached/bank_service.py). Start it in one terminal:
 
 ```sh
 python3 examples/attached/bank_service.py 8080
 ```
 
-In another terminal run the following command with curl on PATH.
+In another terminal, run this. It needs the program `curl`:
 
 ```sh
 qedo service examples/bank.qed --attach examples/attached/service.attach.yaml \
   --base-url http://127.0.0.1:8080
 ```
 
-The bank passes six cases, including two refusals. Stop the example with
-Ctrl+C. The [service mapping](../examples/attached/service.attach.yaml)
-can also go inside a model's `# @qedo.attach` header. Choose a dedicated
-service mapping in place of a source binding. The origin is supplied
-explicitly on the command line. Use HTTP or HTTPS with no path or credentials.
+The bank passes six tests. In two of them it has to say no. Stop it with Ctrl+C.
 
-| Mapping | Request | Required result |
+The [mapping file for a service](../examples/attached/service.attach.yaml) has paths in place of methods:
+
+| Line | What Qedo sends | What the service must answer |
 | --- | --- | --- |
-| `reset: /test/reset` | POST the initial state as a JSON object | HTTP 2xx. The body is ignored. |
-| `action.Teller.transfer: /transfer` | POST `{"teller":1}` for teller 1, or `{}` for an action without an ID. Arguments are added by name: `{"teller":1,"amount":2}` | HTTP 2xx with `{"ok":true}` for success or `{"ok":false}` for refusal |
-| `observe: /balances` | GET after each reset and action, including refusals | HTTP 2xx with a JSON object containing all mapped state values |
+| `reset: /test/reset` | `POST` with all values that the test starts with, as JSON | a status from 200 to 299 |
+| `action.Teller.transfer: /transfer` | `POST` with the number of the copy and the arguments: `{"id":1,"amount":2}`. An action without either gets `{}`. | such a status, and `{"accepted":true}` or `{"accepted":false}` |
+| `observe: /balances` | `GET`, after the reset and after each action | such a status, and a JSON object with all values. It may hold more. The order counts in a list, but not in a set. |
 
-Write one `action.<qualified name>` entry per action. Paths start with
-`/` and contain nonempty segments of letters, digits, underscores or
-hyphens. State keys default to variable names. Optional `state.alice:
-fromBalance` renames a field for both reset and observation. `id: teller`
-renames the default request key `id`. `accepted: ok` renames the default
-Boolean response key `accepted`. An action of a counted actor cannot have a
-parameter with the same name as the key of the ID. Extra observation fields are ignored.
-Qedo compares sets without regard to ordering and checks list elements in order.
+Your service may use other names:
 
-The command uses deterministic ordinary actions and numeric IDs for counted
-actors. It generates transition tests and refusal probes before sending any
-request. Incomplete exploration or exceeding `--max` (default 100 cases)
-stops the run. Each curl call has a 10-second timeout and a 1 MiB download
-limit. Redirects are rejected. A failed request may already have changed
-the service. Check the instance before retrying.
+| Line | What it says |
+| --- | --- |
+| `id: teller` | the number of the copy is called `teller`, not `id` |
+| `accepted: ok` | the answer is called `ok`, not `accepted` |
+| `state.alice: fromBalance` | the variable `alice` is called `fromBalance`, when it is set and when it is read |
 
-Exit 0 means every sampled path matched. Exit 1 identifies a conformance
-mismatch, including mutation on refusal. Exit 2 indicates configuration,
-generation, transport or response-format failure. Step 0 is reset. A run
-stops at its first failure. The checks assume synchronous operations with
-immediately observable state and no concurrent writers.
+- Each action needs a line. A path starts with `/` and has only letters, digits, `_`, `-` and `/`.
+- `--base-url` is the start of the address, without a path or a password.
+- An action of an actor with several copies cannot have a parameter with the name of the number, such as `id`.
+- The copies must have numbers, and an action can have only one possible result.
+- The service must do each step at once. If it only puts the work into a queue, the values are not there yet. Nobody else can use it at the same time.
+
+| Exit code | What it means |
+| --- | --- |
+| 0 | all tests passed |
+| 1 | the service did something else than the model, for example changed a value although it said no. Qedo names the test and the step. Step 0 is the reset. |
+| 2 | no answer: a mistake in the mapping, a service that does not answer or answers something else than JSON, or more than 100 tests. Then use `--max 500`. |
+
+It stops at the first failure. It waits 10 seconds for each answer, and does not follow an answer that leads to another address.
 
 ## Delivery tasks
 

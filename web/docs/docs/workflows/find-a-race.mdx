@@ -255,7 +255,7 @@ class RaceTest {
 
 Two things are new:
 
-- `checkpoint` says: “Somebody else may come in here.” The test stops the kid at this place and lets the other one go first. In your real program, a checkpoint does nothing.
+- `checkpoint` says: “Somebody else may come in here.” The test stops the kid at this place and lets the other one go first. In your real program, a checkpoint does nothing. (Only in TypeScript, its `await` lets other code run for a moment, like every `await`.)
 - `explore` gets the model, a new jar, the calls that happen at the same time, and a way to look at the jar at the end.
 
 Run it:
@@ -385,6 +385,8 @@ A lock helps only if you look **and** take while you hold it. In TypeScript, loo
 - Before you take a lock.
 - Around everything slow, such as a call to a database or another server.
 
+In TypeScript, put one only beside an `await` that your code already has. Where there is none, nobody can come in between, and the mark itself would make a race.
+
 Never put one inside a lock: the other kid would wait for the lock, and nobody could go on.
 
 `explore` finds a race only at the places that you marked. And because one call runs at a time, it can’t see two threads that write the same memory at the very same moment. For those there are other tools, such as `go test -race`.
@@ -395,4 +397,4 @@ Never put one inside a lock: the other kid would wait for the lock, and nobody c
 
 More mistakes that many programs make: [which problem do you have?](../cases/which.md)
 
-Full details: [finding a race](../generated/real-code.md#finding-a-race), with calls that take several steps, trying only some orders, and what cannot be tested this way.
+Full details: [finding a race](../real-code.md#finding-a-race), with calls that take several steps, trying only some orders, and what cannot be tested this way.

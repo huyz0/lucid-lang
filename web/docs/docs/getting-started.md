@@ -94,8 +94,8 @@ npx skills add huyz0/qedo
 - [Your first file](learn/first-file.mdx) starts from the very beginning, with a jar of cookies. Seven more lessons follow.
 - [Examples](generated/examples.md) has complete models, from a lock to two-phase commit.
 - [The language on one page](language.md) shows every part of a model, with links to all types, operators and statements.
-- [Properties](generated/properties.md) shows how to say "always", "eventually" and "leads to".
-- [Views and colours](generated/views.md) makes large state graphs easier to read in Studio.
+- [Rules](properties.md) shows how to say "always", "eventually" and "leads to".
+- [Views and colours](views.md) makes large state graphs easier to read in Studio.
 - [Bind your code](connect/bind.mdx) connects a model to your program, and lets Qedo write tests for it.
 - [Which problem do you have?](cases/which.md) shows mistakes that many programs make, such as charging a customer twice, and how to fix them.
 - [Use Qedo with AI](ai.md) teaches your coding agent to write and check models.

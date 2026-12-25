@@ -35,62 +35,36 @@ export const language = {
    * place there. The agent skill keeps its short tables. */
   replaced: {
     "Types and values": "language/types.md#types-and-values",
+    "Variables, constants, initial states":
+      "language/variables.md#variables-constants-initial-states",
+    "Operators, tightest first": "language/expressions.md#operators-tightest-first",
+    "Built-ins": "language/functions.md#overview",
+    Helpers: "language/expressions.md#helpers",
+    Actions: "language/actions.md#actions",
+    "Statements (in an action, handler or process step)":
+      "language/actions.md#statements-in-an-action-handler-or-process-step",
+    Actors: "language/actors.md#actors",
+    Processes: "language/actors.md#processes",
+    Modules: "language/modules.md#modules",
+    "Reserved words": "language/modules.md#reserved-words",
+    "Not supported yet": "language/modules.md#not-supported-yet",
   } as Record<string, string>,
   parts: [
-    {
-      to: "language/variables",
-      label: "Variables and constants",
-      sections: ["Variables, constants, initial states"],
-    },
-    {
-      to: "language/expressions",
-      label: "Expressions",
-      sections: ["Operators, tightest first", "Built-ins", "Helpers"],
-    },
-    {
-      to: "language/actions",
-      label: "Actions and statements",
-      sections: ["Actions", "Statements (in an action, handler or process step)"],
-    },
-    {
-      to: "language/actors",
-      label: "Actors and processes",
-      sections: ["Actors", "Processes"],
-    },
-    {
-      to: "language/modules",
-      label: "Modules and reserved words",
-      sections: ["Modules", "Reserved words", "Not supported yet"],
-    },
     { to: "language/tour", label: "A model with everything", sections: ["Example"] },
   ] satisfies Part[] as Part[],
 };
 
+/** Other references of the agent skill that a page written for the site explains at
+ * more length. That page has an anchor for each section of the reference. */
+export const written: Record<string, { page: string; label: string }> = {
+  "skills/qedo/references/properties.md": { page: "properties", label: "Rules" },
+  "skills/qedo/references/messaging.md": { page: "messaging", label: "Messages, faults and time" },
+  "skills/qedo/references/checking.md": { page: "checking", label: "Checking models" },
+  "skills/qedo/references/views.md": { page: "views", label: "Drawings and colours" },
+  "skills/qedo/references/conformance.md": { page: "real-code", label: "Checking real code" },
+};
+
 export const pages: Page[] = [
-  {
-    from: "skills/qedo/references/properties.md",
-    to: "properties",
-    label: "Properties",
-    title: "Properties",
-  },
-  {
-    from: "skills/qedo/references/messaging.md",
-    to: "messaging",
-    label: "Messages, faults and time",
-    title: "Messages, faults and time",
-  },
-  {
-    from: "skills/qedo/references/checking.md",
-    to: "checking",
-    label: "Checking models",
-    title: "Checking models",
-  },
-  {
-    from: "skills/qedo/references/views.md",
-    to: "views",
-    label: "Views and colours",
-    title: "Views and colours",
-  },
   {
     from: "web/studio/README.md",
     to: "studio-guide",
@@ -104,12 +78,6 @@ export const pages: Page[] = [
   { from: "design/refinement.md", to: "refinement", label: "Refinement" },
   { from: "design/patterns.md", to: "patterns", label: "Patterns" },
   { from: "design/tla-export.md", to: "tla-export", label: "Export to TLA+" },
-  {
-    from: "skills/qedo/references/conformance.md",
-    to: "real-code",
-    label: "Checking real code",
-    title: "Checking real code",
-  },
   { from: "crates/qedo-trace/README.md", to: "rust", label: "Rust", title: "Qedo for Rust" },
   { from: "libs/go/README.md", to: "go", label: "Go" },
   { from: "libs/jvm/README.md", to: "jvm", label: "Java and Kotlin" },
@@ -336,17 +304,19 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
     items: [
       "language",
       "language/types",
-      "generated/language/variables",
-      "generated/language/expressions",
-      "generated/language/actions",
-      "generated/language/actors",
-      "generated/language/modules",
+      "language/variables",
+      "language/expressions",
+      "language/functions",
+      "language/actions",
+      "language/actors",
+      "language/modules",
       "generated/language/tour",
-      "generated/properties",
-      "generated/messaging",
-      "generated/checking",
-      "generated/real-code",
-      "generated/views",
+      "properties",
+      "events",
+      "messaging",
+      "checking",
+      "real-code",
+      "views",
       "command-line",
       "generated/bindings",
       "generated/native-annotations",
