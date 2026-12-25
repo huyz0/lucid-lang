@@ -163,8 +163,13 @@ fn names_event(text: &str, at: usize) -> bool {
 /// Why the record with the event at `at` is not JSON, if it stops at `stop`
 /// being that and this is on the same line.
 fn why_unread(text: &str, at: usize, stop: usize) -> Option<String> {
-    if stop == 0 || stop < at {
-        // No `{` came before, or it can be in other text or in a string.
+    // A record around the event has its key, unless that is Python's. Another
+    // `{` can be in other text or in a string.
+    let around = match text.as_bytes()[at] {
+        b'"' => stop >= at + "\"qedo\"".len(),
+        _ => stop == at,
+    };
+    if !around {
         return None;
     }
     let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
@@ -501,6 +506,14 @@ mod tests {
             (
                 r#"{"t":NaN,"msg":"{id} moved","qedo":{"step":"s"}}"#,
                 String::new(),
+            ),
+            (
+                r#"{"t":NaN,"msg":"open {","qedo":{"step":"s"}}"#,
+                String::new(),
+            ),
+            (
+                r#"{"msg":"open {","qedo":{"step":"s"},"t":NaN}"#,
+                from("NaN"),
             ),
             (r#"{main} {"qedo":{"step":NaN}}"#, from("NaN")),
             // It is after the event.
