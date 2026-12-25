@@ -1053,7 +1053,7 @@ fn look(
     bits: Row,
     end: Instant,
 ) -> (Option<Seen>, Row) {
-    if !world.of.explored(state) || world.broken(state) != 0 {
+    if over(end) || !world.of.explored(state) || world.broken(state) != 0 {
         return (None, 0);
     }
     let (rows, mut wrong) = world.of.some_rows(state, !bits);
@@ -1319,6 +1319,38 @@ mod tests {
             assert!(lacks != 0 && lacks != search.small[0].0, "{of:?}");
             let left = search.bits.iter().all(|bit| bit & lacks == 0);
             assert!(left && search.wants("one"));
+        });
+    }
+
+    #[test]
+    fn states_that_are_not_looked_at() {
+        let src = "var x: 0..9 = 0\naction Up:\n    when x < 9\n    x += 1\n\
+                   expect \"r\": always x < 8\ncheck:\n    explore only where x < 5\n";
+        with(src, 1, |_, search| {
+            let world = &search.worlds[0];
+            let end = Instant::now() + Duration::from_secs(300);
+            let seen = |x: i64, end: Instant| {
+                let state = vec![Value::Int(x)];
+                look(world, 0, &state, &[], Row::MAX, end).0.is_some()
+            };
+            // No step counts from 5, and the rule is not true at 8.
+            assert_eq!([4, 5, 8].map(|x| seen(x, end)), [true, false, false]);
+            assert!(!seen(4, Instant::now()));
+        });
+    }
+
+    /// The first rule fails only at the size where the second one says nothing.
+    #[test]
+    fn a_rule_that_fails_at_a_small_size() {
+        let src = "const N = 1\nvar x: 0..5 = 0\nactor P count N:\n    var n: 0..1 = 0\n    \
+                   action Go:\n        n = 1\naction Up:\n    when N == 1 and x < 3\n    x += 1\n\
+                   expect \"small\": always x < 2\n\
+                   expect \"two\": for each p, q in P where p != q: always p.n + q.n < 2\n\
+                   check:\n    N in 1..3\n";
+        with(src, 1, |_, search| {
+            assert_eq!((search.worlds.len(), search.small.len()), (2, 1));
+            let gave_up = |name: &str| search.given_up.contains(&(name.into(), GivenUp::Broken));
+            assert!(gave_up("small") && gave_up("two") && !search.wants("small"));
         });
     }
 

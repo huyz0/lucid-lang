@@ -5,7 +5,7 @@ use super::reads::{reads, repeats};
 use crate::compile::compile;
 use crate::eval::{eval, Env};
 use crate::exec::{some_successors, Only, Outcome};
-use crate::explore::{assumed, holds, initial_states, initial_values, Rng};
+use crate::explore::{assumed, combinations, holds, initial_values, Rng};
 use crate::fxhash::FxBuild;
 use crate::ir::{Delivery, Model, E};
 use crate::ty::Ty;
@@ -13,7 +13,7 @@ use crate::value::Value;
 use qedo_core::{Diagnostic, ParseResult};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
@@ -35,7 +35,7 @@ pub struct Sized {
     /// that they look at.
     groups: Vec<Group>,
     /// How many more bytes of answers to keep.
-    room: AtomicUsize,
+    room: AtomicIsize,
 }
 
 /// States, each once.
@@ -94,7 +94,7 @@ const MOST_STARTS: usize = 1 << 17;
 const MOST_NEXT: usize = 1 << 12;
 
 /// About how many bytes of answers are kept for one size.
-const MOST_ANSWERS: usize = 1 << 27;
+const MOST_ANSWERS: isize = 1 << 27;
 
 /// The most sizes to look for failing states at.
 pub const MOST_SIZES: usize = 3;
@@ -278,7 +278,7 @@ impl Sized {
             groups: groups.collect(),
             named: named.len(),
             lacks,
-            room: AtomicUsize::new(MOST_ANSWERS),
+            room: AtomicIsize::new(MOST_ANSWERS),
             m,
         }
     }
@@ -302,9 +302,9 @@ impl Sized {
                 let mut known = group.known.write().expect("no thread stops here");
                 // An entry takes about this much without its list.
                 let bytes = 128 + answers.held.len() * size_of::<u32>();
-                let left = |room: usize| room.checked_sub(bytes);
-                let room = self.room.fetch_update(Relaxed, Relaxed, left);
-                if room.is_ok() {
+                // Two threads can both take the last of it, so this can go below 0.
+                if self.room.load(Relaxed) >= bytes as isize {
+                    self.room.fetch_sub(bytes as isize, Relaxed);
                     known.insert(key, answers.clone());
                 }
                 answers
@@ -380,7 +380,8 @@ impl Sized {
         self.m.settings.constraint.iter().all(explored)
     }
 
-    /// The initial states, or some of them if there are very many.
+    /// The initial states, or some of them if there are very many or no time is
+    /// left.
     fn starts(&self, most: usize, rng: &mut Rng, end: Instant) -> Vec<State> {
         let slots = self.m.slots.iter();
         let choices: Result<Vec<_>, _> = slots.map(|slot| initial_values(&self.m, slot)).collect();
@@ -391,19 +392,24 @@ impl Sized {
             return vec![];
         }
         let all = choices.iter().map(Vec::len).try_fold(1, usize::checked_mul);
-        if all.is_some_and(|all| all <= MOST_STARTS) {
-            return initial_states(&self.m).unwrap_or_default();
-        }
+        let few = all.is_some_and(|all| all <= MOST_STARTS);
         let mut found = vec![];
-        for _ in 0..MOST_STARTS {
-            if found.len() >= most || over(end) {
-                break;
-            }
-            let of = choices.iter();
-            let state: State = of.map(|of| of[rng.below(of.len())].clone()).collect();
+        let mut add = |state: State| {
             if matches!(assumed(&self.m, &state), Ok(true)) {
                 found.push(state);
             }
+            (few || found.len() < most) && !over(end)
+        };
+        if few {
+            combinations(&choices).all(add);
+        } else {
+            let of = choices.iter();
+            let any = || {
+                of.clone()
+                    .map(|of| of[rng.below(of.len())].clone())
+                    .collect()
+            };
+            std::iter::repeat_with(any).take(MOST_STARTS).all(&mut add);
         }
         found
     }
@@ -663,7 +669,10 @@ mod tests {
             let sizes = known.values().map(|answers| 128 + 4 * answers.held.len());
             sizes.sum::<usize>()
         });
-        assert_eq!(one.room.load(Relaxed), MOST_ANSWERS - sizes.sum::<usize>());
+        assert_eq!(
+            one.room.load(Relaxed),
+            MOST_ANSWERS - sizes.sum::<usize>() as isize
+        );
         // Without room, the answers are the same.
         let state = &one.starts(1, &mut rng, soon())[0];
         let want = one.rows(state);
@@ -819,9 +828,9 @@ mod tests {
             let some = visit(most, 2);
             assert!(some.len() == most && some.is_subset(&want), "{some:?}");
         }
-        // No time.
-        let none = one.occurring(1000, &mut Rng::new(1), Instant::now());
-        assert_eq!(none.len(), 2);
+        // Without time, only the first one.
+        let first = one.occurring(1000, &mut Rng::new(1), Instant::now());
+        assert_eq!(first.len(), 1);
     }
 
     #[test]
@@ -871,7 +880,7 @@ mod tests {
         let starts = one.starts(500, &mut Rng::new(1), soon());
         assert_eq!(starts.len(), 500);
         assert!(starts.iter().all(|s| assumed(&one.m, s).unwrap()));
-        assert!(one.starts(500, &mut Rng::new(1), Instant::now()).is_empty());
+        assert!(one.starts(500, &mut Rng::new(1), Instant::now()).len() < 2);
         let next = one.next(&starts[0], soon());
         assert_eq!(next.len(), MOST_NEXT);
         assert!(one.next(&starts[0], Instant::now()).is_empty());
@@ -919,6 +928,17 @@ mod tests {
         let (_, sized) = all(one);
         assert!(sized[0].lacks != 0);
         assert_eq!(sized[0].rows(&[Value::Int(0)]).0.len(), 1);
+    }
+
+    #[test]
+    fn some_starts_if_time_is_short() {
+        let src = "const N = 1..12\nvar x: 0..99 = any\nvar y: 0..99 = any\nvar z: bool = true\n\
+                   assume all a, b, c, d in N: x + y + a + b + c + d > 0\n\
+                   action Go:\n    z = false\nexpect \"r\": always z or x < 100\n";
+        let (_, sized) = all(src);
+        let end = Instant::now() + Duration::from_millis(100);
+        let found = sized[0].starts(9, &mut Rng::new(1), end);
+        assert!(!found.is_empty() && found.len() < 10_000, "{}", found.len());
     }
 
     /// With one copy there is no second one.
