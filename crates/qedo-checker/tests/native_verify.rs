@@ -153,6 +153,14 @@ fn local_verification() {
 }
 
 #[test]
+fn a_service_gets_the_name_of_the_model_as_one_word() {
+    let model = "@location(url=\"http://local\")\nmodel \"My bank \"\n";
+    let model = qedo_core::parse(model).model;
+    let config = qedo_checker::conform::native::service_config(&model, "http://local");
+    assert_eq!(config.unwrap(), "model: My_bank_\n");
+}
+
+#[test]
 fn service_validation() {
     let cfg = |s: &str| {
         let model = qedo_core::parse(s);

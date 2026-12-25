@@ -115,7 +115,7 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
             start.push_str(&format!("// @qedo.{key} {}\n", checked(method)?));
         }
     }
-    bind::generate_for(m, lang, &(start + &text), &code, Some(file))
+    bind::generate_for(m, lang, &(start + &text), &code, &[file])
 }
 
 pub fn direct_project(

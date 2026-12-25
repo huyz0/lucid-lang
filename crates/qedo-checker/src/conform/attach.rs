@@ -64,7 +64,7 @@ impl Attachment {
             .ok_or_else(|| format!("missing attachment field {key}"))
     }
 
-    /// The adapter for a type in `file`, whose text is `source`, one of those
+    /// The adapter for a type in `file`, whose text is `source`, the first
     /// in `code`.
     pub fn generate(
         &self,
@@ -75,7 +75,7 @@ impl Attachment {
     ) -> Result<String, String> {
         let lang = project::ext(file);
         let directives = self.directives(lang, source, true)?;
-        bind::generate_for(m, lang, &directives, code, Some(file))
+        bind::generate_for(m, lang, &directives, code, &[file])
     }
 
     pub fn project(

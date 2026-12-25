@@ -1353,7 +1353,13 @@ fn an_adapter_imports_the_file_with_the_type() {
                   export class Jar { n = 0; put(): boolean { return true } }\n";
     let from = |source: &str, file: &str| {
         let file = std::path::Path::new(file);
-        bind::generate_for(&m, "ts", source, &[source], Some(file))
+        bind::generate_for(
+            &m,
+            "ts",
+            source,
+            &["", source],
+            &["other.ts".as_ref(), file],
+        )
     };
     for name in ["jar", "my-jar", "jar.service", "2048", "_jar"] {
         let import = format!("import type {{ Jar }} from \"./{name}\";");

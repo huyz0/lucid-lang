@@ -222,17 +222,17 @@ pub fn word(name: &str) -> String {
 
 /// Produce a native Adapter. The host compiler checks its calls against the implementation.
 pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
-    generate_for(m, lang, source, &[source], None)
+    generate_for(m, lang, source, &[source], &[])
 }
 
-/// [`generate`], for a type that one of the files in `code` declares. `file`
-/// is where, if there is only one.
+/// [`generate`], for a type that one of the files in `code` declares.
+/// `files` are their paths, as far as they are known.
 pub fn generate_for(
     m: &Model,
     lang: &str,
     source: &str,
     code: &[&str],
-    file: Option<&Path>,
+    files: &[&Path],
 ) -> Result<String, String> {
     #[cfg(not(target_family = "wasm"))]
     let source = &source[super::project::scope(lang, source, &word(&m.name))?];
@@ -254,7 +254,15 @@ pub fn generate_for(
     if let (true, "go" | "java" | "kt", Some(name)) = (c.package.is_empty(), lang, &host.package) {
         c.package = name;
     }
-    if let (true, true, "ts", Some(file)) = (c.package.is_empty(), shown, lang, file) {
+    // The file with the type is the module that an adapter for TypeScript imports.
+    #[cfg(any(not(target_family = "wasm"), feature = "sources"))]
+    let file = {
+        let declares = |code| matches!(Host::find(lang, &[code], c.host), Ok(Some(_)));
+        files.iter().zip(code).find(|(_, code)| declares(**code))
+    };
+    #[cfg(all(target_family = "wasm", not(feature = "sources")))]
+    let (file, _) = (None::<(&&Path, &&str)>, files);
+    if let (true, "ts", Some((file, _))) = (c.package.is_empty(), lang, file) {
         let stem = file.file_stem().and_then(|name| name.to_str());
         c.package = stem.filter(|name| module(name)).ok_or_else(|| {
             format!(

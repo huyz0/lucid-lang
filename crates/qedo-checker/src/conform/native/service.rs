@@ -25,7 +25,7 @@ pub fn service_config(m: &Model, origin: &str) -> Result<String, String> {
         let tags = m.annotations_for(item.span);
         match &item.kind {
             ItemKind::Model(name) => {
-                entry(&mut buf, "model", &name.value)?;
+                entry(&mut buf, "model", &super::super::bind::word(&name.value))?;
                 for tag in tags {
                     match tag.name.name.as_str() {
                         "location" => {
