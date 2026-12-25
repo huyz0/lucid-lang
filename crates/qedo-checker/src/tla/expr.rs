@@ -1010,13 +1010,10 @@ impl Writer<'_> {
             }
             In | NotIn => {
                 if let Some(Ty::Set(t) | Ty::Map(t, _) | Ty::List(t, _)) = kind {
-                    // A set of keys has the copies too, but not the reverse.
+                    // Keys, in a set or of a map, have the copies too, but not
+                    // the reverse.
                     let copy = matches!(present(&x.ty), Ty::Actor { .. });
-                    let top = match kind {
-                        Some(Ty::Set(_)) => copy,
-                        Some(Ty::Map(..)) => false,
-                        _ => true,
-                    };
+                    let top = copy || matches!(kind, Some(Ty::List(..)));
                     self.joined_in(&x.ty, t, top, span)?;
                 }
                 match kind {

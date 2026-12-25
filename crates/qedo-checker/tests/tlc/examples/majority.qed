@@ -1,0 +1,35 @@
+# The majority vote algorithm of Boyer and Moore: one pass and one counter find
+# the only value that can be in more than half of the places.
+# Ported from tlaplus/Examples, Majority/Majority.tla.
+model "Majority vote"
+
+type Value = a | b | c
+const MaxLength = 5
+
+var votes: list of Value max MaxLength = any
+var at: 0..MaxLength = 0
+var candidate: Value = any
+var tally: 0..MaxLength = 0
+
+def before(v: Value, n: 0..MaxLength) = count i in range(0, n): votes[i] == v
+
+action Next:
+    when at < len(votes)
+    if tally == 0:
+        candidate = votes[at]
+        tally = 1
+    elif candidate == votes[at]:
+        tally += 1
+    else:
+        tally -= 1
+    at += 1
+
+done when at == len(votes)
+
+expect "a majority is found": always (at == len(votes) implies
+    (all v in Value where 2 * before(v, len(votes)) > len(votes): v == candidate))
+expect "the counter is what is left of the candidate": always (
+    tally <= before(candidate, at)
+    and 2 * (before(candidate, at) - tally) <= at - tally
+    and (all v in Value where v != candidate: 2 * before(v, at) <= at - tally))
+expect "it ends": eventually at == len(votes)

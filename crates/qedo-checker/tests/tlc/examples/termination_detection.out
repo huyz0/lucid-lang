@@ -1,0 +1,7 @@
+Checking "Termination detection"
+  ✓ "a detected end is an end" holds
+  ✓ "it stays at rest" holds
+  ✓ "the end is detected" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 4,097 reachable states.

@@ -1,0 +1,8 @@
+Checking "Passes of a loop"
+  ✓ "blue" holds; it is reached in 2 steps:
+    0. initial state: light = red, seen = {}, NoCase is at start, Inner.n = 0, Inner is at start, OneCase.n = 0, OneCase is at start, Before is at second, Empty is at start, Never is at start, Around is at start, Between is at start, AfterFor is at start
+    1. Go: light = green, seen = {0, 2}
+    2. NoCase ran step start: light = blue, NoCase is at turned
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 20,752 reachable states.

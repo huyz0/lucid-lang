@@ -1,0 +1,124 @@
+const K = 0
+var x: 0..9 = 0
+=====
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Node: s.up
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Pair: s.who.up
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Link: s.up
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Spare: s.up
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Plain: s.up
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+    var up: 0..1 = 0
+var x: 0..9 = 0
+refines "simple.qed" where K means sum s in Loop: s.up
+=====
+error: `K` cannot change in simple.qed, but its meaning uses `up`, which can
+  --> 11:9
+   |
+11 | refines "simple.qed" where K means sum s in Node: s.up
+   |         ^^^^^^^^^^^^
+-----
+error: `K` cannot change in simple.qed, but its meaning uses `up`, which can
+  --> 11:9
+   |
+11 | refines "simple.qed" where K means sum s in Pair: s.who.up
+   |         ^^^^^^^^^^^^
+-----
+error: `K` cannot change in simple.qed, but its meaning uses `up`, which can
+  --> 11:9
+   |
+11 | refines "simple.qed" where K means sum s in Link: s.up
+   |         ^^^^^^^^^^^^
+-----
+error: `K` cannot change in simple.qed, but its meaning uses `up`, which can
+  --> 11:9
+   |
+11 | refines "simple.qed" where K means sum s in Spare: s.up
+   |         ^^^^^^^^^^^^
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+  var up: 0..1 = 0
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type Node = Server
+type Pair = { who: Node, b: bool }
+type Link = none_ | to(who: Pair)
+type Spare = Node or none
+type Plain = { up: 0..1 }
+type Loop = { l: Loop2 }
+type Loop2 = { l: Loop }
+actor Server count 2:
+  var up: 0..1 = 0
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))

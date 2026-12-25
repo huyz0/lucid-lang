@@ -569,3 +569,83 @@ fn steps_of_a_module_with_one_label_are_told_apart() {
     ];
     assert_eq!(steps, expected);
 }
+
+/// A `refines` in a module is about the module as the model uses it.
+#[test]
+fn a_refinement_of_what_a_module_is_given() {
+    let files: Files = &[
+        (
+            "simple.qed",
+            "type Small = 0..3\nvar x: 0..9 = 0\naction Go(n: 0..9):\n    when n in Small\n    x = n\n",
+        ),
+        (
+            "m.qed",
+            "type Small = 0..3\nconst Top = {}\nvar x: 0..9 = 0\naction Go(n: Small):\n    \
+             when n not in Top\n    x = n\nrefines \"simple.qed\"\n",
+        ),
+        (
+            "pair.qed",
+            "actor A count 2\nactor B count 2\nvar x: 0..3 = 0\naction Go(p: A, q: B):\n    \
+             x = 3 if p == q else 1\n",
+        ),
+        (
+            "two.qed",
+            "actor A count 2\nactor B count 2\nvar x: 0..3 = 0\naction Go(p: A, q: B):\n    \
+             x = 3 if p == q else 1\nrefines \"pair.qed\"\n",
+        ),
+    ];
+    let step = "each step is a step of simple.qed (M)";
+    let holds = |with: &str| {
+        let src = format!(
+            "use \"m.qed\" as M with {with}\nconst Up = 5\naction More(n: M.Small):\n    M.x = n\n"
+        );
+        matches!(
+            check(&src, files).result(step).unwrap().verdict,
+            Verdict::Holds
+        )
+    };
+    assert!(holds("Top = {1}"));
+    assert!(holds("Small = 0..2"));
+    assert!(!holds("Small = 0..Up"));
+    let src = "use \"two.qed\" as M with A = Server, B = Server\nactor Server count 2\n";
+    let found = errors(src, files);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].1.contains("a comparison of copies of an actor"),
+        "{found:?}"
+    );
+}
+
+/// `with` can replace what goes by the name of something in the simpler model
+/// that no `refines` can give a meaning, or that is no actor.
+#[test]
+fn a_refinement_where_a_name_is_something_else() {
+    let step = "action Up:\n    when n < 1 and";
+    let simple = [
+        ("def low = n < 1", "low"),
+        ("type low = 0..1", "n in low"),
+        ("actor low count 2", "len(low) == 2"),
+        ("var low: bool = true", "low"),
+    ];
+    for (declares, needs) in simple {
+        let simple = format!("var n: 0..2 = 0\n{declares}\n{step} {needs}\n    n += 1\n");
+        let module = format!(
+            "var n: 0..2 = 0\nvar low: bool = true\n{step} low\n    n += 1\nrefines \"simple.qed\"\n"
+        );
+        let files = [
+            ("simple.qed", simple.as_str()),
+            ("mod.qed", module.as_str()),
+        ];
+        for src in [
+            "use \"mod.qed\" as M\n",
+            "var l: bool = true\nuse \"mod.qed\" as M with low = l\n",
+        ] {
+            let report = check_with(src, &options(&files)).unwrap().remove(0);
+            for rule in ["starts like", "each step is a step of"] {
+                let rule = format!("{rule} simple.qed (M)");
+                let result = report.result(&rule).unwrap();
+                assert!(matches!(result.verdict, Verdict::Holds), "{simple}{src}");
+            }
+        }
+    }
+}

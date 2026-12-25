@@ -1,0 +1,50 @@
+# A change before a `match` where no case fits ends its step with the pass.
+model "Steps of a loop"
+
+type Light = red | green
+var light: Light = red
+
+actor InBranch:
+    var n: 0..3 = 0
+    var seen_n: 0..3 = 0
+    process:
+        loop:
+            seen_n = n
+            then a
+            if n < 3:
+                n += 1
+                match light:
+                    case green:
+                        then b
+
+actor InFor:
+    var n: 0..3 = 0
+    var seen_n: 0..3 = 0
+    process:
+        loop:
+            seen_n = n
+            then a
+            for i in 1..1:
+                n = 1
+                match light:
+                    case green:
+                        then b
+
+# The branches that end the process add no step to the others.
+actor Ends:
+    var n: 0..3 = 0
+    process:
+        loop:
+            if n < 2:
+                n += 1
+                then counted
+            elif n == 3:
+                fail "never here"
+            else:
+                stop
+
+action Go:
+    light = green
+
+expect "a step after the change": possible InBranch.n == 1 and InBranch.seen_n == 0
+expect "a step after the for": possible InFor.n == 1 and InFor.seen_n == 0

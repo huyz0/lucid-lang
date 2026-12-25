@@ -1,0 +1,36 @@
+# What it means to detect that a distributed computation has ended: no node is
+# active and no message is on its way. The limit is a CONSTRAINT for TLC.
+# Ported from tlaplus/Examples, ewd998/AsyncTerminationDetection.tla.
+model "Termination detection"
+
+const Max = 3
+type Node = 0..3
+var active: map Node to bool = any
+var pending: map Node to 0..Max = {n: 0 for n in Node}
+var detected: bool = any
+
+def terminated = all n in Node: not active[n] and pending[n] == 0
+assume detected implies terminated
+
+action Finish(i: Node) (unfair):
+    when active[i]
+    active[i] = false
+    pick d from {detected, terminated}
+    detected = d
+
+action Send(i: Node, j: Node) (unfair):
+    when active[i] and pending[j] < Max
+    pending[j] += 1
+
+action Receive(i: Node) (unfair):
+    when pending[i] > 0
+    pending[i] -= 1
+    active[i] = true
+
+action Detect:
+    when terminated
+    detected = true
+
+expect "a detected end is an end": always (detected implies terminated)
+expect "it stays at rest": always (terminated implies always terminated)
+expect "the end is detected": terminated leads to detected

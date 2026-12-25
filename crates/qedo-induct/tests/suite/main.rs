@@ -310,6 +310,24 @@ fn models_out_of_reach() {
             "`for` over a set without a known list of at most 64 possible members",
         ),
         (
+            "action A:\n    for i in {n, 1}:\n        n = i",
+            "`for` over values in an order that depends on the state, or over sets, records or variants",
+        ),
+        (
+            "type T = { a: 0..2 }\nvar t: T = T { a: 1 }\n\
+             action A:\n    for i in {t, T { a: 0 }}:\n        n = i.a",
+            "`for` over values in an order that depends on the state, or over sets, records or variants",
+        ),
+        (
+            "action A:\n    for i in 1..14:\n        n = n * n + n",
+            "a step that changes one queue or variable this many times",
+        ),
+        (
+            "action A:\n    for i in 1..30:\n        pick b from 0..1\n        \
+             if b == 0:\n            pick c from 0..1\n            n = c",
+            "steps with this many paths",
+        ),
+        (
             "var s: set of list of int max 2 = {}",
             "a set of lists or maps",
         ),
@@ -458,7 +476,12 @@ fn values_of_the_wrong_type_are_refused() {
         var tuples: set of (int, int) = {}\n\
         var three: (int, int, int) = (1, 2, 3)\n\
         var both: set of (int or none, int) = {}\n\
-        actor Desk count 2:\n    var k: int = 0\n";
+        actor Desk count 2:\n    var k: int = 0\n\
+        actor Lamp count 2\nvar desk: Desk or none = none\nvar lamp: Lamp or none = none\n\
+        actor Shade in Lamp\nactor Named in Names\nactor Under in Named\n\
+        type Lit = { by: Lamp }\nvar lit_by: Lit = Lit { by: Lamp[1] }\nvar lamps: set of Lamp = {}\n\
+        var beam: (Lamp, int) = (Lamp[1], 1)\nvar dim: (Shade, int) = (Shade[Lamp[1]], 1)\nvar shades: set of Shade = {}\nvar names: set of Names = {}\n\
+        var lit: list of (Lamp or none, bool) max 1 = []\n";
     let changes = [
         "p = q",
         "p = Q { x: 1 }",
@@ -473,6 +496,19 @@ fn values_of_the_wrong_type_are_refused() {
         "n = yes",
         "n = p",
         "n = none",
+        "desk = lamp",
+        "desk = Lamp[1]",
+        "lit = [(desk, true)]",
+        // A copy of `actor Shade in Lamp` is no value of the type `Lamp`.
+        "lamp = Shade[Lamp[1]]",
+        "lit_by = Lit { by: Shade[Lamp[1]] }",
+        "lamps = Shade",
+        "beam = (Shade[Lamp[1]], 1)",
+        "who = Under[Named[ana]]",
+        "names = Under",
+        "beam = dim",
+        "lamps = shades",
+        "p = P { x: desk }",
         "yes = n",
         "a = 1",
         "a = ana",
@@ -494,6 +530,15 @@ fn values_of_the_wrong_type_are_refused() {
         "yes = tuples == both",
         "yes = tuples subset of both",
         "yes = {1} == {1} - n",
+        "yes = {1} == {1} - numbers",
+        "yes = {1} == ({1} | numbers)",
+        "yes = {1} == ({1} & [1])",
+        "yes = numbers subset of {1}",
+        "yes = {1: 2} subset of {1}",
+        "yes = with(numbers, 1) == {1}",
+        "yes = without({1: 2}, 1) == {}",
+        "yes = keys(numbers) == {}",
+        "yes = keys({1}) == {1}",
         "yes = (1, 2) in {(1, 2), (1, 2, 3)}",
         // These have the right type, but are not supported.
         "maybe = numbers",
@@ -855,7 +900,7 @@ fn long_queues_and_lists_in_messages_are_shown() {
 fn values_in_an_order_that_is_not_known() {
     let of = |domain: &str| {
         let src = format!(
-            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar p: (0..3, 0..3) = (0, 1)\nvar o: 0..1 or none = 0\n\
+            "const N = 2\nvar x: 0..3 = 0\nvar y: 0..3 = 1\nvar big: int = 0\nvar p: (0..3, 0..3) = (0, 1)\nvar o: 0..1 or none = 0\n\
              var l: list of 0..3 max 20 = []\n\
              action A:\n    for {domain}:\n        x = 1\n\
              expect \"rule\": always x <= 3\ncheck:\n    N in 1..2\n    deadlock off\n"
@@ -868,18 +913,20 @@ fn values_in_an_order_that_is_not_known() {
         }
     };
     let order = "induction does not support `for` over values in an order that \
-                 depends on the state, or over sets, records or variants yet (line 8)";
-    assert_eq!(of("i in {x, y}"), order);
+                 depends on the state, or over sets, records or variants yet (line 9)";
+    assert_eq!(of("i in {x, big}"), order);
+    // Each value that there can be has its turn.
+    assert_eq!(of("i in {x, y}"), "");
     assert_eq!(of("i in {x}"), "");
     assert_eq!(of("i in {1, N}"), order);
-    assert_eq!(of("i in {o, none}"), order);
-    assert_eq!(of("i in {p, (0, 0)}"), order);
+    assert_eq!(of("i in {o, none}"), "");
+    assert_eq!(of("i in {p, (0, 0)}"), "");
     let any = "induction does not support `for` over a set without a known list of at most 64 \
-               possible members yet (line 8)";
+               possible members yet (line 9)";
     assert_eq!(of("i in 1..N"), any);
-    let long = "induction does not support `for` over a list of any size yet (line 8)";
+    let long = "induction does not support `for` over a list of any size yet (line 9)";
     assert_eq!(of("i in l"), long);
-    let names = "induction does not support these names for the parts of a value yet (line 8)";
+    let names = "induction does not support these names for the parts of a value yet (line 9)";
     assert_eq!(of("a, b, c in [p]"), names);
     assert_eq!(of("a, b in [p]"), "");
 }
@@ -1038,7 +1085,7 @@ fn a_copy_inside_of_a_value_is_not_its_name() {
     assert!(compare("A or none", "==", "Name or none"));
     assert!(compare("A", "in", "set of Name"));
     assert!(!compare("A", "==", "B"));
-    assert!(!compare("A", "in", "map Name to bool"));
+    assert!(compare("A", "in", "map Name to bool"));
     assert!(!compare("(A, bool)", "in", "set of (Name, bool)"));
     for shape in [
         "({}, bool)",
@@ -2407,7 +2454,7 @@ fn lists_that_are_computed() {
         ("[x] + l != []", "`+` for lists of any size"),
         (
             "[i for i in {x, 1}] != []",
-            "`for` over values in an order that depends on the state",
+            "a list with a length that depends on the state",
         ),
     ] {
         let src = format!("{vars}expect \"r\": always {rule}\n");

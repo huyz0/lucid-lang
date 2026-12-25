@@ -1,0 +1,162 @@
+actor Client count 2:
+    var n: 0..1 = 0
+    action go:
+        when me.id != 1
+        n = 1
+=====
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {Server[1], Server[2]}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+def Both = {First, Server[3]}
+def First = Server[1]
+refines "simple.qed" where Client means Both
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+const All = Server
+refines "simple.qed" where Client means All
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {Server[1], 2}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {1, Server[1]}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+actor Other
+refines "simple.qed" where Client means {Server[1], Other}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means Server[1]
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {c for c in Server if c.id < 3}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+def f = f
+refines "simple.qed" where Client means {f}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {1, 2}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+def some_of(k: int) = {Server[1], Server[k]}
+refines "simple.qed" where Client means some_of(2)
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {Server}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Client means {4, 5} if Server[1].id == 1 else {4}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+const Many = {4, 5}
+refines "simple.qed" where Client means Many
+=====
+actor Server count 3:
+  var n: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in (set ([] Server 1) ([] Server 2))] (== ([] (map-of [c'1 in (set ([] Server 1) ([] Server 2))] (. c'1 n)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in (set ([] Server 1) ([] Server 2))] (. c'1 n)) (was (map-of [c'1 in (set ([] Server 1) ([] Server 2))] (. c'1 n)))) (some [me'3 in (set ([] Server 1) ([] Server 2))] (and (!= (. me'3 id) 1) (and (in me'3 (set ([] Server 1) ([] Server 2))) (and (in 1 (.. 0 1)) (== (map-of [c'1 in (set ([] Server 1) ([] Server 2))] (. c'1 n)) (map-of [k'4 in (set ([] Server 1) ([] Server 2))] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in (set ([] Server 1) ([] Server 2))] (. c'1 n))) k'4))))))))))
+-----
+actor Server count 3:
+  var n: 0..1 = 0
+def Both = (set First ([] Server 3))
+def First = ([] Server 1)
+expect "starts like simple.qed": (all [me'2 in Both] (== ([] (map-of [c'1 in Both] (. c'1 n)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Both] (. c'1 n)) (was (map-of [c'1 in Both] (. c'1 n)))) (some [me'3 in Both] (and (!= (. me'3 id) 1) (and (in me'3 Both) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Both] (. c'1 n)) (map-of [k'4 in Both] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in Both] (. c'1 n))) k'4))))))))))
+-----
+actor Server count 3:
+  var n: 0..1 = 0
+const All = Server
+expect "starts like simple.qed": (all [me'2 in All] (== ([] (map-of [c'1 in All] (. c'1 n)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in All] (. c'1 n)) (was (map-of [c'1 in All] (. c'1 n)))) (some [me'3 in All] (and (!= (. me'3 id) 1) (and (in me'3 All) (and (in 1 (.. 0 1)) (== (map-of [c'1 in All] (. c'1 n)) (map-of [k'4 in All] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in All] (. c'1 n))) k'4))))))))))
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {Server[1], 2}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {1, Server[1]}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 4:9
+  |
+4 | refines "simple.qed" where Client means {Server[1], Other}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: `Client` of simple.qed has several copies, but it means one copy of `Server`
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means Server[1]
+  |         ^^^^^^^^^^^^
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {c for c in Server if c.id < 3}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: `refines` does not say what the variable `Client.n` of simple.qed means
+ --> 4:9
+  |
+4 | refines "simple.qed" where Client means {f}
+  |         ^^^^^^^^^^^^
+  = help: add `Client.n means` and an expression
+-----
+error: `refines` does not say what the variable `Client.n` of simple.qed means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {1, 2}
+  |         ^^^^^^^^^^^^
+  = help: add `Client.n means` and an expression
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 4:9
+  |
+4 | refines "simple.qed" where Client means some_of(2)
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {Server}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: it is not clear which copies of `Server` `Client` means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means {4, 5} if Server[1].id == 1 else {4}
+  |         ^^^^^^^^^^^^
+  = help: write `Server`, one copy such as `Server[1]`, or a list of them in braces
+-----
+error: `refines` does not say what the variable `Client.n` of simple.qed means
+ --> 4:9
+  |
+4 | refines "simple.qed" where Client means Many
+  |         ^^^^^^^^^^^^
+  = help: add `Client.n means` and an expression

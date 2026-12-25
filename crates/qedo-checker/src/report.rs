@@ -5,6 +5,7 @@ use crate::ir::*;
 use crate::live;
 use crate::places::Covered;
 use crate::value::Value;
+use crate::{ignored, symmetry};
 use std::fmt::Write as _;
 
 /// Everything found about one model (one combination of swept constants).
@@ -214,28 +215,55 @@ fn run_inner(
         found[pi][ii] = Some((v, String::new()));
     }
     let mut results = Vec::new();
-    for (pi, p) in m.properties.iter().enumerate() {
-        let mut verdicts: Vec<(String, Verdict)> = Vec::new();
-        for (ii, inst) in p.instances.iter().enumerate() {
-            let (v, _) = found[pi][ii].take().expect("every instance is decided");
-            let v = match (&m.symmetry, v) {
-                (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
-                (Some(sym), Verdict::Witnessed(t)) => Verdict::Witnessed(sym.concretize(&m, &t)),
-                (_, v) => v,
-            };
-            verdicts.push((inst.binding.clone(), v));
+    let mut unreal = Vec::new();
+    let mut real_run = |t: Trace, name: &str, rule: Option<&Instance>| {
+        if let Some(sym) = &m.symmetry {
+            return symmetry::real_run(&m, sym, &t, rule);
         }
-        results.push(combine(&p.name, verdicts));
+        if m.settings.ignored().is_empty() {
+            return t;
+        }
+        ignored::real_run(&m, &t, rule).unwrap_or_else(|why| {
+            unreal.push(format!(
+                "`ignore`: the run shown for \"{name}\" leaves out what happens to the ignored \
+                 variables, and {why}. Without `ignore`, the result may be another one."
+            ));
+            t
+        })
+    };
+    for (pi, p) in m.properties.iter().enumerate() {
+        let verdicts = (0..p.instances.len()).map(|ii| {
+            let decided = found[pi][ii].take();
+            decided.expect("every instance is decided").0
+        });
+        let (ii, verdict) = worst(verdicts).unwrap_or((0, Verdict::Holds));
+        let inst = p.instances.get(ii);
+        let verdict = match verdict {
+            Verdict::Fails(t) => Verdict::Fails(real_run(t, &p.name, inst)),
+            Verdict::Witnessed(t) => Verdict::Witnessed(real_run(t, &p.name, inst)),
+            v => v,
+        };
+        let binding = match (&verdict, inst) {
+            (Verdict::Fails(_) | Verdict::Unknown(_), Some(inst)) => inst.binding.clone(),
+            _ => String::new(),
+        };
+        results.push(PropResult {
+            name: p.name.clone(),
+            binding,
+            verdict,
+        });
     }
     let vacuous = crate::vacuity::notes(&m, &ex, &results, ex.workers);
-    m.notes.extend(vacuous);
     if let Some((s, u, e)) = &ex.runtime_error {
         let g = &ex.graph;
-        let mut t = Trace::from_path(g, &g.path_to(*s));
+        let mut t = real_run(
+            Trace::from_path(g, &g.path_to(*s)),
+            "no runtime errors",
+            None,
+        );
         let (mut unit, mut message) = (*u as usize, e.message.clone());
-        if let Some(sym) = &m.symmetry {
+        if m.symmetry.is_some() {
             // The same error, as some copy hits it in the real last state.
-            t = sym.concretize(&m, &t);
             let last = &t.steps.last().expect("a path has a state").state;
             if let Some((v, msg)) = (0..m.units.len()).find_map(|v| {
                 crate::exec::successors(&m, last, v)
@@ -271,13 +299,9 @@ fn run_inner(
                 let mut t = Trace::from_path(g, &g.path_to(s));
                 t.failure =
                     Some("no step is possible here, and this is not a finished state".into());
-                Verdict::Fails(t)
+                Verdict::Fails(real_run(t, "no deadlock", None))
             }
             None => Verdict::Holds,
-        };
-        let v = match (&m.symmetry, v) {
-            (Some(sym), Verdict::Fails(t)) => Verdict::Fails(sym.concretize(&m, &t)),
-            (_, v) => v,
         };
         results.push(PropResult {
             name: "no deadlock".into(),
@@ -285,6 +309,7 @@ fn run_inner(
             verdict: v,
         });
     }
+    m.notes.extend(vacuous.into_iter().chain(unreal));
     let mut fired_n = ex.fired.clone();
     if let Some(sym) = &m.symmetry {
         sym.share_fired(&mut fired_n);
@@ -366,39 +391,16 @@ fn decide(
     }
 }
 
-/// One verdict for a property from the verdicts of its instances: the first
-/// failure with the shortest trace, else the first witness, else holds.
-fn combine(name: &str, verdicts: Vec<(String, Verdict)>) -> PropResult {
-    let mut best: Option<(String, Verdict)> = None;
+/// The verdict of a rule with `for each`: that of the instance with the
+/// shortest failure, or else the worst, and which one that is.
+fn worst(verdicts: impl Iterator<Item = Verdict>) -> Option<(usize, Verdict)> {
     let rank = |v: &Verdict| match v {
         Verdict::Fails(t) => (0, t.steps.len()),
         Verdict::Unknown(_) => (1, 0),
         Verdict::Witnessed(_) => (2, 0),
         Verdict::Holds => (3, 0),
     };
-    for (b, v) in verdicts {
-        let better = match &best {
-            None => true,
-            Some((_, bv)) => {
-                let (r1, l1) = rank(&v);
-                let (r2, l2) = rank(bv);
-                r1 < r2 || (r1 == r2 && r1 == 0 && l1 < l2)
-            }
-        };
-        if better {
-            best = Some((b, v));
-        }
-    }
-    let (binding, verdict) = best.unwrap_or((String::new(), Verdict::Holds));
-    let binding = match verdict {
-        Verdict::Fails(_) | Verdict::Unknown(_) => binding,
-        _ => String::new(),
-    };
-    PropResult {
-        name: name.to_string(),
-        binding,
-        verdict,
-    }
+    verdicts.enumerate().min_by_key(|(_, v)| rank(v))
 }
 
 /// Whether a slot is shown in traces. Process locals are not; they are laid

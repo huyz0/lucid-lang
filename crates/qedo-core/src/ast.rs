@@ -97,11 +97,39 @@ pub enum ItemKind {
         alias: Option<Ident>,
         with: Vec<(Ident, Expr)>,
     },
-    /// `refines "bank.qed" where money means alice + bob`
+    /// `refines "bank.qed" (progress) where money means alice + bob`
     Refines {
         path: StrLit,
+        /// Whether what the simpler model does must happen here too.
+        progress: bool,
+        /// `money`, `Client.money`, `Client is at pay` or `Client is done`,
+        /// and what it means.
         means: Vec<(Ident, Expr)>,
+        /// Nothing if it is written in the model itself.
+        within: Option<Within>,
     },
+}
+
+/// Where a `refines` that comes from a module is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Within {
+    /// The file that it is written in.
+    pub file: String,
+    /// The name of the module in the model, such as `Lock` or `Lock.Queue`.
+    pub module: String,
+    /// The names that the file declares.
+    pub names: Vec<Placed>,
+}
+
+/// A name that a module declares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    /// The name in the model, such as `Lock.held`.
+    pub name: String,
+    pub is_actor: bool,
+    /// What it is in the model. That is another name if `with` or `is`
+    /// replaced it.
+    pub now: Ident,
 }
 
 /// A word list in parentheses after a declaration: `(unfair)`, `(strongly fair)`,

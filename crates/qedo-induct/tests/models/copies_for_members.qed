@@ -1,0 +1,42 @@
+# A variable takes the member of `S` for a copy of `actor A in S`.
+const Ids = {ana, ben}
+actor Client in Ids
+var one: set of Ids = {}
+var maybe: set of Ids or none = {}
+var lists: list of set of Ids max 1 = []
+var pair: (Ids, bool) = (ana, false)
+var kept: set of Client = {}
+var other: Ids or none = none
+var held: Client or none = none
+var both: (Ids, Ids or none) = (ana, none)
+var last: (Ids, Ids or none) or none = none
+var mine: (Client, Client or none) = (Client[ben], none)
+action Other(c: Client):
+    held = c
+    other = held
+action Both:
+    both = mine
+    last = mine
+    mine = (Client[ana], held)
+action One:
+    one = Client
+action Maybe:
+    maybe = {c for c in Client if c.id == ana}
+action Again:
+    maybe = {}
+action Kept:
+    when kept == {c for c in Client if c.id == ana}
+    maybe = kept
+action Lists:
+    lists = [Client]
+action Pair(c: Client):
+    pair = (c, true)
+action Keep:
+    kept = {c for c in Client}
+action Unkeep:
+    one = kept
+expect "ids": always one subset of Ids
+expect "the first": always maybe == {} or maybe == {ana}
+expect "empty": always one == {}
+expect "the other": always other == held or other == none
+expect "the pair": always both[0] == ana

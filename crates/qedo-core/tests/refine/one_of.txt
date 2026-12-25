@@ -1,0 +1,67 @@
+actor Boss:
+    var n: 0..1 = 0
+    action go:
+        n = me.id
+=====
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Boss means Server[2]
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+def Second = Server[2]
+refines "simple.qed" where Boss means Second
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Boss means Server
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Boss means {Server[2]}
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+actor Other
+refines "simple.qed" where Boss means Other[1]
+-----
+actor Server count 3:
+    var n: 0..1 = 0
+refines "simple.qed" where Boss means 7
+=====
+actor Server count 3:
+  var n: 0..1 = 0
+expect "starts like simple.qed": (== (. ([] Server 2) n) 0)
+expect "each step is a step of simple.qed": (always (or (== (. ([] Server 2) n) (was (. ([] Server 2) n))) (and (in 1 (.. 0 1)) (== (. ([] Server 2) n) 1))))
+-----
+actor Server count 3:
+  var n: 0..1 = 0
+def Second = ([] Server 2)
+expect "starts like simple.qed": (== (. Second n) 0)
+expect "each step is a step of simple.qed": (always (or (== (. Second n) (was (. Second n))) (and (in 1 (.. 0 1)) (== (. Second n) 1))))
+-----
+error: `Boss` of simple.qed has one copy, but it means several copies of `Server`
+ --> 3:9
+  |
+3 | refines "simple.qed" where Boss means Server
+  |         ^^^^^^^^^^^^
+-----
+error: `Boss` of simple.qed has one copy, but it means several copies of `Server`
+ --> 3:9
+  |
+3 | refines "simple.qed" where Boss means {Server[2]}
+  |         ^^^^^^^^^^^^
+-----
+error: it is not clear which copies of `Other` `Boss` means
+ --> 4:9
+  |
+4 | refines "simple.qed" where Boss means Other[1]
+  |         ^^^^^^^^^^^^
+  = help: write `Other`, one copy such as `Other[1]`, or a list of them in braces
+-----
+error: `refines` does not say what the variable `Boss.n` of simple.qed means
+ --> 3:9
+  |
+3 | refines "simple.qed" where Boss means 7
+  |         ^^^^^^^^^^^^
+  = help: add `Boss.n means` and an expression

@@ -1,0 +1,39 @@
+# Chameneos meet in pairs in a place for two and both take on a new colour.
+# After N meetings the place is closed and those who come fade.
+# Ported from tlaplus/Examples, Chameneos/Chameneos.tla.
+model "Chameneos"
+
+const N = 4
+type Colour = blue | red | yellow | faded
+
+def bright = {blue, red, yellow}
+def mix(a: Colour, b: Colour) = a if a == b else (choose c in bright: c != a and c != b)
+
+var place: Chameneos or none = none
+var meetings: 0..N = 0
+
+actor Chameneos count 4:
+    var colour: Colour = any of {blue, red, yellow}
+    var met: 0..N = 0
+    action Come:
+        when colour != faded and place == none and meetings < N
+        place = me
+    action Fade:
+        when colour != faded and place == none and meetings == N
+        colour = faded
+    action Meet:
+        when colour != faded and place != none and place != me
+        pick other from Chameneos
+        when place == other
+        let new = mix(colour, other.colour)
+        colour = new
+        met += 1
+        Chameneos[other.id].colour = new
+        Chameneos[other.id].met += 1
+        place = none
+        meetings += 1
+
+done when all c in Chameneos: c.colour == faded
+
+expect "everyone's meetings add up": always (meetings == N implies (sum c in Chameneos: c.met) == 2 * N)
+expect "all fade": eventually (all c in Chameneos: c.colour == faded)

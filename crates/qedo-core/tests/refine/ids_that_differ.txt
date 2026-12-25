@@ -1,0 +1,339 @@
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when s == {c}
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when c not in s
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when v in {c}
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when v == c
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when c == v
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when h == v
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when v in Client
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when h in s
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when (v, 1) == (c, 1)
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when c in {h}
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when {v} subset of {c}
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when s == {v}
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when len({c, v}) == 1
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when with(s, h) == s
+    hit = true
+-----
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var s: set of Ids = {}
+var v: Ids = ana
+var hit: bool = false
+action Go:
+    pick c from Client
+    pick h from Helper
+    when h == c
+    hit = true
+=====
+const Ids = {ana, ben}
+actor Client in Ids:
+    def d = 1
+actor Helper in Client:
+    def d = 1
+var t: set of Client = {}
+var v: Ids = ana
+var hit: bool = false
+refines "simple.qed" where s means t
+=====
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+actor Client in Ids:
+  def d = 1
+actor Helper in Client:
+  def d = 1
+var t: set of (Client) = {}
+var v: Ids = ana
+var hit: bool = false
+expect "starts like simple.qed": (and (and (== t {}) (== v ana)) (== hit false))
+expect "each step is a step of simple.qed": (always (or (and (and (== t (was t)) (== v (was v))) (== hit (was hit))) (some [c'3 in Client] (some [h'4 in Helper] (and (not-in c'3 (was t)) (and (and (== t (was t)) (== v (was v))) (== hit true)))))))
+looks at the kinds of values 1 times
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+actor Client in Ids:
+  def d = 1
+actor Helper in Client:
+  def d = 1
+var t: set of (Client) = {}
+var v: Ids = ana
+var hit: bool = false
+expect "starts like simple.qed": (and (and (== t {}) (== v ana)) (== hit false))
+expect "each step is a step of simple.qed": (always (or (and (and (== t (was t)) (== v (was v))) (== hit (was hit))) (some [c'3 in Client] (some [h'4 in Helper] (and (== (was v) c'3) (and (and (== t (was t)) (== v (was v))) (== hit true)))))))
+looks at the kinds of values 1 times
+-----
+const Ids = (set ana ben)
+actor Client in Ids:
+  def d = 1
+actor Helper in Client:
+  def d = 1
+var t: set of (Client) = {}
+var v: Ids = ana
+var hit: bool = false
+expect "starts like simple.qed": (and (and (== t {}) (== v ana)) (== hit false))
+expect "each step is a step of simple.qed": (always (or (and (and (== t (was t)) (== v (was v))) (== hit (was hit))) (some [c'3 in Client] (some [h'4 in Helper] (and (== c'3 (was v)) (and (and (== t (was t)) (== v (was v))) (== hit true)))))))
+looks at the kinds of values 1 times
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+actor Client in Ids:
+  def d = 1
+actor Helper in Client:
+  def d = 1
+var t: set of (Client) = {}
+var v: Ids = ana
+var hit: bool = false
+expect "starts like simple.qed": (and (and (== t {}) (== v ana)) (== hit false))
+expect "each step is a step of simple.qed": (always (or (and (and (== t (was t)) (== v (was v))) (== hit (was hit))) (some [c'3 in Client] (some [h'4 in Helper] (and (== (was t) (set (was v))) (and (and (== t (was t)) (== v (was v))) (== hit true)))))))
+looks at the kinds of values 2 times
+-----
+error: simple.qed, line 12: `refines` does not support copies of an actor in a set with their ids
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 12: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed" where s means t
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+actor Client in Ids:
+  def d = 1
+actor Helper in Client:
+  def d = 1
+var t: set of (Client) = {}
+var v: Ids = ana
+var hit: bool = false
+expect "starts like simple.qed": (and (and (== t {}) (== v ana)) (== hit false))
+expect "each step is a step of simple.qed": (always (or (and (and (== t (was t)) (== v (was v))) (== hit (was hit))) (some [c'3 in Client] (some [h'4 in Helper] (and (== h'4 c'3) (and (and (== t (was t)) (== v (was v))) (== hit true)))))))
+looks at the kinds of values 1 times

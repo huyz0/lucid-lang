@@ -1,0 +1,22 @@
+# What "commit" means: the participants end up all committed or all aborted.
+# Ported from tlaplus/Examples, transaction_commit/TCommit.tla.
+model "Transaction commit"
+
+type State = working | prepared | committed | aborted
+
+actor RM count 3:
+    var state: State = working
+    action Prepare:
+        when state == working
+        state = prepared
+    action Commit:
+        when state == prepared and (all r in RM: r.state in {prepared, committed})
+        state = committed
+    action Abort:
+        when state in {working, prepared} and (all r in RM: r.state != committed)
+        state = aborted
+
+done when all r in RM: r.state in {committed, aborted}
+
+expect "no participant aborts if another commits": never (some a, b in RM: a.state == aborted and b.state == committed)
+expect "all can commit": possible (all r in RM: r.state == committed)

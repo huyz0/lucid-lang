@@ -31,6 +31,7 @@ pub mod eval;
 pub mod exec;
 pub mod explore;
 pub mod fxhash;
+mod ignored;
 pub mod infer;
 pub mod ir;
 pub mod json;

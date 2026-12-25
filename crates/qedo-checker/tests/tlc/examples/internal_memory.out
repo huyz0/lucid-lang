@@ -1,0 +1,6 @@
+Checking "Memory"
+  ✓ "a waiting processor has a request" holds
+  ✓ "only a write changes the memory" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 4,408 reachable states.

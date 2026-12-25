@@ -1,0 +1,29 @@
+var x: 0..9 = 0
+action A:
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+    x = x * x
+=====
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+error: simple.qed, line 15: `refines` does not support values that grow this large
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

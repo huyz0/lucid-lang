@@ -1,0 +1,121 @@
+const Ids = {ana, ben}
+var u: map Ids to 0..1 = (map i in Ids: 0)
+action Go:
+    when u == (map i in Ids: 0)
+    u = (map i in Ids: 0)
+-----
+const Ids = {ana, ben}
+var u: (Ids, 0..1) = (ana, 1)
+action Go:
+    when u == (ana, 1)
+    u = (ana, 1)
+=====
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (map i in Ids: v)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (map i in Ids: i)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (map i in 1..2: i - 1)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (ana, v)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (ana, ana)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (1, v)
+-----
+const Ids = {ana, ben}
+var v: 0..1 = 0
+refines "simple.qed" where u means (ana, v, v)
+=====
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in Ids] v) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in Ids] v) (was (map-of [i in Ids] v))) (and (== (was (map-of [i in Ids] v)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (map-of [i in Ids] v) (map-of [i'3 in Ids] 0))))))
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in Ids] i) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in Ids] i) (was (map-of [i in Ids] i))) (and (== (was (map-of [i in Ids] i)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (map-of [i in Ids] i) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in (.. 1 2)] (- i 1)) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in (.. 1 2)] (- i 1)) (was (map-of [i in (.. 1 2)] (- i 1)))) (and (== (was (map-of [i in (.. 1 2)] (- i 1))) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (map-of [i in (.. 1 2)] (- i 1)) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana v) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana v) (was (tuple ana v))) (and (== (was (tuple ana v)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (tuple ana v) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana ana) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana ana) (was (tuple ana ana))) (and (== (was (tuple ana ana)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (tuple ana ana) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple 1 v) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (tuple 1 v) (was (tuple 1 v))) (and (== (was (tuple 1 v)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (tuple 1 v) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana v v) (map-of [i'1 in Ids] 0))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana v v) (was (tuple ana v v))) (and (== (was (tuple ana v v)) (map-of [i'2 in Ids] 0)) (and (and (all [k'4 in (map-of [i'3 in Ids] 0)] (and (in k'4 Ids) (in ([] (map-of [i'3 in Ids] 0) k'4) (.. 0 1)))) (all [k'5 in Ids] (in k'5 (map-of [i'3 in Ids] 0)))) (== (tuple ana v v) (map-of [i'3 in Ids] 0))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in Ids] v) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in Ids] v) (was (map-of [i in Ids] v))) (and (== (was (map-of [i in Ids] v)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (map-of [i in Ids] v) (tuple ana 1))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in Ids] i) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in Ids] i) (was (map-of [i in Ids] i))) (and (== (was (map-of [i in Ids] i)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (map-of [i in Ids] i) (tuple ana 1))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (map-of [i in (.. 1 2)] (- i 1)) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (map-of [i in (.. 1 2)] (- i 1)) (was (map-of [i in (.. 1 2)] (- i 1)))) (and (== (was (map-of [i in (.. 1 2)] (- i 1))) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (map-of [i in (.. 1 2)] (- i 1)) (tuple ana 1))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana v) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana v) (was (tuple ana v))) (and (== (was (tuple ana v)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (tuple ana v) (tuple ana 1))))))
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana ana) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana ana) (was (tuple ana ana))) (and (== (was (tuple ana ana)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (tuple ana ana) (tuple ana 1))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple 1 v) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (tuple 1 v) (was (tuple 1 v))) (and (== (was (tuple 1 v)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (tuple 1 v) (tuple ana 1))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (set ana ben)
+var v: 0..1 = 0
+expect "starts like simple.qed": (== (tuple ana v v) (tuple ana 1))
+expect "each step is a step of simple.qed": (always (or (== (tuple ana v v) (was (tuple ana v v))) (and (== (was (tuple ana v v)) (tuple ana 1)) (and (and (in ([] (tuple ana 1) 0) Ids) (in ([] (tuple ana 1) 1) (.. 0 1))) (== (tuple ana v v) (tuple ana 1))))))
+looks at the kinds of values 3 times

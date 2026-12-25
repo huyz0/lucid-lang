@@ -1,0 +1,35 @@
+var holder: 1..2 or none = none
+var x: 0..3 = 0
+def size(h: 1..2 or none) = 0 if h == none else 1
+action Take(c: 1..2):
+    when holder == none
+    x = size(c)
+    holder = c
+    if none != holder:
+        x = 1
+action Members(c: 1..2):
+    holder = c
+    if holder in {none, 1} and holder not in {2, none}:
+        x = 1
+action Pairs(c: 1..2):
+    holder = c
+    if (holder, 1) == (none, 1) and (holder, x) == (c, x):
+        x = 1
+action Reset:
+    holder = none
+    x = 0 if holder in {1, 2} else 1
+action Fits:
+    match holder:
+        case none:
+            x = 2
+        case _:
+            x = 3
+=====
+var holder: 1..2 or none = none
+var x: 0..3 = 0
+refines "simple.qed"
+=====
+var holder: 1..2 or none = none
+var x: 0..3 = 0
+expect "starts like simple.qed": (and (== (if true holder none) none) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (or (or (or (or (and (== holder (was holder)) (== x (was x))) (some [c'1 in (.. 1 2)] (and (== (if true (was holder) none) none) (and (in (if (== (if true c'1 none) none) 0 1) (.. 0 3)) (and (or (== (if true c'1 none) none) (in c'1 (.. 1 2))) (and (!= none (if true c'1 none)) (and (in 1 (.. 0 3)) (and (== holder c'1) (== x 1))))))))) (some [c'1 in (.. 1 2)] (and (== (if true (was holder) none) none) (and (in (if (== (if true c'1 none) none) 0 1) (.. 0 3)) (and (or (== (if true c'1 none) none) (in c'1 (.. 1 2))) (and (not (!= none (if true c'1 none))) (and (== holder c'1) (== x (if (== (if true c'1 none) none) 0 1))))))))) (some [c'2 in (.. 1 2)] (and (or (== (if true c'2 none) none) (in c'2 (.. 1 2))) (and (and (in (if true c'2 none) (set none 1)) (not-in (if true c'2 none) (set 2 none))) (and (in 1 (.. 0 3)) (and (== holder c'2) (== x 1))))))) (some [c'2 in (.. 1 2)] (and (or (== (if true c'2 none) none) (in c'2 (.. 1 2))) (and (not (and (in (if true c'2 none) (set none 1)) (not-in (if true c'2 none) (set 2 none)))) (and (== holder c'2) (== x (was x))))))) (some [c'3 in (.. 1 2)] (and (or (== (if true c'3 none) none) (in c'3 (.. 1 2))) (and (and (== (tuple (if true c'3 none) 1) (tuple none 1)) (== (tuple c'3 (was x)) (tuple c'3 (was x)))) (and (in 1 (.. 0 3)) (and (== holder c'3) (== x 1))))))) (some [c'3 in (.. 1 2)] (and (or (== (if true c'3 none) none) (in c'3 (.. 1 2))) (and (not (and (== (tuple (if true c'3 none) 1) (tuple none 1)) (== (tuple c'3 (was x)) (tuple c'3 (was x))))) (and (== holder c'3) (== x (was x))))))) (and (in (if (in none (set (if true 1 none) (if true 2 none))) 0 1) (.. 0 3)) (and (== (if true holder none) none) (== x (if (in none (set (if true 1 none) (if true 2 none))) 0 1))))) (and (== (if true (was holder) none) none) (and (in 2 (.. 0 3)) (and (== holder (was holder)) (== x 2))))) (and (not (and (== (if true (was holder) none) none) true)) (and (in 3 (.. 0 3)) (and (== holder (was holder)) (== x 3))))) (and (not (and (== (if true (was holder) none) none) true)) (and (not true) (and (== holder (was holder)) (== x (was x)))))))

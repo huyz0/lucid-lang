@@ -650,9 +650,29 @@ pub struct Model {
     pub sweep: Vec<(String, Value)>,
     /// Variant name to field names, for printing.
     pub variant_fields: HashMap<Sym, Vec<Sym>>,
+    /// Where each `refines` is, which is also where the parts of its rules are,
+    /// apart from the meanings in it.
+    pub refined: Vec<Span>,
     /// Variants without fields of types that also have variants with fields.
     pub constants: HashSet<Sym>,
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
+}
+
+impl Model {
+    /// Whether an expression of a rule that `refines` made fails if it compares
+    /// different kinds of values. It is at the empty place where the name of
+    /// the file starts then.
+    pub fn looks_at(&self, span: Span) -> bool {
+        span.is_empty() && self.refined.iter().any(|at| at.start == span.start)
+    }
+
+    /// Whether an expression of a rule that `refines` made compares a variable
+    /// with the value it has. It is at the empty place where the name of the
+    /// file ends then.
+    pub fn settles(&self, span: Span) -> bool {
+        let ends = |at: &Span| (at.end, at.end) == (span.start, span.end);
+        self.refined.iter().any(ends)
+    }
 }

@@ -1,0 +1,13 @@
+# No variable is optional, only the value of a definition.
+actor Client count 2
+var turn: Client = Client[1]
+var open: bool = false
+def holder = turn if open else none
+action Take(c: Client):
+    when holder == none
+    turn = c
+    open = true
+action Drop:
+    open = false
+expect "the holder has a turn": always holder == none or holder == turn
+expect "all hold": always holder == Client[1]

@@ -69,7 +69,8 @@ Version 0.0.1: the language and the command line may still change. The parser,
 the checker (invariants, deadlock, `possible` and `always possible`, liveness
 under fairness, event patterns, monitors), the drawings, Studio and the
 libraries for Java, Kotlin, Go, Rust and TypeScript work. The checker is
-compared with TLC on ten models in CI.
+compared with TLC on 39 models in CI, 29 of them ported from the
+[official TLA+ examples](https://github.com/tlaplus/Examples).
 
 ## Drawings and Studio
 

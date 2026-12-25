@@ -1,0 +1,36 @@
+var r: 0..1 = 0
+=====
+actor A in {a.id for a in A}
+var r: 0..1 = 0
+refines "simple.qed" where r means len({a.id for a in A})
+-----
+actor A in {b.id for b in B}
+actor B in {a.id for a in A}
+var r: 0..1 = 0
+refines "simple.qed" where r means len({a.id for a in A})
+-----
+actor A in S
+const S = {1, 2}
+check:
+    S in {{a.id for a in A}}
+var r: 0..1 = 0
+refines "simple.qed" where r means len({a.id for a in A})
+=====
+actor A in (set-for (. a id) [a in A]):
+var r: 0..1 = 0
+expect "starts like simple.qed": (== (call len (set-for (. a id) [a in A])) 0)
+expect "each step is a step of simple.qed": (always (== (call len (set-for (. a id) [a in A])) (was (call len (set-for (. a id) [a in A])))))
+-----
+actor A in (set-for (. b id) [b in B]):
+actor B in (set-for (. a id) [a in A]):
+var r: 0..1 = 0
+expect "starts like simple.qed": (== (call len (set-for (. a id) [a in A])) 0)
+expect "each step is a step of simple.qed": (always (== (call len (set-for (. a id) [a in A])) (was (call len (set-for (. a id) [a in A])))))
+-----
+actor A in S:
+const S = (set 1 2)
+check:
+  S in (set (set-for (. a id) [a in A]))
+var r: 0..1 = 0
+expect "starts like simple.qed": (== (call len (set-for (. a id) [a in A])) 0)
+expect "each step is a step of simple.qed": (always (== (call len (set-for (. a id) [a in A])) (was (call len (set-for (. a id) [a in A])))))

@@ -1,0 +1,11 @@
+type T = 0..1
+type A = { a: T, b: T }
+type B = { a: A, b: A, c: T }
+var x: 0..9 = 0
+=====
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))

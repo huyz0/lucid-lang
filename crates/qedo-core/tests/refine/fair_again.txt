@@ -1,0 +1,22 @@
+var x: 0..2 = 0
+var k: 0..1 = 0
+action A (unfair, weakly fair):
+    when x == 0
+    x = 1
+action K:
+    k = 1 - k
+=====
+var x: 0..2 = 0
+var k: 0..1 = 0
+action K:
+    k = 1 - k
+refines "simple.qed" (progress)
+=====
+var x: 0..2 = 0
+var k: 0..1 = 0
+action K:
+  k = (- 1 k)
+expect "starts like simple.qed": (and (== x 0) (== k 0))
+expect "each step is a step of simple.qed": (always (or (or (and (== x (was x)) (== k (was k))) (and (== (was x) 0) (and (in 1 (.. 0 2)) (and (== x 1) (== k (was k)))))) (and (in (- 1 (was k)) (.. 0 1)) (and (== x (was x)) (== k (- 1 (was k)))))))
+expect "A happens as in simple.qed": (always (eventually (or (not (and (== x 0) (and (in 1 (.. 0 2)) true))) (and (== (was x) 0) (and (in 1 (.. 0 2)) (and (== x 1) (== k (was k))))))))
+expect "K happens as in simple.qed": (always (eventually (or (not (and (in (- 1 k) (.. 0 1)) true)) (and (in (- 1 (was k)) (.. 0 1)) (and (== x (was x)) (== k (- 1 (was k))))))))

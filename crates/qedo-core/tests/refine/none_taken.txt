@@ -1,0 +1,19 @@
+actor Client count 2
+var owner: Client or none = any
+action Take(c: Client):
+    owner = c
+action Free:
+    owner = none
+=====
+actor Client count 2
+var owner: Client = any
+action Take(c: Client):
+    owner = c
+refines "simple.qed"
+=====
+actor Client count 2:
+var owner: Client = any
+action Take(c: Client):
+  owner = c
+expect "starts like simple.qed": (or (== (if true owner none) none) (in owner Client))
+expect "each step is a step of simple.qed": (always (or (or (== owner (was owner)) (some [c'2 in Client] (and (or (== (if true c'2 none) none) (in c'2 Client)) (== owner c'2)))) (== (if true owner none) none)))

@@ -1,0 +1,36 @@
+# Binary search in a sorted list. Places count from 1, and 0 means "not found",
+# as in the original.
+# Ported from tlaplus/Examples, LoopInvariance/BinarySearch.tla.
+model "Binary search"
+
+const MaxLength = 5
+type Value = 1..4
+var items: list of Value max MaxLength = any
+var wanted: Value = any
+var low: 1..MaxLength + 1 = 1
+var high: 0..MaxLength = any
+var result: 0..MaxLength = 0
+var finished: bool = false
+assume len(items) > 0 and high == len(items)
+assume all i in range(0, len(items) - 1): items[i] <= items[i + 1]
+
+action Step:
+    when not finished
+    let mid = (low + high) / 2
+    if low > high or result != 0:
+        finished = true
+    elif items[mid - 1] == wanted:
+        result = mid
+    elif wanted < items[mid - 1]:
+        high = mid - 1
+    else:
+        low = mid + 1
+
+done when finished
+
+expect "the answer is right": always (finished implies
+    (items[result - 1] == wanted if result != 0 else (all i in range(0, len(items)): items[i] != wanted)))
+expect "a result is right": always (result != 0 implies items[result - 1] == wanted)
+expect "it is not passed over": always (not finished implies
+    ((some i in range(low - 1, high): items[i] == wanted) if (some i in range(0, len(items)): items[i] == wanted) else result == 0))
+expect "it ends": eventually finished

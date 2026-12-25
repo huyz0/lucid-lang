@@ -1,0 +1,5 @@
+Checking "PCR"
+  ✓ "nothing is lost" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 3 properties hold in all 63 reachable states.

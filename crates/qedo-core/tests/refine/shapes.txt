@@ -1,0 +1,159 @@
+const Pick = {0, 1}
+var a: set of bool = any
+var b: list of bool max 2 = any
+var c: map 0..1 to bool = any
+var d: (bool, bool) = any
+var e: (set of (bool, bool)) or none = any
+actor One:
+    var f: set of bool = any
+actor Two count 2:
+    var f: set of bool = any
+-----
+type Item = {all: list of bool max 2}
+var g: map 0..1 to (list of bool max 2) = any
+var h: map 0..1 to (list of bool max 2) = any
+=====
+const Pick = {0, 1}
+var a: set of bool = any
+var b: list of bool max 2 = any
+var c: map 0..1 to bool = any
+var d: (bool, bool) = any
+var e: (set of (bool, bool)) or none = any
+actor One:
+    var f: set of bool = any
+actor Two count 2:
+    var f: set of bool = any
+refines "simple.qed"
+-----
+const Pick = {0, 1}
+const None = {}
+var a: list of bool max 2 = any
+var b: set of bool = any
+var c: (bool, bool) = any
+var d: (bool, bool, bool) = any
+var e: map 0..1 to bool = any
+actor One:
+    var f: list of bool max 2 = any
+actor Two count 2:
+    var f: list of bool max 2 = any
+refines "simple.qed"
+-----
+const None = {}
+var l: list of bool max 2 = any
+actor One:
+    var f: set of bool = any
+actor Two count 2:
+    var f: set of bool = any
+refines "simple.qed" where a means {} if len(l) == 0 else {true}, b means None, c means {0: true, 1: false}, d means (true, false), e means none
+-----
+type Item = {all: list of bool max 2}
+const Lists = {0: {}, 1: [true]}
+const First = Item {all: {}}
+const Items = {First}
+var a: set of bool = any
+var c: map 0..1 to bool = any
+var d: (bool, bool) = any
+var e: (set of (bool, bool)) or none = any
+actor One:
+    var f: set of bool = any
+actor Two count 2:
+    var f: set of bool = any
+refines "simple.qed" where b means First.all
+-----
+type Item = {all: list of bool max 2}
+const Lists = {0: {}, 1: [true]}
+const First = Item {all: {}}
+refines "simple.qed" where g means Lists, h means map i in 0..1: First.all
+=====
+const Pick = (set 0 1)
+var a: set of (bool) = any
+var b: list of (bool) max 2 = any
+var c: map (0..1) to (bool) = any
+var d: (bool, bool) = any
+var e: set of ((bool, bool)) or none = any
+actor One:
+  var f: set of (bool) = any
+actor Two count 2:
+  var f: set of (bool) = any
+expect "starts like simple.qed": (and (and (and (and (and (and (all [x'2 in a] (in x'2 (set false true))) (and (<= (call len b) 2) (all [x'3 in b] (in x'3 (set false true))))) (and (all [k'4 in c] (and (in k'4 (.. 0 1)) (in ([] c k'4) (set false true)))) (all [k'5 in (.. 0 1)] (in k'5 c)))) (and (in ([] d 0) (set false true)) (in ([] d 1) (set false true)))) (or (== (if true e none) none) (all [x'6 in e] (and (in ([] x'6 0) (set false true)) (in ([] x'6 1) (set false true)))))) (all [x'7 in (. One f)] (in x'7 (set false true)))) (all [me'8 in Two] (all [x'9 in ([] (map-of [c'1 in Two] (. c'1 f)) me'8)] (in x'9 (set false true)))))
+expect "each step is a step of simple.qed": (always (and (and (and (and (and (and (== a (was a)) (== b (was b))) (== c (was c))) (== d (was d))) (== e (was e))) (== (. One f) (was (. One f)))) (== (map-of [c'1 in Two] (. c'1 f)) (was (map-of [c'1 in Two] (. c'1 f))))))
+-----
+const Pick = (set 0 1)
+const None = {}
+var a: list of (bool) max 2 = any
+var b: set of (bool) = any
+var c: (bool, bool) = any
+var d: (bool, bool, bool) = any
+var e: map (0..1) to (bool) = any
+actor One:
+  var f: list of (bool) max 2 = any
+actor Two count 2:
+  var f: list of (bool) max 2 = any
+expect "starts like simple.qed": (and (and (and (and (and (and (and (== (set-for x'2 [x'2 in a]) a) (all [x'3 in a] (in x'3 (set false true)))) (and (== (list-for x'4 [x'4 in b]) b) (and (<= (call len b) 2) (all [x'5 in b] (in x'5 (set false true)))))) (and (== (map-for k'6: ([] c k'6) [k'6 in c]) c) (and (all [k'7 in c] (and (in k'7 (.. 0 1)) (in ([] c k'7) (set false true)))) (all [k'8 in (.. 0 1)] (in k'8 c))))) (and (== (tuple ([] d 0) ([] d 1)) d) (and (in ([] d 0) (set false true)) (in ([] d 1) (set false true))))) (or (== (if true e none) none) (and (== (set-for x'9 [x'9 in e]) e) (all [x'10 in e] (and (== (tuple ([] x'10 0) ([] x'10 1)) x'10) (and (in ([] x'10 0) (set false true)) (in ([] x'10 1) (set false true)))))))) (and (== (set-for x'11 [x'11 in (. One f)]) (. One f)) (all [x'12 in (. One f)] (in x'12 (set false true))))) (all [me'13 in Two] (and (== (set-for x'14 [x'14 in ([] (map-of [c'1 in Two] (. c'1 f)) me'13)]) ([] (map-of [c'1 in Two] (. c'1 f)) me'13)) (all [x'15 in ([] (map-of [c'1 in Two] (. c'1 f)) me'13)] (in x'15 (set false true))))))
+expect "each step is a step of simple.qed": (always (and (and (and (and (and (and (== a (was a)) (== b (was b))) (== c (was c))) (== d (was d))) (== e (was e))) (== (. One f) (was (. One f)))) (== (map-of [c'1 in Two] (. c'1 f)) (was (map-of [c'1 in Two] (. c'1 f))))))
+looks at the kinds of values 10 times
+-----
+const None = {}
+var l: list of (bool) max 2 = any
+actor One:
+  var f: set of (bool) = any
+actor Two count 2:
+  var f: set of (bool) = any
+expect "starts like simple.qed": (and (and (and (and (and (and (== (set-for x'2 [x'2 in (if (== (call len l) 0) {} (set true))]) (if (== (call len l) 0) {} (set true))) (all [x'3 in (if (== (call len l) 0) {} (set true))] (in x'3 (set false true)))) (and (== (list-for x'4 [x'4 in None]) None) (and (<= (call len None) 2) (all [x'5 in None] (in x'5 (set false true)))))) (and (== (map-for k'6: ([] (map 0: true 1: false) k'6) [k'6 in (map 0: true 1: false)]) (map 0: true 1: false)) (and (all [k'7 in (map 0: true 1: false)] (and (in k'7 (.. 0 1)) (in ([] (map 0: true 1: false) k'7) (set false true)))) (all [k'8 in (.. 0 1)] (in k'8 (map 0: true 1: false)))))) (and (== (tuple ([] (tuple true false) 0) ([] (tuple true false) 1)) (tuple true false)) (and (in ([] (tuple true false) 0) (set false true)) (in ([] (tuple true false) 1) (set false true))))) (all [x'9 in (. One f)] (in x'9 (set false true)))) (all [me'10 in Two] (all [x'11 in ([] (map-of [c'1 in Two] (. c'1 f)) me'10)] (in x'11 (set false true)))))
+expect "each step is a step of simple.qed": (always (and (and (and (and (and (and (== (if (== (call len l) 0) {} (set true)) (was (if (== (call len l) 0) {} (set true)))) (== None (was None))) (== (map 0: true 1: false) (was (map 0: true 1: false)))) (== (tuple true false) (was (tuple true false)))) (== none (if true (was none) none))) (== (. One f) (was (. One f)))) (== (map-of [c'1 in Two] (. c'1 f)) (was (map-of [c'1 in Two] (. c'1 f))))))
+-----
+type Item = { all: list of (bool) max 2 }
+const Lists = (map 0: {} 1: (list true))
+const First = (record Item all: {})
+const Items = (set First)
+var a: set of (bool) = any
+var c: map (0..1) to (bool) = any
+var d: (bool, bool) = any
+var e: set of ((bool, bool)) or none = any
+actor One:
+  var f: set of (bool) = any
+actor Two count 2:
+  var f: set of (bool) = any
+expect "starts like simple.qed": (and (and (and (and (and (and (all [x'2 in a] (in x'2 (set false true))) (and (== (list-for x'3 [x'3 in (. First all)]) (. First all)) (and (<= (call len (. First all)) 2) (all [x'4 in (. First all)] (in x'4 (set false true)))))) (and (all [k'5 in c] (and (in k'5 (.. 0 1)) (in ([] c k'5) (set false true)))) (all [k'6 in (.. 0 1)] (in k'6 c)))) (and (in ([] d 0) (set false true)) (in ([] d 1) (set false true)))) (or (== (if true e none) none) (all [x'7 in e] (and (in ([] x'7 0) (set false true)) (in ([] x'7 1) (set false true)))))) (all [x'8 in (. One f)] (in x'8 (set false true)))) (all [me'9 in Two] (all [x'10 in ([] (map-of [c'1 in Two] (. c'1 f)) me'9)] (in x'10 (set false true)))))
+expect "each step is a step of simple.qed": (always (and (and (and (and (and (and (== a (was a)) (== (. First all) (was (. First all)))) (== c (was c))) (== d (was d))) (== e (was e))) (== (. One f) (was (. One f)))) (== (map-of [c'1 in Two] (. c'1 f)) (was (map-of [c'1 in Two] (. c'1 f))))))
+-----
+error: `refines` does not say what the variable `a` of simple.qed means
+ --> 4:9
+  |
+4 | refines "simple.qed" where g means Lists, h means map i in 0..1: First.all
+  |         ^^^^^^^^^^^^
+  = help: add `a means` and an expression
+-----
+error: `refines` does not say what the variable `g` of simple.qed means
+  --> 11:9
+   |
+11 | refines "simple.qed"
+   |         ^^^^^^^^^^^^
+   = help: add `g means` and an expression
+-----
+error: `refines` does not say what the variable `g` of simple.qed means
+  --> 12:9
+   |
+12 | refines "simple.qed"
+   |         ^^^^^^^^^^^^
+   = help: add `g means` and an expression
+-----
+error: `refines` does not say what the variable `g` of simple.qed means
+ --> 7:9
+  |
+7 | refines "simple.qed" where a means {} if len(l) == 0 else {true}, b means None, c means {0: true, 1: false}, d means (true, false), e means none
+  |         ^^^^^^^^^^^^
+  = help: add `g means` and an expression
+-----
+error: `refines` does not say what the variable `g` of simple.qed means
+  --> 13:9
+   |
+13 | refines "simple.qed" where b means First.all
+   |         ^^^^^^^^^^^^
+   = help: add `g means` and an expression
+-----
+type Item = { all: list of (bool) max 2 }
+const Lists = (map 0: {} 1: (list true))
+const First = (record Item all: {})
+expect "starts like simple.qed": (and (and (== (map-for k'1: ([] Lists k'1) [k'1 in Lists]) Lists) (and (all [k'2 in Lists] (and (in k'2 (.. 0 1)) (and (== (list-for x'3 [x'3 in ([] Lists k'2)]) ([] Lists k'2)) (and (<= (call len ([] Lists k'2)) 2) (all [x'4 in ([] Lists k'2)] (in x'4 (set false true))))))) (all [k'5 in (.. 0 1)] (in k'5 Lists)))) (and (== (map-for k'6: ([] (map-of [i in (.. 0 1)] (. First all)) k'6) [k'6 in (map-of [i in (.. 0 1)] (. First all))]) (map-of [i in (.. 0 1)] (. First all))) (and (all [k'7 in (map-of [i in (.. 0 1)] (. First all))] (and (in k'7 (.. 0 1)) (and (== (list-for x'8 [x'8 in ([] (map-of [i in (.. 0 1)] (. First all)) k'7)]) ([] (map-of [i in (.. 0 1)] (. First all)) k'7)) (and (<= (call len ([] (map-of [i in (.. 0 1)] (. First all)) k'7)) 2) (all [x'9 in ([] (map-of [i in (.. 0 1)] (. First all)) k'7)] (in x'9 (set false true))))))) (all [k'10 in (.. 0 1)] (in k'10 (map-of [i in (.. 0 1)] (. First all)))))))
+expect "each step is a step of simple.qed": (always (and (== Lists (was Lists)) (== (map-of [i in (.. 0 1)] (. First all)) (was (map-of [i in (.. 0 1)] (. First all))))))

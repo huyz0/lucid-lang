@@ -1,0 +1,15 @@
+actor A count 2:
+    var n: 0..9 = 0
+actor B count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+def of_both(k: int, c: A, d: B) = c.n + d.n + k
+action Go(a: A, b: B):
+    x = of_both(d: b, k: 1, c: a)
+=====
+var x: 0..9 = 0
+refines "simple.qed" where A.n means {1: 3, 2: 3}, B.n means {1: 4, 2: 4}
+=====
+var x: 0..9 = 0
+expect "starts like simple.qed": (and (and (all [me'1 in (.. 1 2)] (== ([] (map 1: 3 2: 3) me'1) 0)) (all [me'2 in (.. 1 2)] (== ([] (map 1: 4 2: 4) me'2) 0))) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (and (== (map 1: 3 2: 3) (was (map 1: 3 2: 3))) (== (map 1: 4 2: 4) (was (map 1: 4 2: 4)))) (== x (was x))) (some [a'5 in (.. 1 2)] (some [b'6 in (.. 1 2)] (and (in (+ (+ ([] (was (map 1: 3 2: 3)) a'5) ([] (was (map 1: 4 2: 4)) b'6)) 1) (.. 0 9)) (and (and (== (map 1: 3 2: 3) (was (map 1: 3 2: 3))) (== (map 1: 4 2: 4) (was (map 1: 4 2: 4)))) (== x (+ (+ ([] (was (map 1: 3 2: 3)) a'5) ([] (was (map 1: 4 2: 4)) b'6)) 1))))))))

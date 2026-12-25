@@ -1,0 +1,11 @@
+Checking "Scheduling allocator"
+  ✓ "a resource has one holder" holds
+  ✓ "scheduled clients want something" holds
+  ✓ "nobody holds what an earlier client wants" holds
+  ✓ "a client can get what it wants once the earlier ones are done" holds
+  ✓ "clients return what they hold" holds
+  ✓ "clients get what they want" holds
+  ✓ "clients are satisfied again and again" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 9 properties hold in all 1,690 reachable states.

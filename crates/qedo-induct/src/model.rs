@@ -76,6 +76,12 @@ pub struct Model<'a> {
     pub assumes: Vec<&'a Expr>,
     pub done: Vec<&'a Expr>,
     pub rules: Vec<(&'a str, &'a Expr)>,
+    /// Where each `refines` is. Its rules look at the kinds of values that they
+    /// compare in expressions at an empty place there.
+    pub refined: Vec<Span>,
+    /// The empty places after the names in these, where a rule says that a
+    /// variable has a value.
+    pub settled: Vec<Span>,
     pub monitors: Vec<&'a str>,
     /// Swept constants, in the order of the declarations.
     pub swept: Vec<&'a str>,
@@ -100,6 +106,8 @@ impl<'a> Model<'a> {
             assumes: vec![],
             done: vec![],
             rules: vec![],
+            refined: vec![],
+            settled: vec![],
             monitors: vec![],
             swept: vec![],
             deadlock: true,
@@ -178,7 +186,13 @@ impl<'a> Model<'a> {
                 ItemKind::Refines { .. } => return stop("`refines` without its file"),
                 ItemKind::Assume(e) => m.assumes.push(e),
                 ItemKind::DoneWhen(e) => m.done.push(e),
-                ItemKind::Expect { name, formula } => m.rules.push((&name.value, formula)),
+                ItemKind::Expect { name, formula } => {
+                    m.rules.push((&name.value, formula));
+                    if qedo_core::refine::made(name.span, formula.span) {
+                        m.refined.push(Span::at(name.span.start as usize));
+                        m.settled.push(Span::at(name.span.end as usize));
+                    }
+                }
                 ItemKind::Monitor(monitor) => m.monitors.push(&monitor.name.value),
                 ItemKind::Model(_)
                 | ItemKind::Scenario { .. }

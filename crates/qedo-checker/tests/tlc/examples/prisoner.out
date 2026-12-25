@@ -1,0 +1,12 @@
+Checking "Prisoners and one switch" (Known = 0)
+  ✓ "an announcement is right" holds
+  ✓ "they are freed" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 62 reachable states (Known = 0).
+Checking "Prisoners and one switch" (Known = 1)
+  ✓ "an announcement is right" holds
+  ✓ "they are freed" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 16 reachable states (Known = 1).

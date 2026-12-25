@@ -1,0 +1,35 @@
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    then a
+            if m == green:
+                then b
+=====
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    then a
+            if m == green:
+                then b
+refines "simple.qed"
+=====
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    loop:
+      match m:
+        case green:
+          then a
+      if (== m green):
+        then b
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 3))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3) (and (not (and (== (was m) green) true)) (and (not (== (was m) green)) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 3)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3) (and (not (and (== (was m) green) true)) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 9))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 9) (and (not (== (was m) green)) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 3))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 9) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 3)))))

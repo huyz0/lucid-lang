@@ -1,0 +1,34 @@
+def odd = odd
+actor Client count 2
+var x: 0..9 = 0
+action A:
+    x = odd.id
+=====
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+actor Client count 2
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+actor Server count 2
+var x: 0..9 = 0
+refines "simple.qed" where Client means Server
+=====
+error: simple.qed, line 5: `refines` does not support `.id` here: its type is not clear
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: `refines` does not support a `def` that uses itself
+ --> 3:9
+  |
+3 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: `refines` does not support a `def` that uses itself
+ --> 3:9
+  |
+3 | refines "simple.qed" where Client means Server
+  |         ^^^^^^^^^^^^

@@ -30,6 +30,20 @@ pub enum Value {
     Map(Arc<BTreeMap<Value, Value>>),
 }
 
+/// How many values there are in this one, with itself.
+pub(crate) fn size(value: &Value) -> usize {
+    let all = |values: &[Value]| values.iter().map(size).sum::<usize>();
+    1 + match value {
+        Value::Variant(_, values) => all(values),
+        Value::Record(fields) => fields.iter().map(|(_, value)| size(value)).sum(),
+        Value::Tuple(values) => all(values),
+        Value::Set(values) => values.iter().map(size).sum(),
+        Value::List(values) => all(values),
+        Value::Map(entries) => entries.iter().map(|(k, v)| size(k) + size(v)).sum(),
+        _ => 0,
+    }
+}
+
 impl Value {
     pub fn set(items: impl IntoIterator<Item = Value>) -> Value {
         Value::Set(Arc::new(items.into_iter().collect()))

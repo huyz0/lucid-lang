@@ -1,0 +1,46 @@
+# Processors that read and write one memory. A request takes effect at some
+# moment between the request and its answer (a linearizable memory).
+# Ported from tlaplus/Examples, SpecifyingSystems/CachingMemory/InternalMemory.tla.
+model "Memory"
+
+const Adr = {a1, a2, a3}
+type Proc = p1 | p2
+type Val = v1 | v2
+type Pair = (Adr, Val)
+type Item = Read(adr: Adr) | Write(adr: Adr, val: Val) | Value(val: Val) | Empty
+type Phase = ready | busy | done
+
+var wire: (Proc, Item) = (p1, Empty)        # what was last sent, and by or to whom
+var mem: map Adr to Val = any
+var phase: map Proc to Phase = {p: ready for p in Proc}
+var buf: map Proc to Item = {p: Empty for p in Proc}
+
+def requests = {Read(adr: a) for a in Adr} | {Write(adr: w[0], val: w[1]) for w in Pair}
+
+action Request(p: Proc):
+    when phase[p] == ready
+    pick r from requests
+    wire = (p, r)
+    buf[p] = r
+    phase[p] = busy
+
+action Do(p: Proc):
+    when phase[p] == busy
+    match buf[p]:
+        case Write(adr: a, val: v):
+            mem[a] = v
+            buf[p] = Empty
+        case Read(adr: a):
+            buf[p] = Value(val: mem[a])
+        case _:
+            fail "no request"
+    phase[p] = done
+
+action Respond(p: Proc):
+    when phase[p] == done
+    wire = (p, buf[p])
+    phase[p] = ready
+
+expect "a waiting processor has a request": always (all p in Proc where phase[p] == busy: buf[p] in requests)
+expect "only a write changes the memory": always (all a in Adr where mem[a] != was mem[a]:
+    some p in Proc: was buf[p] == Write(adr: a, val: mem[a]) and was phase[p] == busy)

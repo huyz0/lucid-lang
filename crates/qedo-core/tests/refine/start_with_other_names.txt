@@ -1,0 +1,102 @@
+var g: 0..1 = 0
+actor A count 2:
+    process:
+        loop:
+            stop
+            then b
+action Up:
+    when all c in A: not (c is at b)
+    g = 1 - g
+-----
+var g: 0..1 = 0
+actor A count 2:
+    process:
+        loop:
+            if g == 0:
+                then b
+            else:
+                then a
+            stop
+            then b
+            stop
+            then d
+action Up:
+    when all c in A: not (c is at b or c is at d)
+    g = 1 - g
+=====
+var g: 0..1 = 0
+actor A count 2:
+    process:
+        loop:
+            stop
+            then b
+action Up:
+    g = 1 - g
+refines "simple.qed"
+-----
+var g: 0..1 = 0
+actor A count 2
+refines "simple.qed" where A is at b means map c in A: true
+-----
+var g: 0..1 = 0
+actor A count 2
+refines "simple.qed" where A is at start means map c in A: true, A is at b means map c in A: true
+-----
+var g: 0..1 = 0
+actor A count 2
+refines "simple.qed" where A is at start means map c in A: true, A is at a means map c in A: false, A is at b means map c in A: false, A is at d means map c in A: false
+=====
+var g: 0..1 = 0
+actor A count 2:
+  process:
+    loop:
+      stop
+      then b
+action Up:
+  g = (- 1 g)
+expect "starts like simple.qed": (and (== g 0) (all [me'2 in A] (== ([] (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2))) me'2) 2)))
+expect "each step is a step of simple.qed": (always (or (or (and (== g (was g)) (== (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2))) (was (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2)))))) (some [me'3 in A] (and (== ([] (was (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2)))) me'3) 2) (and (== g (was g)) (== (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2))) (map-of [k'4 in A] (if (== k'4 me'3) -1 ([] (was (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2)))) k'4)))))))) (and (all [c'5 in A] (not (== ([] (was (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2)))) c'5) 2))) (and (in (- 1 (was g)) (.. 0 1)) (and (== g (- 1 (was g))) (== (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2))) (was (map-of [c'1 in A] (if (is-at c'1 start) 2 (if (is-done c'1) -1 -2))))))))))
+-----
+var g: 0..1 = 0
+actor A count 2:
+expect "starts like simple.qed": (and (== g 0) (all [me'2 in A] (== ([] (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2)) me'2) 2)))
+expect "each step is a step of simple.qed": (always (or (or (and (== g (was g)) (== (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2)) (was (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2))))) (some [me'3 in A] (and (== ([] (was (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2))) me'3) 2) (and (== g (was g)) (== (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2)) (map-of [k'4 in A] (if (== k'4 me'3) -1 ([] (was (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2))) k'4)))))))) (and (all [c'5 in A] (not (== ([] (was (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2))) c'5) 2))) (and (in (- 1 (was g)) (.. 0 1)) (and (== g (- 1 (was g))) (== (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2)) (was (map-of [c'1 in A] (if ([] (map-of [c in A] true) c'1) 2 -2)))))))))
+-----
+error: `A is at start` and `A is at b` are the same step in simple.qed, so give one of them a meaning
+ --> 3:9
+  |
+3 | refines "simple.qed" where A is at start means map c in A: true, A is at b means map c in A: true
+  |         ^^^^^^^^^^^^
+-----
+error: `A is at start` and `A is at b` are the same step in simple.qed, so give one of them a meaning
+ --> 3:9
+  |
+3 | refines "simple.qed" where A is at start means map c in A: true, A is at a means map c in A: false, A is at b means map c in A: false, A is at d means map c in A: false
+  |         ^^^^^^^^^^^^
+-----
+error: `refines` does not say when `A is at a` in simple.qed
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+  = help: add `A is at a means` and an expression
+-----
+error: `refines` does not say when `A is at start` in simple.qed
+ --> 3:9
+  |
+3 | refines "simple.qed" where A is at b means map c in A: true
+  |         ^^^^^^^^^^^^
+  = help: add `A is at start means` and an expression
+-----
+error: `refines` does not say when `A is at a` in simple.qed
+ --> 3:9
+  |
+3 | refines "simple.qed" where A is at start means map c in A: true, A is at b means map c in A: true
+  |         ^^^^^^^^^^^^
+  = help: add `A is at a means` and an expression
+-----
+error: `A is at start` and `A is at d` are the same step in simple.qed, so give one of them a meaning
+ --> 3:9
+  |
+3 | refines "simple.qed" where A is at start means map c in A: true, A is at a means map c in A: false, A is at b means map c in A: false, A is at d means map c in A: false
+  |         ^^^^^^^^^^^^

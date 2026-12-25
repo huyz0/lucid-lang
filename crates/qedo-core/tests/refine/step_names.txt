@@ -1,0 +1,42 @@
+var x: 0..9 = 0
+actor A:
+    process:
+        loop:
+            when x < 9
+            then one
+            when x > 1
+            then two
+            when x > 2
+            then one
+            when x > 3
+            then two
+            when x > 4
+            then three
+=====
+var x: 0..9 = 0
+refines "simple.qed" where A is at start means x == 0, A is at one means x == 1
+-----
+var x: 0..9 = 0
+refines "simple.qed" where A is at start means x == 0, A is at three means x == 1
+-----
+var x: 0..9 = 0
+refines "simple.qed" where A is at start means x == 0
+=====
+error: `A is at one` is the name of several steps in simple.qed, so it cannot have a meaning
+ --> 2:9
+  |
+2 | refines "simple.qed" where A is at start means x == 0, A is at one means x == 1
+  |         ^^^^^^^^^^^^
+-----
+error: `A is at start` and `A is at three` are the same step in simple.qed, so give one of them a meaning
+ --> 2:9
+  |
+2 | refines "simple.qed" where A is at start means x == 0, A is at three means x == 1
+  |         ^^^^^^^^^^^^
+-----
+error: each step of `A` in simple.qed needs a name of its own
+ --> 2:9
+  |
+2 | refines "simple.qed" where A is at start means x == 0
+  |         ^^^^^^^^^^^^
+  = help: write `then` with a name

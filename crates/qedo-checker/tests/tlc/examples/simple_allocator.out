@@ -1,0 +1,8 @@
+Checking "Simple allocator"
+  ✓ "a resource has one holder" holds
+  ✓ "clients return what they hold" holds
+  ✓ "clients get what they want" holds
+  ✓ "clients are satisfied again and again" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 6 properties hold in all 400 reachable states.

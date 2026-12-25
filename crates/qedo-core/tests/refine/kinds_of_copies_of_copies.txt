@@ -1,0 +1,60 @@
+const Ids = 1..2
+actor Client in Ids
+actor Helper in Client:
+    var v: 0..1 = 0
+    action Go:
+        v = 1
+=====
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client in Ids:
+    var v: 0..1 = 0
+actor Helper in Client:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client in Ids:
+    var v: 0..1 = 0
+actor Helper count 2:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client in Ids:
+    var v: 0..1 = 0
+refines "simple.qed" where Helper means Client, Helper.v means map c in Client: 0
+=====
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Ids:
+  var v: 0..1 = 0
+actor Helper in Client:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Helper] (== ([] (map-of [c'1 in Helper] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Helper] (. c'1 v)) (was (map-of [c'1 in Helper] (. c'1 v)))) (some [me'4 in Helper] (and (in me'4 Helper) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Helper] (. c'1 v)) (map-of [k'5 in Helper] (if (== k'5 me'4) 1 ([] (was (map-of [c'1 in Helper] (. c'1 v))) k'5)))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Ids:
+  var v: 0..1 = 0
+actor Helper count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Helper] (== ([] (map-of [c'1 in Helper] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Helper] (. c'1 v)) (was (map-of [c'1 in Helper] (. c'1 v)))) (some [me'4 in Helper] (and (or (some [one'5 in Helper] (== me'4 one'5)) (in me'4 Helper)) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Helper] (. c'1 v)) (map-of [k'6 in Helper] (if (== k'6 me'4) 1 ([] (was (map-of [c'1 in Helper] (. c'1 v))) k'6)))))))))
+looks at the kinds of values 2 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Client] (== ([] (map-of [c in Client] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Client] 0) (was (map-of [c in Client] 0))) (some [me'3 in Client] (and (in me'3 Client) (and (in 1 (.. 0 1)) (== (map-of [c in Client] 0) (map-of [k'4 in Client] (if (== k'4 me'3) 1 ([] (was (map-of [c in Client] 0)) k'4)))))))))

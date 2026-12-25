@@ -1,0 +1,36 @@
+# A buffer between two handshakes (see asynch_interface.qed). The limit on the
+# buffer is the CONSTRAINT of the original's configuration.
+# Ported from tlaplus/Examples, SpecifyingSystems/FIFO/InnerFIFO.tla.
+model "FIFO buffer"
+
+type Message = m1 | m2 | m3
+type Wire = { value: Message, ready: 0..1, ack: 0..1 }
+
+const MaxQueue = 3
+var input: Wire = any
+var output: Wire = any
+var queue: list of Message max MaxQueue = []
+assume input.ack == input.ready and output.ack == output.ready
+
+action Send(m: Message):
+    when input.ready == input.ack
+    input.value = m
+    input.ready = 1 - input.ready
+
+action Store:
+    when input.ready != input.ack and len(queue) < MaxQueue
+    input.ack = 1 - input.ack
+    queue = append(queue, input.value)
+
+action Forward:
+    when queue != [] and output.ready == output.ack
+    output.value = first(queue)
+    output.ready = 1 - output.ready
+    queue = rest(queue)
+
+action Receive:
+    when output.ready != output.ack
+    output.ack = 1 - output.ack
+
+expect "only stored messages come out": always (last step is Forward implies output.value == first(was queue))
+expect "the buffer can fill": possible len(queue) == MaxQueue

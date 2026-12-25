@@ -571,7 +571,7 @@ check:
 ```
 
 - `explore only where P` (TLC `CONSTRAINT`) keeps states where P is false but does not explore their successors, which makes models with growing logs or counters checkable. Results are marked as covering only that part of the state space.
-- `ignore x` treats states that differ only in `x` as the same (TLC `VIEW`). It is sound only if no property or guard depends on `x`; the checker warns when one does.
+- `ignore x` treats states that differ only in `x` as the same (TLC `VIEW`). It is sound only if no property or guard depends on `x`; the checker warns when one does. It also says so if the run it shows is not possible with the values that `x` really has, for example because a list gets longer than its type allows. (Leaving `int in` does not count, since that ends only the search.) A run that repeats is followed for up to 1,000 rounds to see this, and for fewer if the values get large or it takes more than a second.
 - The checker does not stop at the first violation: it reports one shortest counterexample per property and keeps checking the others.
 
 ### 8.2 Engines
@@ -689,7 +689,7 @@ A runner takes an adapter with three operations: `reset(initial state)`, `run(st
 | Feature | Syntax | Inspired by |
 |---|---|---|
 | Modules (built, [modules.md](modules.md)) | `use "lock.qed" as Lock`, `actor Client is Lock.User`, `use … with N = 4` | TLA+ `INSTANCE`, Quint modules |
-| Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.qed" where money means alice + bob` (every step maps to an abstract step or a no-op) | TLA+ refinement |
+| Refinement (built, [refinement.md](refinement.md)) | `refines "simple-bank.qed" where money means alice + bob` (every step maps to an abstract step or a no-op; `(progress)` also maps fairness) | TLA+ refinement |
 | Patterns (built, [patterns.md](patterns.md)) | `refines "patterns/lock" where Owners means Worker, held means …`; also read-write locks, semaphores, leases, once, retry, saga and permission | PlusCal and P pattern libraries |
 | Hierarchical states | `state Hungry:` blocks with `on enter` / `on exit` inside an actor, as an alternative to `process` for event-driven designs (nesting only, no history states) | Harel statecharts, P state machines |
 | Trace checking (built, §8.5) | `qedo verify model.qed app.log` checks a real system's logged runs against the model and its invariants | TLA+ trace validation, P PObserve |

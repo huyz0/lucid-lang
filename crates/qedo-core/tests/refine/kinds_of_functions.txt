@@ -1,0 +1,25 @@
+var q: list of 0..2 max 2 = []
+actor Client count 2:
+    action Add(v: 0..2):
+        when v not in q and len(q) < 2
+        q = append(q, v)
+    action Remove:
+        when some i in range(0, len(q)): i == 1 and q[i] == 0
+        q = rest(q)
+expect "no value twice": always (all i, j in range(0, len(q)) where i != j: q[i] != q[j])
+expect "no way": always (reachable({(1, 2)}, 1, 2) == true)
+=====
+var q: list of 0..2 max 2 = []
+action Add(v: 0..2):
+    when v not in q and len(q) < 2
+    q = append(q, v)
+refines "simple.qed" where Client means 1..2
+=====
+var q: list of (0..2) max 2 = (list)
+action Add(v: 0..2):
+  when (and (not-in v q) (< (call len q) 2))
+  q = (call append q v)
+expect "starts like simple.qed": (== q (list))
+expect "each step is a step of simple.qed": (always (or (or (== q (was q)) (some [me'1 in (.. 1 2)] (some [v'2 in (.. 0 2)] (and (and (not-in v'2 (was q)) (< (call len (was q)) 2)) (and (and (<= (call len (call append (was q) v'2)) 2) (all [x'3 in (call append (was q) v'2)] (in x'3 (.. 0 2)))) (== q (call append (was q) v'2))))))) (some [me'1 in (.. 1 2)] (and (some [i'4 in (call range 0 (call len (was q)))] (and (== i'4 1) (== ([] (was q) i'4) 0))) (and (and (<= (call len (call rest (was q))) 2) (all [x'5 in (call rest (was q))] (in x'5 (.. 0 2)))) (== q (call rest (was q))))))))
+expect "no value twice (simple.qed)": (always (all [i'6 j'7 in (call range 0 (call len q))] where (!= i'6 j'7) (!= ([] q i'6) ([] q j'7))))
+expect "no way (simple.qed)": (always (== (call reachable (set (tuple 1 2)) 1 2) true))

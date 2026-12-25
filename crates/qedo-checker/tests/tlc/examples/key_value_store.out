@@ -1,0 +1,6 @@
+Checking "Key-value store with snapshots"
+  ✓ "a transaction knows what it missed" holds
+  ✓ "a closed transaction leaves nothing" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 28,305 reachable states.

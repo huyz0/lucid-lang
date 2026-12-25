@@ -1,0 +1,114 @@
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+    process:
+        if x == 0:
+            let x = 7
+            match m:
+                case Dot(1):
+                    m = No
+        m = Dot(x)
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+action A:
+    match m:
+        case Dot(x): m = Dot(x)
+        case A: m = A
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor Q:
+    action A:
+        x = me.id + Q.id
+=====
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+    process:
+        when true
+actor S count 3:
+    action A:
+        when true
+actor R:
+    action A:
+        when true
+refines "simple.qed" where Q means S[2]
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+    process:
+        when true
+actor Q:
+    action A:
+        when true
+refines "simple.qed"
+=====
+error: simple.qed has no variable, constant, actor or step `Q`
+  --> 13:28
+   |
+13 | refines "simple.qed" where Q means S[2]
+   |                            ^
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+  process:
+    when true
+actor Q:
+  action A:
+    when true
+expect "starts like simple.qed": (and (and (== m No) (== x 0)) (== (if (is-at P start) 1 (if (is-done P) -1 -2)) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (and (and (== m (was m)) (== x (was x))) (== (if (is-at P start) 1 (if (is-done P) -1 -2)) (was (if (is-at P start) 1 (if (is-done P) -1 -2))))) (and (== (was (if (is-at P start) 1 (if (is-done P) -1 -2))) 1) (and (not (== (was x) 0)) (and (and (== m (call Dot (was x))) (== x (was x))) (== (if (is-at P start) 1 (if (is-done P) -1 -2)) -1))))) (and (== (was (if (is-at P start) 1 (if (is-done P) -1 -2))) 1) (and (== (was x) 0) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) (and (== n'1 1) true)))) (and (and (== m (call Dot (was x))) (== x (was x))) (== (if (is-at P start) 1 (if (is-done P) -1 -2)) -1)))))) (and (== (was (if (is-at P start) 1 (if (is-done P) -1 -2))) 1) (and (== (was x) 0) (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) (and (== n'1 1) (and (and (== m (call Dot (was x))) (== x (was x))) (== (if (is-at P start) 1 (if (is-done P) -1 -2)) -1)))))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Q`
+  --> 13:28
+   |
+13 | refines "simple.qed" where Q means S[2]
+   |                            ^
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+  process:
+    when true
+actor Q:
+  action A:
+    when true
+expect "starts like simple.qed": (and (== m No) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== m (was m)) (== x (was x))) (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) (and (== m (call Dot n'1)) (== x (was x)))))) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) true))) (and (== m (was m)) (== x (was x))))) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) true))) (and (not true) (and (== m (was m)) (== x (was x)))))))
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+  process:
+    when true
+actor S count 3:
+  action A:
+    when true
+actor R:
+  action A:
+    when true
+expect "starts like simple.qed": (and (== m No) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (== m (was m)) (== x (was x))) (and (in (+ 1 1) (.. 0 9)) (and (== m (was m)) (== x (+ 1 1))))))
+-----
+type T = Dot(n: 0..2) | No
+var m: T = No
+var x: 0..9 = 0
+actor P:
+  process:
+    when true
+actor Q:
+  action A:
+    when true
+expect "starts like simple.qed": (and (== m No) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (== m (was m)) (== x (was x))) (and (in (+ 1 1) (.. 0 9)) (and (== m (was m)) (== x (+ 1 1))))))

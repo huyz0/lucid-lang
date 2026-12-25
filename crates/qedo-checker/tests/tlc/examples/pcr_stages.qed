@@ -1,0 +1,54 @@
+# The same as pcr_clean.qed, with the stages of a cycle in order and the cycles
+# counted.
+# Ported from tlaplus/Examples, glowingRaccoon/stages.tla.
+model "PCR in stages"
+
+const Dna = 5
+const Primer = 5
+type Heat = warm | hot | too_hot
+type Stage = init | ready | annealed | extended | denatured
+
+var tee: Heat = hot
+var primer: 0..Primer = Primer
+var dna: 0..Dna + Primer = Dna
+var template: 0..2 * Dna + Primer = 0
+var hybrid: 0..Primer = 0
+var stage: Stage = init
+var cycle: 0..Primer = 0
+
+action HeatUp:
+    when tee == hot and stage in {init, extended}
+    tee = too_hot
+    template += hybrid + 2 * dna
+    primer += hybrid
+    dna = 0
+    hybrid = 0
+    stage = denatured
+
+action Cool:
+    when tee == too_hot and stage == denatured
+    tee = hot
+    stage = ready
+
+action Anneal:
+    when tee == hot and stage == ready
+    pick k from 1..min(primer, template)
+    tee = warm
+    primer -= k
+    template -= k
+    hybrid += k
+    stage = annealed
+
+action Extend:
+    when tee == warm and stage == annealed
+    tee = hot
+    dna += hybrid
+    hybrid = 0
+    stage = extended
+    cycle += 1
+
+done when primer == 0
+
+refines "pcr_clean.qed"
+
+expect "the primers are used up": eventually primer == 0

@@ -1,0 +1,21 @@
+const N = 1
+var x: 0..3 = 0
+action A:
+    x = N
+=====
+actor Client count 2:
+    var money: 0..2 = 1
+const Members = {Client[1], Client[2]}
+type Pair = { who: Members, k: 0..0 }
+var x: 0..3 = 0
+action A:
+    x = Client[1].money + Client[2].money
+action B:
+    Client[1].money = 2
+refines "simple.qed" where N means sum p in Pair: p.who.money
+=====
+error: `N` cannot change in simple.qed, but its meaning uses `money`, which can
+  --> 10:9
+   |
+10 | refines "simple.qed" where N means sum p in Pair: p.who.money
+   |         ^^^^^^^^^^^^

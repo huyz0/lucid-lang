@@ -883,9 +883,19 @@ struct Expansion {
 /// What a watch found at a state or step: it triggered (an invariant
 /// failed or a `possible` was witnessed) or could not be evaluated.
 #[derive(Clone, Debug, PartialEq)]
-enum Hit {
+pub(crate) enum Hit {
     Triggered,
     Error(String),
+}
+
+/// The condition of a check that the exploration decides, and whether it asks
+/// for a state or step where that is true.
+pub(crate) fn watched(check: &Check) -> Option<(&E, bool)> {
+    match check {
+        Check::Invariant(c) | Check::Start(c) => Some((c, false)),
+        Check::Possible(c) => Some((c, true)),
+        _ => None,
+    }
 }
 
 /// Evaluates watch `w` after a step (or in an initial state).
@@ -897,9 +907,23 @@ fn watch_hit(
     events: &[Event],
     progress: bool,
 ) -> Option<Hit> {
+    let cond = (&w.cond, w.possible);
+    hit(m, cond, w.frame, prev, state, events, progress)
+}
+
+/// The same for a condition from [`watched`].
+pub(crate) fn hit(
+    m: &Model,
+    (cond, possible): (&E, bool),
+    frame: usize,
+    prev: &[Value],
+    state: eval::St,
+    events: &[Event],
+    progress: bool,
+) -> Option<Hit> {
     match (
-        holds(m, &w.cond, w.frame, prev, state, events, progress),
-        w.possible,
+        holds(m, cond, frame, prev, state, events, progress),
+        possible,
     ) {
         (Ok(true), true) | (Ok(false), false) => Some(Hit::Triggered),
         (Err(e), _) => Some(Hit::Error(e.message)),
@@ -1331,10 +1355,8 @@ impl<'m> Builder<'m> {
         let mut watches = Vec::new();
         for (pi, p) in m.properties.iter().enumerate() {
             for (ii, inst) in p.instances.iter().enumerate() {
-                let (cond, possible) = match &inst.check {
-                    Check::Invariant(c) | Check::Start(c) => (c, false),
-                    Check::Possible(c) => (c, true),
-                    _ => continue,
+                let Some((cond, possible)) = watched(&inst.check) else {
+                    continue;
                 };
                 let start = matches!(inst.check, Check::Start(_));
                 watches.push(Watch {
@@ -1529,19 +1551,19 @@ impl<'m> Builder<'m> {
                 {
                     self.g.edges.push(e);
                     steps += 1;
-                    if !b.step_hits.is_empty() {
-                        if let Ok(p) = b.step_hits.binary_search_by_key(&k, |p| p.0) {
-                            for (w, hit) in std::mem::take(&mut b.step_hits[p].1) {
-                                settle(
-                                    &self.g,
-                                    &mut self.watches[w],
-                                    &mut self.results,
-                                    Some((i, e.unit, e.ev)),
-                                    e.to,
-                                    hit,
-                                );
-                            }
-                        }
+                }
+                // With symmetry, different real steps can be the same step
+                // here, and only one of them may break a rule.
+                if let Ok(p) = b.step_hits.binary_search_by_key(&k, |p| p.0) {
+                    for (w, hit) in std::mem::take(&mut b.step_hits[p].1) {
+                        settle(
+                            &self.g,
+                            &mut self.watches[w],
+                            &mut self.results,
+                            Some((i, e.unit, e.ev)),
+                            e.to,
+                            hit,
+                        );
                     }
                 }
             }

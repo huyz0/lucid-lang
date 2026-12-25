@@ -20,12 +20,17 @@ If you used the repository before this release, these names, results and rules c
 - A `possible` rule or a scenario no longer fails when it was not found in a check that explored only a part, for example because of a time limit. The result is now undecided, and `qedo check` exits 3.
 - A property that uses `was` or `last step is` through a `def` is now checked at every step. It used to look only at single states, so `never shrank` held whatever the model did.
 - Every choice of a `pick` in a monitor is explored, not only the first.
+- With symmetry reduction, a rule about steps, such as one with `was`, is checked at every step. It could hold or miss a step where an action chooses a copy, as in `action Assign(to: Client)`: a step to another copy could count as one to the same copy. A failing run now always ends with a step that breaks the rule.
+- A run shown with symmetry reduction could have an impossible step with three or more copies that are keys of a map, two actors that refer to each other, or many copies. With `ignore history`, a run could show values of `history` that it never had.
 - `conserved` of a value that names an actor copy no longer holds just because symmetry reduction treats the copies as one, and the order of `A - {me}` is no longer lost to it.
 - `h.x = …` where `h` is a variable, list element or field that holds an actor copy now changes that copy. It used to report that `h.x` has the wrong type.
 - A model whose `assume` conditions rule out every initial state is an error. All its properties used to hold.
 - `on M from inbox` for a channel with a queue per copy is an error that asks which queue. It used to read the first copy's.
 - A pool copy goes back to its pool with every one of its initial values, not only the first.
 - Leaving the `int` range is no longer reported as a deadlock.
+- `qedo induct` tells a copy of an actor from the id of what it is for, and takes no copy of `Helper in Client` where a type wants a `Client`, as `qedo check` does. It could prove rules about such values that are wrong.
+- `qedo induct` goes through the set of a `for` in the order of its values, each once, as `qedo check` does. It used to take the items of `{b, a}` as written, so a rule about the last one could be proved though it was wrong.
+- For `actor Client in Ids`, `me in m` finds the key `me.id` of a map, as `m[me]` and `me in ids` do.
 - `values(m)` is `[]` for an empty map that was written `{}`. It used to be an error.
 - A message with a name that has a value, as in `for each v in …: never (A receives Hi(n: v))`, is now one with that value. The name can come from `for each`, `all`, `some`, a set, a `for`, a parameter of a `def`, or `A[p]` in `A[p] receives Hi(n: p)`, where it is the number (or key) of the copy. It used to be any message, so rules could wrongly fail, and `possible` rules wrongly hold.
 - Studio no longer marks a property as holding when the check stopped early. It says that no failure was found so far.
@@ -111,4 +116,5 @@ If you used the repository before this release, these names, results and rules c
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.
 - `use "library/quorums" as Q` gives a model ready definitions. `qedo library` lists the parts: quorums, clocks and graphs.
 - `enabled A` asks in a property whether a step can happen now, `fold t from 0 for x in S: t + x` goes through a collection, and `choose x in S: P` is the first value that fits.
-- `refines "simple.qed" where x means …` checks that a model follows a simpler one, and `qedo patterns` has eight simpler models to follow.
+- `refines "simple.qed" where x means …` checks that a model follows a simpler one, which can have actors with variables and processes. With `(progress)`, what must happen there must happen here too.
+- `qedo patterns` has eight simpler models to follow.

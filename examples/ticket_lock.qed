@@ -1,0 +1,26 @@
+# A ticket lock: each client takes a number and waits until it is called.
+# It does what the simple model of a critical section says, and as `(progress)`
+# asks, also everything that the simple model makes happen.
+model "Ticket lock"
+
+const N = 3
+var next_ticket: 0..N - 1 = 0
+var called: 0..N - 1 = 0
+
+actor Client count N:
+    var ticket: 0..N - 1 = 0
+    process:
+        loop:
+            then waiting
+            ticket = next_ticket
+            next_ticket = (next_ticket + 1) mod N
+            then queued
+            when called == ticket
+            then critical
+            called = (called + 1) mod N
+
+refines "critical.qed" (progress) where:
+    inside means sum c in Client where c is at critical: c.id
+    Client is at waiting means map c in Client: c is at waiting or c is at queued
+
+expect "everyone gets in": for each c in Client: c is at queued leads to c is at critical

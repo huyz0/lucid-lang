@@ -1,0 +1,24 @@
+# Nodes run the transactions of a shared log in order. A node may write only
+# when it is up to date. The limit on the log is a CONSTRAINT for TLC.
+# Ported from tlaplus/Examples, FiniteMonotonic/ReplicatedLog.tla.
+model "Replicated log"
+
+const Max = 4
+type Transaction = t1 | t2
+var log: list of Transaction max Max = []
+
+actor Node count 3:
+    var executed: 0..Max = 0
+    action Write (unfair):
+        when executed == len(log) and len(log) < Max
+        pick t from Transaction
+        log = append(log, t)
+        executed += 1
+    action Execute:
+        when executed < len(log)
+        executed += 1
+
+done when len(log) == Max and (all n in Node: n.executed == Max)
+
+expect "nobody runs ahead of the log": always (all n in Node: n.executed <= len(log))
+expect "all nodes catch up": always eventually (all n in Node: n.executed == len(log))

@@ -1,0 +1,16 @@
+var h: 0..2 or none = any of {none, 1}
+var x: 0..3 = 0
+action Go:
+    when h != none
+    x = 1
+=====
+var x: 0..3 = 0
+action Go:
+    x = 1
+refines "simple.qed" where h means 1
+=====
+var x: 0..3 = 0
+action Go:
+  x = 1
+expect "starts like simple.qed": (and (in (if true 1 none) (set none 1)) (== x 0))
+expect "each step is a step of simple.qed": (always (or (and (== 1 (was 1)) (== x (was x))) (and (!= (if true (was 1) none) none) (and (in 1 (.. 0 3)) (and (== 1 (was 1)) (== x 1))))))

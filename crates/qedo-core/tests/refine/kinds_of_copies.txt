@@ -1,0 +1,228 @@
+const Ids = 1..2
+const Boss = 1
+actor Client in Ids:
+    var v: 0..1 = 0
+    action Go:
+        when me != Boss
+        v = 1
+-----
+const Boss = 1
+actor Client count 2:
+    var v: 0..1 = 0
+    action Go:
+        when me.v == 0
+        v = 1
+=====
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client in Ids:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client count 2:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Client in Names:
+    var v: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker in Ids:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means Worker, Client.v means map c in Worker: c.v
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means Worker, Client.v means map c in Worker: c.v
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker in Ids:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means {Worker[2]}, Client.v means map c in {Worker[2]}: c.v
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker count 2:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means {Worker[2]}, Client.v means map c in {Worker[2]}: c.v
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker in Ids:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means Ids, Client.v means map c in Ids: 0
+-----
+const Ids = 1..2
+const Names = {ana, ben}
+const Boss = 1
+actor Worker in Ids:
+    var v: 0..1 = 0
+refines "simple.qed" where Client means Names, Client.v means map c in Names: 0
+=====
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (!= me'3 Boss) (and (in me'3 Client) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'4 in Client] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'4))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (!= me'3 Boss) (and (or (some [one'4 in Client] (== me'3 one'4)) (in me'3 Client)) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'5 in Client] (if (== k'5 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'5))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Names:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (!= me'3 Boss) (and (or (some [one'4 in Client] (== me'3 one'4)) (in me'3 Client)) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'5 in Client] (if (== k'5 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'5))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Worker] (== ([] (map-of [c in Worker] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Worker] (. c v)) (was (map-of [c in Worker] (. c v)))) (some [me'2 in Worker] (and (!= me'2 Boss) (and (in me'2 Worker) (and (in 1 (.. 0 1)) (== (map-of [c in Worker] (. c v)) (map-of [k'3 in Worker] (if (== k'3 me'2) 1 ([] (was (map-of [c in Worker] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Worker] (== ([] (map-of [c in Worker] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Worker] (. c v)) (was (map-of [c in Worker] (. c v)))) (some [me'2 in Worker] (and (!= me'2 Boss) (and (or (some [one'3 in Worker] (== me'2 one'3)) (in me'2 Worker)) (and (in 1 (.. 0 1)) (== (map-of [c in Worker] (. c v)) (map-of [k'4 in Worker] (if (== k'4 me'2) 1 ([] (was (map-of [c in Worker] (. c v))) k'4))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in (set ([] Worker 2))] (== ([] (map-of [c in (set ([] Worker 2))] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in (set ([] Worker 2))] (. c v)) (was (map-of [c in (set ([] Worker 2))] (. c v)))) (some [me'2 in (set ([] Worker 2))] (and (!= me'2 Boss) (and (in me'2 (set ([] Worker 2))) (and (in 1 (.. 0 1)) (== (map-of [c in (set ([] Worker 2))] (. c v)) (map-of [k'3 in (set ([] Worker 2))] (if (== k'3 me'2) 1 ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in (set ([] Worker 2))] (== ([] (map-of [c in (set ([] Worker 2))] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in (set ([] Worker 2))] (. c v)) (was (map-of [c in (set ([] Worker 2))] (. c v)))) (some [me'2 in (set ([] Worker 2))] (and (!= me'2 Boss) (and (or (some [one'3 in (set ([] Worker 2))] (== me'2 one'3)) (in me'2 (set ([] Worker 2)))) (and (in 1 (.. 0 1)) (== (map-of [c in (set ([] Worker 2))] (. c v)) (map-of [k'4 in (set ([] Worker 2))] (if (== k'4 me'2) 1 ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) k'4))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Ids] (== ([] (map-of [c in Ids] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Ids] 0) (was (map-of [c in Ids] 0))) (some [me'2 in Ids] (and (!= me'2 Boss) (and (in me'2 Ids) (and (in 1 (.. 0 1)) (== (map-of [c in Ids] 0) (map-of [k'3 in Ids] (if (== k'3 me'2) 1 ([] (was (map-of [c in Ids] 0)) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Names] (== ([] (map-of [c in Names] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Names] 0) (was (map-of [c in Names] 0))) (some [me'2 in Names] (and (!= me'2 Boss) (and (or (some [one'3 in Names] (== me'2 one'3)) (in me'2 Names)) (and (in 1 (.. 0 1)) (== (map-of [c in Names] 0) (map-of [k'4 in Names] (if (== k'4 me'2) 1 ([] (was (map-of [c in Names] 0)) k'4))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (== ([] (was (map-of [c'1 in Client] (. c'1 v))) me'3) 0) (and (in me'3 Client) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'4 in Client] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'4))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (== ([] (was (map-of [c'1 in Client] (. c'1 v))) me'3) 0) (and (in me'3 Client) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'4 in Client] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'4))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Client in Names:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 v)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 v)) (was (map-of [c'1 in Client] (. c'1 v)))) (some [me'3 in Client] (and (== ([] (was (map-of [c'1 in Client] (. c'1 v))) me'3) 0) (and (in me'3 Client) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 v)) (map-of [k'4 in Client] (if (== k'4 me'3) 1 ([] (was (map-of [c'1 in Client] (. c'1 v))) k'4))))))))))
+looks at the kinds of values 3 times
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Worker] (== ([] (map-of [c in Worker] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Worker] (. c v)) (was (map-of [c in Worker] (. c v)))) (some [me'2 in Worker] (and (== ([] (was (map-of [c in Worker] (. c v))) me'2) 0) (and (in me'2 Worker) (and (in 1 (.. 0 1)) (== (map-of [c in Worker] (. c v)) (map-of [k'3 in Worker] (if (== k'3 me'2) 1 ([] (was (map-of [c in Worker] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Worker] (== ([] (map-of [c in Worker] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Worker] (. c v)) (was (map-of [c in Worker] (. c v)))) (some [me'2 in Worker] (and (== ([] (was (map-of [c in Worker] (. c v))) me'2) 0) (and (in me'2 Worker) (and (in 1 (.. 0 1)) (== (map-of [c in Worker] (. c v)) (map-of [k'3 in Worker] (if (== k'3 me'2) 1 ([] (was (map-of [c in Worker] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in (set ([] Worker 2))] (== ([] (map-of [c in (set ([] Worker 2))] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in (set ([] Worker 2))] (. c v)) (was (map-of [c in (set ([] Worker 2))] (. c v)))) (some [me'2 in (set ([] Worker 2))] (and (== ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) me'2) 0) (and (in me'2 (set ([] Worker 2))) (and (in 1 (.. 0 1)) (== (map-of [c in (set ([] Worker 2))] (. c v)) (map-of [k'3 in (set ([] Worker 2))] (if (== k'3 me'2) 1 ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker count 2:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in (set ([] Worker 2))] (== ([] (map-of [c in (set ([] Worker 2))] (. c v)) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in (set ([] Worker 2))] (. c v)) (was (map-of [c in (set ([] Worker 2))] (. c v)))) (some [me'2 in (set ([] Worker 2))] (and (== ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) me'2) 0) (and (in me'2 (set ([] Worker 2))) (and (in 1 (.. 0 1)) (== (map-of [c in (set ([] Worker 2))] (. c v)) (map-of [k'3 in (set ([] Worker 2))] (if (== k'3 me'2) 1 ([] (was (map-of [c in (set ([] Worker 2))] (. c v))) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Ids] (== ([] (map-of [c in Ids] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Ids] 0) (was (map-of [c in Ids] 0))) (some [me'2 in Ids] (and (== ([] (was (map-of [c in Ids] 0)) me'2) 0) (and (in me'2 Ids) (and (in 1 (.. 0 1)) (== (map-of [c in Ids] 0) (map-of [k'3 in Ids] (if (== k'3 me'2) 1 ([] (was (map-of [c in Ids] 0)) k'3))))))))))
+-----
+const Ids = (.. 1 2)
+const Names = (set ana ben)
+const Boss = 1
+actor Worker in Ids:
+  var v: 0..1 = 0
+expect "starts like simple.qed": (all [me'1 in Names] (== ([] (map-of [c in Names] 0) me'1) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c in Names] 0) (was (map-of [c in Names] 0))) (some [me'2 in Names] (and (== ([] (was (map-of [c in Names] 0)) me'2) 0) (and (in me'2 Names) (and (in 1 (.. 0 1)) (== (map-of [c in Names] 0) (map-of [k'3 in Names] (if (== k'3 me'2) 1 ([] (was (map-of [c in Names] 0)) k'3))))))))))
+looks at the kinds of values 3 times

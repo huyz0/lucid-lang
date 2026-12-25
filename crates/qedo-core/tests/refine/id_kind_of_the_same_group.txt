@@ -1,0 +1,25 @@
+const Names = {ana, ben}
+var x: 0..3 = 0
+actor H in Names:
+    action Go:
+        when me.id != ana
+        x = 1
+=====
+const Names = {ana, ben}
+const Groups = {g: Names for g in 1..2}
+var x: 0..3 = 0
+actor H in Groups[1]:
+    action Go:
+        when me.id == ben
+        x = 1
+refines "simple.qed"
+=====
+const Names = (set ana ben)
+const Groups = (map-for g: Names [g in (.. 1 2)])
+var x: 0..3 = 0
+actor H in ([] Groups 1):
+  action Go:
+    when (== (. me id) ben)
+    x = 1
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in H] (and (!= (. me'1 id) ana) (and (in 1 (.. 0 3)) (== x 1))))))

@@ -1,0 +1,12 @@
+Checking "Steps of a loop"
+  ✓ "a step after the change" holds; it is reached in 2 steps:
+    0. initial state: light = red, InBranch.n = 0, InBranch.seen_n = 0, InBranch is at start, InFor.n = 0, InFor.seen_n = 0, InFor is at start, Ends.n = 0, Ends is at start
+    1. InBranch ran step start: InBranch is at a
+    2. InBranch ran step a: InBranch.n = 1, InBranch is at start
+  ✓ "a step after the for" holds; it is reached in 2 steps:
+    0. initial state: light = red, InBranch.n = 0, InBranch.seen_n = 0, InBranch is at start, InFor.n = 0, InFor.seen_n = 0, InFor is at start, Ends.n = 0, Ends is at start
+    1. InFor ran step start: InFor is at a
+    2. InFor ran step a: InFor.n = 1, InFor is at start
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 774 reachable states.

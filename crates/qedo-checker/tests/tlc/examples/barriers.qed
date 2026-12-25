@@ -1,0 +1,67 @@
+# A barrier that can be used again, made of a lock and two gates (semaphores).
+# It does what barrier.qed says.
+# Ported from tlaplus/Examples, barriers/Barriers.tla. The step names are those
+# of the original; its a0 is `start` here.
+model "Reusable barrier"
+
+const N = 6
+type Side = outside | inside      # what barrier.qed tells apart
+var lock: 0..1 = 1
+var gate1: 0..N = 0
+var gate2: 0..N = 0
+var meeting: 0..N = 0
+
+actor P count N:
+    process:
+        loop:
+            then a1
+            when lock == 1
+            lock = 0
+            then a2
+            meeting += 1
+            then a3
+            if meeting == N:
+                then a4
+                gate1 += N
+            then a5
+            lock = 1
+            then a6
+            when gate1 > 0
+            gate1 -= 1
+            then a7
+            when lock == 1
+            lock = 0
+            then a8
+            meeting -= 1
+            then a9
+            if meeting == 0:
+                then a10
+                gate2 += N
+            then a11
+            lock = 1
+            then a12
+            when gate2 > 0
+            gate2 -= 1
+
+def locked(p: P) = (p is at a2 or p is at a3 or p is at a4 or p is at a5
+    or p is at a8 or p is at a9 or p is at a10 or p is at a11)
+def counted(p: P) = p is at a3 or p is at a4 or p is at a5 or p is at a6 or p is at a7 or p is at a8
+def comes(p: P) = p is at start or p is at a1 or p is at a2 or p is at a3 or p is at a4
+def goes(p: P) = p is at a7 or p is at a8 or p is at a9 or p is at a10
+
+expect "one at a time holds the lock": always (all p, q in P where p != q: not (locked(p) and locked(q)))
+expect "the lock is taken while someone holds it": always ((some p in P: locked(p)) implies lock == 0)
+expect "the count is right": always meeting == (count p in P: counted(p))
+expect "one gate at a time": always (gate1 == 0 or gate2 == 0)
+expect "one side at a time": never ((some p in P: comes(p)) and (some p in P: goes(p)))
+expect "a gate opens once all have come": always (
+    ((some p in P: comes(p)) implies gate1 == 0) and ((some p in P: goes(p)) implies gate2 == 0))
+expect "the last one opens the gate": always (all p in P:
+    (p is at a4 implies meeting == N and (all q in P where p != q: q is at a6))
+    and (p is at a10 implies meeting == 0 and (all q in P where p != q: q is at a12)))
+expect "an open gate lets exactly those through who wait": always (
+    (gate1 > 0 implies gate1 == (count p in P: comes(p) or p is at a5 or p is at a6))
+    and (gate2 > 0 implies gate2 == (count p in P: goes(p) or p is at a11 or p is at a12)))
+
+refines "barrier.qed" where:
+    side means map i in 1..N: outside if P[i] is at start or (gate2 > 0 and (P[i] is at a11 or P[i] is at a12)) else inside

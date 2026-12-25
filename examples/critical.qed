@@ -1,0 +1,17 @@
+# What a lock is for: one client at a time is in the critical section, and
+# every client gets there.
+model "Critical section"
+
+const N = 3
+var inside: 0..N = 0
+
+actor Client count N:
+    process:
+        loop:
+            then waiting
+            when inside == 0
+            inside = me.id
+            then critical
+            inside = 0
+
+expect "one at a time": always (count c in Client: c is at critical) <= 1

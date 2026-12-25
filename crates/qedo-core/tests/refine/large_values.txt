@@ -1,0 +1,27 @@
+var x: 0..9 = 0
+def a = x + x
+def b = a + a
+def c = b + b
+def d = c + c
+def e = d + d
+def f = e + e
+def g = f + f
+def h = g + g
+def i = h + h
+def j = i + i
+def k = j + j
+def l = k + k
+def m = l + l
+def n = m + m
+def o = n + n
+action A:
+    x = o
+=====
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+error: simple.qed, line 15: `refines` does not support values that grow this large
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^

@@ -146,7 +146,14 @@ impl Compiler<'_> {
                     };
                     // A side with a mistake has no value to compare.
                     let sound = self.diags.len() == errors;
-                    if sound && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
+                    // A rule that `refines` made may compare a constant that
+                    // is chosen so, as above, by its value.
+                    if sound
+                        && matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn)
+                        && !self.m.refined.contains(&e.span)
+                        && !self.m.looks_at(e.span)
+                        && !self.m.settles(e.span)
+                    {
                         self.comparable(cx, *op, (lhs, &l), (rhs, &r));
                     }
                     K::Binary(*op, b(l), b(r))

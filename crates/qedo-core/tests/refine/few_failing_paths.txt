@@ -1,0 +1,19 @@
+var x: 0..30 = 0
+actor P:
+    process:
+        if x == 0: x = 1
+        if x == 1: x = 2
+        if x == 2: x = 3
+        if x == 3: x = 4
+        if x == 4: x = 5
+        if x == 5: x = 6
+        if x == 6: x = 7
+        if x == 7: x = 8
+        fail "no"
+=====
+var x: 0..30 = 0
+refines "simple.qed" where P is at start means true
+=====
+var x: 0..30 = 0
+expect "starts like simple.qed": (and (== x 0) (== (if true 1 -2) 1))
+expect "each step is a step of simple.qed": (always (and (== x (was x)) (== (if true 1 -2) (was (if true 1 -2)))))

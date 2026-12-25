@@ -1,0 +1,91 @@
+# Each pass of a loop ends a step, also one where no case fits or there is
+# nothing to go through. A pass that surely ended a step adds no other.
+model "Passes of a loop"
+
+type Light = red | green | blue
+var light: Light = red
+var seen: set of 0..2 = {}
+
+actor NoCase:
+    process:
+        loop:
+            match light:
+                case green:
+                    light = blue
+                    then turned
+
+actor Inner:
+    var n: 0..1 = 0
+    process:
+        loop:
+            if light == red:
+                match light:
+                    case green:
+                        then never_here
+            else:
+                n = 1
+                then other
+
+actor OneCase:
+    var n: 0..2 = 0
+    process:
+        loop:
+            match n:
+                case 0:
+                    n = 1
+                case _:
+                    n = 2
+                    then two
+
+actor Before:
+    process:
+        loop:
+            then first
+            match light:
+                case green:
+                    then second
+
+actor Empty:
+    process:
+        loop:
+            for i in seen:
+                then each
+
+actor Never:
+    process:
+        loop:
+            for i in 0..1:
+                match light:
+                    case green:
+                        then one
+
+actor Around:
+    process:
+        loop:
+            then a
+            if light == red:
+                for i in seen:
+                    then b
+
+actor Between:
+    process:
+        loop:
+            match light:
+                case green:
+                    then a
+            if light == green:
+                then b
+
+actor AfterFor:
+    process:
+        loop:
+            for i in seen:
+                then a
+            if light == green:
+                then b
+
+action Go:
+    light = green
+    seen = {0, 2}
+
+expect "blue": possible light == blue

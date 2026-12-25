@@ -439,7 +439,7 @@ actor P count 2:
         ("when (me, 1) < (me, 2)", size),
         ("when (1, 1) < (me, 1)", size),
         ("both[2] = 1", ""),
-        ("when C[ana] in nm", mixed),
+        ("when C[ana] in nm", ""),
         ("when me in nm", kinds),
         ("when ps subset of {ana}", kinds),
         ("when (win, 1) < (1, win)", fits),

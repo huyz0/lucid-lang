@@ -1,0 +1,19 @@
+# What a barrier means: nobody leaves before all have come.
+# Ported from tlaplus/Examples, barriers/Barrier.tla.
+model "Barrier"
+
+const N = 6
+type Side = outside | inside
+var side: map 1..N to Side = {p: outside for p in 1..N}
+
+action Come(p: 1..N):
+    when side[p] == outside
+    side[p] = inside
+
+action Open:
+    when all p in 1..N: side[p] == inside
+    side = {p: outside for p in 1..N}
+
+expect "nobody leaves while others are outside": always (all p, q in 1..N
+    where was side[p] == outside and was side[q] == inside: side[q] == inside)
+expect "it opens again and again": always eventually last step is Open

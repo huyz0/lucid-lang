@@ -99,6 +99,10 @@ calls `min` and your model declares its own `min`, Qedo asks for another name.
 ## Limits
 
 - The simpler model of [`refines`](refinement.md) cannot have a `use`.
+- A module can have a `refines` itself. It is checked as if the whole model said
+  it, with `with` and `is` as meanings: `with held = taken` is `held means
+  taken`. So another range for a type can break it, and what `refines` does not
+  support there is refused.
 - `qedo prove`, which compares a model with code, refuses a model with modules.
 - `qedo bind` and `qedo instrument` need the variables in the main model. Give
   them to the module using `with`.

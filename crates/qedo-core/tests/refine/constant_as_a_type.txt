@@ -1,0 +1,20 @@
+actor Client count 2:
+    var money: 0..1 = 0
+const Members = {Client[1], Client[2]}
+action Do(c: Members):
+    c.money = 1
+=====
+actor Client count 2:
+    var money: 0..1 = 0
+const Members = {Client[1], Client[2]}
+action Do(c: Members):
+    c.money = 1
+refines "simple.qed"
+=====
+actor Client count 2:
+  var money: 0..1 = 0
+const Members = (set ([] Client 1) ([] Client 2))
+action Do(c: Members):
+  (. c money) = 1
+expect "starts like simple.qed": (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 money)) me'2) 0))
+expect "each step is a step of simple.qed": (always (or (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (some [c'4 in Members] (and (in c'4 Client) (and (in 1 (.. 0 1)) (== (map-of [c'1 in Client] (. c'1 money)) (map-of [k'5 in Client] (if (== k'5 c'4) 1 ([] (was (map-of [c'1 in Client] (. c'1 money))) k'5)))))))))

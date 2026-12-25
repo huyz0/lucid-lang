@@ -1,0 +1,217 @@
+actor A:
+    process:
+        when true
+        then one
+        when true
+        then one
+        when false
+-----
+actor A:
+    process:
+        when true
+        then one
+        when false
+-----
+actor A:
+    process:
+        then
+        when true
+        then one
+        when false
+-----
+actor A:
+    var x: 0..1 = 0
+actor B:
+    action Go:
+        when A is at start
+-----
+var a: 0..1 = 0
+actor B:
+    action Go:
+        when a is done
+-----
+actor A:
+    process:
+        when A is at nowhere
+-----
+actor A (may crash):
+    var x: 0..1 = 0
+-----
+actor A (may crash):
+    action Go:
+        when true
+-----
+actor A (may pause):
+    action Go:
+        when true
+-----
+actor A:
+    timer t: 0..1
+-----
+actor A:
+    ignore Ping
+-----
+actor A:
+    on Ping from wire:
+        when true
+-----
+actor A count 3:
+    action Go:
+        when true
+-----
+actor A:
+    action Go:
+        when me.x == 1
+-----
+const N = x
+var x: 0..1 = 0
+actor A count N:
+    action Go:
+        when true
+-----
+actor A:
+    process:
+        when A is at start
+        for i in 1..2:
+            then one
+-----
+expect "next": eventually next A == 1
+-----
+var x: 0..1 = 0
+actor A:
+    var x: 0..1 = 0
+    action Go:
+        x = 1
+=====
+var x: 0..1 = 0
+actor A:
+    var x: 0..1 = 0
+    process:
+        then one
+        x = 1
+refines "simple.qed" (progress)
+=====
+error: each step of `A` in simple.qed needs a name of its own
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+  = help: write `then` with a name
+-----
+var x: 0..1 = 0
+actor A:
+  var x: 0..1 = 0
+  process:
+    then one
+    x = 1
+expect "starts like simple.qed": (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) 1)
+expect "each step is a step of simple.qed": (always (or (or (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) (was (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))))) (and (== (was (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2)))) 1) (and true (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) 3)))) (and (== (was (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2)))) 3) (and false (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) -1)))))
+expect "A happens as in simple.qed": (always (eventually (or (not (or (and (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) 1) (and true true)) (and (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) 3) (and false true)))) (or (and (== (was (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2)))) 1) (and true (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) 3))) (and (== (was (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2)))) 3) (and false (== (if (is-at A start) 1 (if (is-at A one) 3 (if (is-done A) -1 -2))) -1)))))))
+-----
+error: each step of `A` in simple.qed needs a name of its own
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+  = help: write `then` with a name
+-----
+error: simple.qed, line 5: `refines` does not support the step of an actor without a process
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: `refines` does not say what the variable `a` of simple.qed means
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+  = help: add `a means` and an expression
+-----
+error: simple.qed, line 3: no step is named `nowhere`
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: `refines` does not support a variable or process of an actor that can crash
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 1: `refines` does not support progress of an actor that can crash
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..1 = 0
+actor A:
+  var x: 0..1 = 0
+  process:
+    then one
+    x = 1
+expect "starts like simple.qed": true
+expect "each step is a step of simple.qed": (always (or true (and true true)))
+-----
+error: simple.qed, line 2: `refines` does not support a timer
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `refines` does not support messages
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 2: `refines` does not support a message handler
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: `A` of simple.qed has several copies, but it means one copy of `A`
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 3: `x` is not declared
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: `A` of simple.qed has several copies, but it means one copy of `A`
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 4: `refines` does not support this statement
+ --> 7:9
+  |
+7 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..1 = 0
+actor A:
+  var x: 0..1 = 0
+  process:
+    then one
+    x = 1
+expect "starts like simple.qed": true
+expect "each step is a step of simple.qed": (always true)
+-----
+var x: 0..1 = 0
+actor A:
+  var x: 0..1 = 0
+  process:
+    then one
+    x = 1
+expect "starts like simple.qed": (and (== x 0) (== (. A x) 0))
+expect "each step is a step of simple.qed": (always (or (and (== x (was x)) (== (. A x) (was (. A x)))) (and (in 1 (.. 0 1)) (and (== x (was x)) (== (. A x) 1)))))
+expect "A.Go happens as in simple.qed": (always (eventually (or (not (and (in 1 (.. 0 1)) true)) (and (in 1 (.. 0 1)) (and (== x (was x)) (== (. A x) 1))))))

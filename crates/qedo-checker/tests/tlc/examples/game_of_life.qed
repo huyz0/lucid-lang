@@ -1,0 +1,16 @@
+# Conway's game of life on a small board, from every start.
+# Ported from tlaplus/Examples, GameOfLife/GameOfLife.tla.
+model "Game of life"
+
+const N = 4
+type Cell = (1..N, 1..N)
+
+var alive: map Cell to bool = any
+
+def neighbours(c: Cell) = (count d in Cell
+    where d != c and abs(d[0] - c[0]) <= 1 and abs(d[1] - c[1]) <= 1: alive[d])
+
+action Next:
+    alive = map c in Cell: neighbours(c) == 3 or (alive[c] and neighbours(c) == 2)
+
+expect "an empty board stays empty": always ((all c in Cell: not was alive[c]) implies (all c in Cell: not alive[c]))

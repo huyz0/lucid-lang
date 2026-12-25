@@ -1,0 +1,61 @@
+type Color = red | blue
+type Shape = dot(at: 0..2) | none_
+type Car = { owner: Client or none, color: Color, at: 0..3 }
+const Names = {ana, ben}
+actor Client count 2
+actor Boss
+var c: Color = any
+var s: Shape = any
+var r: Car = any
+var o: Client = any
+var b: Boss = any
+var m: Names or none = any
+action Go(k: Client):
+    c = blue
+    s = dot(1)
+    r = Car { owner: k, color: red, at: 1 }
+    r.owner = none
+    o = k
+    b = Boss
+    m = none
+action Name:
+    m = ana
+=====
+type Color = red | blue
+type Shape = dot(at: 0..2) | none_
+type Car = { owner: Client or none, color: Color, at: 0..3 }
+const Names = {ana, ben}
+actor Client count 2
+actor Boss
+var c: Color = any
+var s: Shape = any
+var r: Car = any
+var o: Client = any
+var b: Boss = any
+var m: Names or none = any
+refines "simple.qed"
+-----
+type Color2 = red | blue
+var c: Color2 = any
+refines "simple.qed" where s means 0, r means 0, o means 0, b means 0, m means 0
+=====
+type Color = red | blue
+type Shape = dot(at: 0..2) | none_
+type Car = { owner: Client or none, color: Color, at: 0..3 }
+const Names = (set ana ben)
+actor Client count 2:
+actor Boss:
+var c: Color = any
+var s: Shape = any
+var r: Car = any
+var o: Client = any
+var b: Boss = any
+var m: Names or none = any
+expect "starts like simple.qed": (and (and (and (and (and (in c Color) (in s Shape)) (in r Car)) (in o Client)) (== b Boss)) (or (== (if true m none) none) (in m Names)))
+expect "each step is a step of simple.qed": (always (or (or (and (and (and (and (and (== c (was c)) (== s (was s))) (== r (was r))) (== o (was o))) (== b (was b))) (== m (was m))) (some [k'2 in Client] (and (and (or (== (if true (. (record Car owner: k'2 color: red at: 1) owner) none) none) (in (. (record Car owner: k'2 color: red at: 1) owner) Client)) (in (. (record Car owner: k'2 color: red at: 1) at) (.. 0 3))) (and (in k'2 Client) (and (== Boss Boss) (and (and (and (and (and (== c blue) (== s (call dot 1))) (== r (record Car owner: none color: (. (record Car owner: k'2 color: red at: 1) color) at: (. (record Car owner: k'2 color: red at: 1) at)))) (== o k'2)) (== b Boss)) (== (if true m none) none))))))) (and (or (== (if true ana none) none) (in ana Names)) (and (and (and (and (and (== c (was c)) (== s (was s))) (== r (was r))) (== o (was o))) (== b (was b))) (== m ana)))))
+-----
+error: simple.qed, line 7: this model needs the same declaration of `Color`
+ --> 3:9
+  |
+3 | refines "simple.qed" where s means 0, r means 0, o means 0, b means 0, m means 0
+  |         ^^^^^^^^^^^^

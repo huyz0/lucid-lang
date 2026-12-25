@@ -1,0 +1,30 @@
+actor Client count 2:
+    var money: 0..1 = 0
+var boss: Client = any
+actor Helper in Client:
+    var n: 0..1 = 0
+    action Up:
+        when me.id == boss
+        n = 1
+expect "helped": always eventually (some h in Helper: h.n == 1)
+=====
+actor Client count 2:
+    var money: 0..1 = 0
+    var helped: 0..1 = 0
+var boss: Client = any
+check:
+    deadlock off
+refines "simple.qed" (progress) where:
+    Helper means Client
+    Helper.n means map c in Client: c.helped
+=====
+actor Client count 2:
+  var money: 0..1 = 0
+  var helped: 0..1 = 0
+var boss: Client = any
+check:
+  deadlock off
+expect "starts like simple.qed": (and (and (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 money)) me'2) 0)) (in boss Client)) (all [me'3 in Client] (== ([] (map-of [c in Client] (. c helped)) me'3) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (== boss (was boss))) (== (map-of [c in Client] (. c helped)) (was (map-of [c in Client] (. c helped))))) (some [me'5 in Client] (and (== me'5 (was boss)) (and (in me'5 Client) (and (in 1 (.. 0 1)) (and (and (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (== boss (was boss))) (== (map-of [c in Client] (. c helped)) (map-of [k'6 in Client] (if (== k'6 me'5) 1 ([] (was (map-of [c in Client] (. c helped))) k'6)))))))))))
+expect "Helper.Up happens as in simple.qed": (for-each [me'7 in Client] (always (eventually (or (not (and (== me'7 boss) (and (in me'7 Client) (and (in 1 (.. 0 1)) true)))) (and (== me'7 (was boss)) (and (in me'7 Client) (and (in 1 (.. 0 1)) (and (and (== (map-of [c'1 in Client] (. c'1 money)) (was (map-of [c'1 in Client] (. c'1 money)))) (== boss (was boss))) (== (map-of [c in Client] (. c helped)) (map-of [k'9 in Client] (if (== k'9 me'7) 1 ([] (was (map-of [c in Client] (. c helped))) k'9))))))))))))
+expect "helped (simple.qed)": (always (eventually (some [h'10 in Client] (== ([] (map-of [c in Client] (. c helped)) h'10) 1))))

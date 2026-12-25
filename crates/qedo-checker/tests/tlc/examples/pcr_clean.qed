@@ -1,0 +1,42 @@
+# Copying DNA by heating and cooling (PCR): heat splits the strands, primers
+# attach as it cools, and each pair grows into a full copy.
+# Ported from tlaplus/Examples, glowingRaccoon/clean.tla.
+model "PCR"
+
+const Dna = 5
+const Primer = 5
+type Heat = warm | hot | too_hot
+
+var tee: Heat = hot
+var primer: 0..Primer = Primer
+var dna: 0..Dna + Primer = Dna
+var template: 0..2 * Dna + Primer = 0
+var hybrid: 0..Primer = 0
+
+action HeatUp:
+    when tee == hot
+    tee = too_hot
+    template += hybrid + 2 * dna
+    primer += hybrid
+    dna = 0
+    hybrid = 0
+
+action Cool:
+    when tee == too_hot
+    tee = hot
+
+action Anneal:
+    when tee == hot
+    pick k from 1..min(primer, template)
+    tee = warm
+    primer -= k
+    template -= k
+    hybrid += k
+
+action Extend:
+    when tee == warm
+    tee = hot
+    dna += hybrid
+    hybrid = 0
+
+expect "nothing is lost": conserved template + primer + 2 * (dna + hybrid)

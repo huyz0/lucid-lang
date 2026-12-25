@@ -1,0 +1,195 @@
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case red:
+                    m = green
+                    then a
+                case green:
+                    m = red
+                    then b
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            if m == green:
+                match m:
+                    case green:
+                        then a
+            else:
+                m = green
+                then b
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case red:
+                    m = green
+                case green:
+                    then a
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            when m == red
+            then a
+            match m:
+                case green:
+                    then b
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    then b
+            m = green
+            then c
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            match m:
+                case green:
+                    match m:
+                        case red:
+                            then a
+                case red:
+                    m = green
+                    then b
+-----
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        loop:
+            when m == red
+            then a
+            if m == red:
+                match m:
+                    case green:
+                        then b
+=====
+type T = red | green
+var m: T = red
+actor P:
+    process:
+        when m == red
+        then a
+        when m == red
+        then b
+        when m == red
+        then c
+        when m == red
+refines "simple.qed"
+=====
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 3))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3) (and (not (and (== (was m) red) true)) (and (== (was m) green) (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3) (and (== (was m) red) (and (== m green) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 7))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 7) (and (not (and (== (was m) red) true)) (and (== (was m) green) (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 7) (and (== (was m) red) (and (== m green) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 7))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (not (and (== (was m) red) true)) (and (== (was m) green) (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (== (was m) red) (and (== m green) (== (if (is-at P start) 3 (if (is-at P a) 7 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 7))))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 2) (and (not (== (was m) green)) (and (== m green) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 16))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 2) (and (== (was m) green) (and (not (and (== (was m) green) true)) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 2) (and (== (was m) green) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 8)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 8) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2)))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 16) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 8 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2)))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2))) 3))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2))) (was (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2)))) 3) (and (not (and (== (was m) red) true)) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2))) 18)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2)))) 3) (and (== (was m) red) (and (== m green) (== (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2))) 3))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2)))) 18) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 18 (if (is-done P) -1 -2))) 3)))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2))) (was (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2)))) 2) (and (== (was m) red) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2))) 5))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2)))) 5) (and (not (and (== (was m) green) true)) (and (== (was m) red) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2))) 5)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2)))) 5) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 5 (if (is-done P) -1 -2))) 2))))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2))) 3))
+expect "each step is a step of simple.qed": (always (or (or (or (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2))) (was (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2)))))) (and (== (was (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2)))) 3) (and (not (and (== (was m) green) true)) (and (== m green) (== (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2))) 3))))) (and (== (was (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2)))) 3) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2))) 9))))) (and (== (was (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2)))) 9) (and (== m green) (== (if (is-at P start) 3 (if (is-at P b) 9 (if (is-done P) -1 -2))) 3)))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 3))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))) 3) (and (not (and (== (was m) green) true)) (and (== (was m) red) (and (== m green) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 20)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))) 3) (and (== (was m) green) (and (not (and (== (was m) red) true)) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 3)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))) 3) (and (== (was m) green) (and (== (was m) red) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 9)))))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))) 9) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 3)))) (and (== (was (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2))))) 20) (and (== m (was m)) (== (if (is-at P start) 3 (if (is-at P a) 9 (if (is-at P b) 20 (if (is-done P) -1 -2)))) 3)))))
+-----
+type T = red | green
+var m: T = red
+actor P:
+  process:
+    when (== m red)
+    then a
+    when (== m red)
+    then b
+    when (== m red)
+    then c
+    when (== m red)
+expect "starts like simple.qed": (and (== m red) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 2) (and (== (was m) red) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 4))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 4) (and (not (== (was m) red)) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 4) (and (== (was m) red) (and (not (and (== (was m) green) true)) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 4) (and (== (was m) red) (and (== (was m) green) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 16)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2))))) 16) (and (== m (was m)) (== (if (is-at P start) 2 (if (is-at P a) 4 (if (is-at P b) 16 (if (is-done P) -1 -2)))) 2)))))

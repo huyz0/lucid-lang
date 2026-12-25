@@ -1,0 +1,205 @@
+const limit = 3
+type Small = 0..limit
+var x: 0..9 = 0
+actor C count 2:
+    action A:
+        when x in Small
+        x = me.id
+=====
+const limit = 4
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+var limit: 0..6 = 3
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+var x: 0..9 = 0
+def limit = x + 1
+refines "simple.qed"
+-----
+var x: 0..9 = 0
+def more(x: int) = x + 1
+refines "simple.qed" where limit means more(2)
+-----
+var x: 0..9 = 0
+def more(n: int) = x + n
+refines "simple.qed" where limit means more(2)
+-----
+var x: 0..9 = 0
+def f = f
+refines "simple.qed" where limit means f
+-----
+var x: 0..9 = 0
+refines "simple.qed" where limit means (count x in {1, 2, 3}: x > 0)
+-----
+var x: set of 0..9 = {}
+refines "simple.qed" where limit means (count x in x: x > 0)
+-----
+var x: 0..9 = 0
+refines "simple.qed" where limit means (fold t from 0 for i in {1, 2}: t + i + x)
+-----
+var x: 0..9 = 0
+refines "simple.qed" where limit means len([i for i in {1, 2} if i < x])
+-----
+var x: 0..9 = 0
+actor S:
+    var n: 0..3 = 3
+refines "simple.qed" where limit means S.n
+-----
+var x: 0..9 = 0
+actor S:
+    process:
+        when true
+refines "simple.qed" where limit means 1 if S is at start else 2
+-----
+var x: 0..9 = 0
+var ids: set of 1..9 = {}
+refines "simple.qed" where C means ids
+-----
+var x: 0..9 = 0
+refines "simple.qed" where C means {4, 5}
+-----
+type Small = 0..7
+var x: 0..9 = 0
+refines "simple.qed"
+-----
+type Small = 0..limit
+const limit = 3
+var x: 0..9 = 0
+refines "simple.qed" where limit means 2
+-----
+var y: 0..9 = 0
+refines "simple.qed" where x means was y
+-----
+var y: 0..9 = 0
+def before(n: int) = n + was y
+refines "simple.qed" where x means [before(1)][0]
+-----
+var y: 0..9 = 0
+refines "simple.qed" where x means 1 if last step is A else 0
+-----
+var y: 0..9 = 0
+refines "simple.qed" where x means 1 if enabled A else 0
+-----
+var x: 0..9 = 0
+refines "simple.qed" where x means x, x means 1
+=====
+const limit = 4
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 limit)) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `limit`, which can
+ --> 3:9
+  |
+3 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
+ --> 3:9
+  |
+3 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..9 = 0
+def more(x: int) = (+ x 1)
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 (call more 2))) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
+ --> 3:9
+  |
+3 | refines "simple.qed" where limit means more(2)
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..9 = 0
+def f = f
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 f)) (and (in me'1 (.. 0 9)) (== x me'1))))))
+looks at the kinds of values 2 times
+-----
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 (count [x in (set 1 2 3)] (> x 0)))) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
+ --> 2:9
+  |
+2 | refines "simple.qed" where limit means (count x in x: x > 0)
+  |         ^^^^^^^^^^^^
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
+ --> 2:9
+  |
+2 | refines "simple.qed" where limit means (fold t from 0 for i in {1, 2}: t + i + x)
+  |         ^^^^^^^^^^^^
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `x`, which can
+ --> 2:9
+  |
+2 | refines "simple.qed" where limit means len([i for i in {1, 2} if i < x])
+  |         ^^^^^^^^^^^^
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 4:9
+  |
+4 | refines "simple.qed" where limit means S.n
+  |         ^^^^^^^^^^^^
+-----
+error: `limit` cannot change in simple.qed, but its meaning uses the step of an actor, which can
+ --> 5:9
+  |
+5 | refines "simple.qed" where limit means 1 if S is at start else 2
+  |         ^^^^^^^^^^^^
+-----
+error: `C` cannot change in simple.qed, but its meaning uses `ids`, which can
+ --> 3:9
+  |
+3 | refines "simple.qed" where C means ids
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (set 4 5)] (and (in (was x) (.. 0 3)) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+type Small = 0..7
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 3)) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+type Small = 0..limit
+const limit = 3
+var x: 0..9 = 0
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (in (was x) (.. 0 2)) (and (in me'1 (.. 0 9)) (== x me'1))))))
+-----
+error: a meaning is about one state, so it cannot use `was`
+ --> 2:28
+  |
+2 | refines "simple.qed" where x means was y
+  |                            ^
+-----
+error: a meaning is about one state, so it cannot use `was`
+ --> 3:28
+  |
+3 | refines "simple.qed" where x means [before(1)][0]
+  |                            ^
+-----
+error: a meaning is about one state, so it cannot use `last step is`
+ --> 2:28
+  |
+2 | refines "simple.qed" where x means 1 if last step is A else 0
+  |                            ^
+-----
+error: a meaning is about one state, so it cannot use `enabled`
+ --> 2:28
+  |
+2 | refines "simple.qed" where x means 1 if enabled A else 0
+  |                            ^
+-----
+error: `x` has two meanings
+ --> 2:39
+  |
+2 | refines "simple.qed" where x means x, x means 1
+  |                                       ^

@@ -1,0 +1,6 @@
+Checking "Chameneos"
+  ✓ "everyone's meetings add up" holds
+  ✓ "all fade" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 4 properties hold in all 34,534 reachable states.

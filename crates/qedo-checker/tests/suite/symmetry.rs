@@ -431,3 +431,658 @@ fn queues_of_copies_from_messages() {
     let act = "last:\n        case Num(n: i):\n            send Num(n: 1) on box[i + 1]";
     assert!(symmetry_of(&model(&src(act))).is_none());
 }
+
+/// Two real steps can be one step of the reduced graph, here `Give` to the
+/// holder and to another client. A rule can fail at one of them only.
+#[test]
+fn rules_about_steps_look_at_every_real_step() {
+    let head = "var holder: Client or none = none
+var times: 0..2 = 0
+actor Client count 3
+action Give(to: Client):
+    when times < 2
+    times += 1
+    holder = to
+done when true
+";
+    let first = "    0. initial state: holder = none, times = 0\n    \
+                 1. Give: holder = Client[1], times = 1\n    ";
+    let (same, other) = (
+        "2. Give: times = 2\n",
+        "2. Give: holder = Client[2], times = 2\n",
+    );
+    let long = "times == 0 or was holder == none";
+    let error = "1 / (times - 2) == 0";
+    for (rule, last, why) in [
+        (
+            format!("always ({long} or holder == was holder)"),
+            other,
+            None,
+        ),
+        (
+            format!("always ({long} or holder != was holder)"),
+            same,
+            None,
+        ),
+        (
+            "possible was holder != none and holder != was holder".into(),
+            other,
+            None,
+        ),
+        (
+            "possible times == 2 and holder == was holder".into(),
+            same,
+            None,
+        ),
+        (
+            format!("always ({long} or holder == was holder or {error})"),
+            other,
+            Some("zero"),
+        ),
+        (
+            format!("always ({long} or holder != was holder or {error})"),
+            same,
+            Some("zero"),
+        ),
+        (
+            format!("always ({long} or (holder != was holder and {error}))"),
+            same,
+            None,
+        ),
+        (
+            format!("always ({long} or (holder == was holder and {error}))"),
+            same,
+            Some("zero"),
+        ),
+    ] {
+        let src = format!("{head}expect \"rule\": {rule}\n");
+        let [on, off] = ["", "check:\n    symmetry off\n"].map(|check| {
+            let src = format!("{src}{check}");
+            render(&qedo_checker::check(&src).unwrap()[0])
+        });
+        assert!(on.contains("were checked once"), "{on}");
+        assert!(on.contains(&format!("{first}{last}")), "{rule}: {on}");
+        assert!(why.is_none_or(|why| on.contains(why)), "{rule}: {on}");
+        let result = |text: &str| text.lines().nth(1).unwrap().to_string();
+        assert_eq!(result(&on), result(&off), "{rule}");
+    }
+}
+
+/// At the last step, some choices of `to` break the rule, and the others make
+/// an error in it. The run shows a step that does what was found.
+#[test]
+fn the_last_step_does_what_was_found() {
+    let model = |to: &str, broken: &str| {
+        format!(
+            "var holder: Client or none = none
+var times: 0..3 = 0
+actor Client count 3
+action Give(to: Client):
+    when times < 3 and (times != 1 or to != holder)
+    times += 1
+    holder = to
+done when true
+expect \"rule\": always (times < 3 or (holder {to} was holder and {broken}))
+"
+        )
+    };
+    let error = "1 / (times - 3) == 0";
+    for to in ["!=", "=="] {
+        let src = model(to, error);
+        let text = render(&qedo_checker::check(&src).unwrap()[0]);
+        let run = "1. Give: holder = Client[1], times = 1\n    \
+                     2. Give: holder = Client[2], times = 2\n    \
+                     3. Give: times = 3\n";
+        assert!(text.contains(run), "{text}");
+        assert_eq!(text.contains("zero"), to == "==", "{text}");
+    }
+}
+
+/// Where the state of the graph depends on the names of the copies, a run must
+/// still take real steps.
+#[test]
+fn runs_through_states_with_other_names() {
+    let holds = "expect \"rule\": never ";
+    // Two groups that refer to each other.
+    let servers = format!(
+        "actor Server count 3
+actor Client count 2:
+    var now: Server or none = none
+    var before: Server or none = none
+    action Move(to: Server):
+        before = now
+        now = to
+done when true
+{holds}(some c, d in Client where c != d: c.before != none and c.before == d.before and c.now != d.now)
+"
+    );
+    // More orders of the copies than are tried.
+    let peers = format!(
+        "var n: 0..2 = 0
+actor P count 8:
+    var peer: P or none = none
+    action Join(q: P):
+        when n < 2 and peer == none and q != me
+        n += 1
+        peer = q
+done when true
+{holds}(some p, q in P where p != q: p.peer != none and q.peer != none and p.peer != q.peer and p.peer.peer == none and q.peer.peer == none)
+"
+    );
+    for (src, steps) in [(servers, 4), (peers, 2)] {
+        traces_replay(&src, steps);
+        let result = |src: &str| {
+            let text = render(&qedo_checker::check(src).unwrap()[0]);
+            text.lines().nth(1).unwrap().to_string()
+        };
+        assert_eq!(
+            result(&src),
+            result(&format!("{src}check:\n    symmetry off\n"))
+        );
+    }
+    // Where a rule does not say which step is the last one.
+    let stuck = "actor Server count 3
+actor Client count 2:
+    var now: Server or none = none
+    var before: Server or none = none
+    action Move(to: Server):
+        when not over()
+        before = now
+        now = to
+def over() = (some c, d in Client where c != d: c.before != none and c.before == d.before and c.now != d.now)
+done when not over()
+";
+    traces_replay(stuck, 4);
+    let results = &qedo_checker::check(stuck).unwrap()[0];
+    let stuck = results.results.iter().find(|r| r.name == "no deadlock");
+    let Verdict::Fails(t) = &stuck.unwrap().verdict else {
+        panic!("a deadlock")
+    };
+    let m = &results.model;
+    let last = &t.steps.last().unwrap().state;
+    let next = (0..m.units.len()).map(|u| qedo_checker::exec::successors(m, last, u));
+    assert_eq!(next.flatten().count(), 0);
+}
+
+/// Copies that are keys of a map look the same whatever their numbers are.
+#[test]
+fn keys_of_maps() {
+    let src = "var state: map Worker to 0..1 = map w in Worker: 0
+var last: Worker or none = none
+actor Worker count 3:
+    action Work:
+        when state[me] == 0
+        state[me] = 1
+        last = me
+done when true
+expect \"one at a time\": always (count w in Worker: state[w] == 1) <= 1
+";
+    traces_replay(src, 2);
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("4 reachable states"), "{text}");
+}
+
+/// `ignore` leaves the values of a variable out of the states of the graph, but
+/// a run shows those that it really has.
+#[test]
+fn runs_show_ignored_variables() {
+    let src = "var n: 0..2 = 0
+var history: list of 0..2 max 3 = []
+action Up:
+    when n < 2
+    n += 1
+    history = append(history, n)
+action Reset:
+    when n == 2
+    n = 0
+    history = [0]
+done when true
+expect \"no reset\": never (n < was n)
+check:
+    ignore history
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let run = "2. Up: n = 2, history = [1, 2]\n    3. Reset: n = 0, history = [0]\n";
+    assert!(text.contains(run), "{text}");
+}
+
+/// Two actions can lead to the same state. The run shows the one that the rule
+/// is about, and the real values in a run that repeats forever too.
+#[test]
+fn runs_with_ignored_variables_keep_their_actions() {
+    let src = "var stock: 0..2 = 2
+var history: list of 0..2 max 3 = []
+actor Client count 2:
+    action Buy:
+        when stock > 0
+        stock -= 1
+        history = append(history, 1)
+    action Steal:
+        when stock > 0
+        stock -= 1
+        history = append(history, 2)
+done when true
+scenario \"steal then buy\": Client[2].Steal then Client[1].Buy
+expect \"never steal twice\": never (Client[1].Steal then Client[2].Steal)
+check:
+    ignore history
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let runs = [
+        "1. Client[2].Steal: stock = 1, history = [2]\n    \
+         2. Client[1].Buy: stock = 0, history = [2, 1]\n",
+        "1. Client[1].Steal: stock = 1, history = [2]\n    \
+         2. Client[2].Steal: stock = 0, history = [2, 2]\n    the pattern is complete here\n",
+    ];
+    for run in runs {
+        assert!(text.contains(run), "{run}\n{text}");
+    }
+    let src = "var n: 0..3 = 0
+var history: list of 0..3 max 2 = []
+action One:
+    when n == 0
+    n = 1
+    history = append(history, 1)
+action Two:
+    when n == 0
+    n = 2
+    history = append(history, 2)
+action Three:
+    when n == 1 or n == 2
+    n = 3
+    history = append(history, 3)
+done when true
+expect \"back\": n == 2 leads to n == 0
+check:
+    ignore history
+";
+    let report = &qedo_checker::check(src).unwrap()[0];
+    let text = render(report);
+    let run = "1. Two: n = 2, history = [2]\n    2. Three: n = 3, history = [2, 3]\n    \
+               3. nothing more happens (the run stays here) (back to step 2";
+    assert!(text.contains(run), "{text}");
+    let Verdict::Fails(t) = &report.results[0].verdict else {
+        panic!("{text}");
+    };
+    assert_eq!(t.steps[2].state, t.steps[3].state);
+}
+
+/// What an ignored variable holds does not make states different, also if it
+/// holds copies.
+#[test]
+fn copies_in_ignored_variables() {
+    let src = "var log: map A to (A or none) = map i in A: none
+var h: A or none = none
+actor A count 3:
+    action Go:
+        h = me
+    action Note(a: A):
+        log[a] = me
+done when true
+check:
+    ignore log
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("2 reachable states"), "{text}");
+}
+
+/// With its real values, an ignored variable can make a step an error.
+#[test]
+fn runs_that_ignored_variables_do_not_allow() {
+    let src = "var n: 0..1 = 0
+var h: list of 0..1 max 3 = []
+action Up:
+    when n == 0
+    n = 1
+    h = append(h, 1)
+action Down:
+    when n == 1
+    n = 0
+    h = append(h, 0)
+expect \"rule\": never (Up then Down then Up then Down)
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "Note: `ignore`: the run shown for \"rule\" leaves out what happens to the ignored \
+                variables, and step 4 is not possible with their values: `h` would become \
+                [1, 0, 1, 0]; its type is list of 0..1 max 3. Without `ignore`, the result may be \
+                another one.\n";
+    assert!(text.contains(note), "{text}");
+    // `int in` ends only the search.
+    let src = "var n: 0..1 = 0
+var h: int = 0
+action Go:
+    n = 1 - n
+    h += 1
+expect \"rule\": never (Go then Go then Go)
+check:
+    ignore h
+    int in 0..2
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("    3. Go: n = 1, h = 3\n"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// A run that is shown to repeat forever can do so with its real values.
+#[test]
+fn runs_that_repeat_with_ignored_variables() {
+    let model = |var: &str, step: &str, more: &str| {
+        let src = format!(
+            "var n: 0..1 = 0
+var done: bool = false
+{var}
+action Up:
+    when n == 0
+    n = 1
+    {step}
+action Down:
+    when n == 1
+    n = 0
+action Win:
+    when n == 1
+    done = true
+expect \"wins\": eventually done
+check:
+    ignore h
+{more}"
+        );
+        render(&qedo_checker::check(&src).unwrap()[0])
+    };
+    let run = "\"wins\" fails after 2 steps (a run that repeats forever)";
+    let note = "the run shown for \"wins\" leaves out what happens to the ignored variables, and \
+                it cannot repeat forever with their values";
+    let text = model("var h: list of 0..1 max 2 = []", "h = append(h, 1)", "");
+    let why = format!("{note}: `h` would become [1, 1, 1]; its type is list of 0..1 max 2. ");
+    assert!(text.contains(run) && text.contains(&why), "{text}");
+    // Each round leads to 2, but no run is at 2 more than once.
+    let text = model("var h: 0..3 = 0", "pick p from 1..2\n    h += p", "");
+    assert!(text.contains(run) && text.contains(note), "{text}");
+    // Only a run that stops counting can go on.
+    let text = model("var h: 0..3 = 0", "pick p from 0..1\n    h += 1 - p", "");
+    assert!(text.contains(run) && !text.contains(note), "{text}");
+    // Only the second choice can go on, which takes three rounds to tell.
+    let step = "pick p from 0..1\n    h = 2 if h in {1, 2} else h + (9 if p == 0 else 1)";
+    let text = model("var h: 0..9 = 0", step, "");
+    assert!(
+        text.contains("    1. Up: n = 1, h = 1\n") && !text.contains(note),
+        "{text}"
+    );
+    // `int in` ends only the search, so this has no end.
+    let text = model("var h: int = 0", "h += 1", "    int in 0..5\n");
+    assert!(text.contains(run) && !text.contains(note), "{text}");
+    // Round and round, or the same from some round on.
+    for step in ["h = (h + 1) mod 6", "h = max(h, 3)", "h = min(h + 2, 5)"] {
+        let text = model("var h: 0..9 = 0", step, "");
+        assert!(
+            text.contains(run) && !text.contains("Note: `ignore`"),
+            "{text}"
+        );
+    }
+}
+
+/// Which step was taken shows only later, if it changed no other variable.
+#[test]
+fn runs_that_need_another_choice() {
+    let model = |choice: &str| {
+        let src = format!(
+            "var busy: bool = false
+var log: list of 0..1 max 3 = []
+action Start(quiet: bool):
+    when not busy
+    busy = true
+    if {choice}:
+        log = append(log, 1)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+expect \"rule\": never (Start then Stop then Start then Stop)
+check:
+    ignore log
+"
+        );
+        render(&qedo_checker::check(&src).unwrap()[0])
+    };
+    let runs = [
+        ("quiet", ["", "[0]", "", "[0, 0]"]),
+        ("not quiet", ["[1]", "[1, 0]", "", "[1, 0, 0]"]),
+    ];
+    for (choice, logs) in runs {
+        let text = model(choice);
+        for (i, log) in logs.iter().enumerate() {
+            let (name, busy) = [("Start", true), ("Stop", false)][i % 2];
+            let log = if log.is_empty() {
+                "".into()
+            } else {
+                format!(", log = {log}")
+            };
+            let step = format!("    {}. {name}: busy = {busy}{log}\n", i + 1);
+            assert!(text.contains(&step), "{text}");
+        }
+        assert!(!text.contains("Note: `ignore`"), "{text}");
+    }
+    let text = model("true");
+    assert!(
+        text.contains("step 4 is not possible with their values: `log` would"),
+        "{text}"
+    );
+}
+
+/// The reason is about the step that is shown.
+#[test]
+fn reasons_with_several_choices() {
+    let src = "var n: 0..3 = 0
+var h: list of 0..9 max 1 = []
+action Up(p: 1..3):
+    when n == 0
+    n = p
+    h = append(h, p)
+action Down:
+    when n > 0
+    n = 0
+expect \"rule\": never ([n == 1] then Down then [n == 3])
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("step 3 is not possible with their values. "),
+        "{text}"
+    );
+    let text = render(&qedo_checker::check(&src.replace("max 1", "max 3")).unwrap()[0]);
+    assert!(text.contains("    3. Up: n = 3, h = [1, 3]\n"), "{text}");
+}
+
+/// There can be too many real runs to try all.
+#[test]
+fn runs_with_very_many_choices() {
+    let src = "var n: 0..1 = 0
+var h: 0..9999 = 0
+action Go(p: 1..9):
+    n = 1 - n
+    h = 10 * h + p
+expect \"rule\": never (Go then Go then Go then Go then Go)
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "step 5 is not possible with those of their values that were tried. ";
+    assert!(text.contains(note), "{text}");
+}
+
+/// The last step breaks the rule, also where the rule reads what is ignored.
+#[test]
+fn last_steps_with_ignored_variables() {
+    let src = "var n: 0..1 = 0
+var h: 0..1 = 0
+action Go(p: 0..1):
+    n = 1
+    h = p
+expect \"rule\": always h == was h
+check:
+    ignore h
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("    1. Go: n = 1, h = 1\n"), "{text}");
+}
+
+/// The search takes initial states that differ only in ignored variables for
+/// one, but a real run can need another one of them.
+#[test]
+fn runs_from_other_initial_states() {
+    let src = "var n: 0..1 = 0
+var budget: 0..3 = any of [1, 3]
+action Up:
+    when n == 0
+    n = 1
+action Down:
+    when n == 1
+    n = 0
+    budget -= 1
+expect \"rule\": never (Down then Down)
+check:
+    ignore budget
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("    0. initial state: n = 0, budget = 3\n"),
+        "{text}"
+    );
+    assert!(text.contains("    4. Down: n = 0, budget = 1\n"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// Values that grow without end take neither all memory nor much time.
+#[test]
+fn ignored_variables_that_grow() {
+    let start = std::time::Instant::now();
+    let src = "type Who = ana | ben
+var turn: Who = ana
+var served: set of int = {}
+var cost: int = 0
+action Serve(who: Who, c: 0..2):
+    turn = who
+    served = served | {len(served) + 1}
+    cost += c
+expect \"rule\": always eventually turn == ben
+check:
+    ignore served
+    ignore cost
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("\"rule\" fails after"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+    assert!(start.elapsed().as_secs() < 30);
+}
+
+/// Too many choices for all of them do not keep a run from being found.
+#[test]
+fn ignored_variables_with_ever_more_values() {
+    let src = "var busy: bool = false
+var n: 0..60 = 0
+var log: list of 0..1 max 3 = []
+var more: list of 0..1 max 60 = []
+action Start(quiet: bool):
+    when not busy and n == 0
+    busy = true
+    if not quiet:
+        log = append(log, 1)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+action Grow(c: 0..1):
+    when not busy and n < 60
+    n += 1
+    more = append(more, c)
+expect \"rule\": never (Start then Stop then Start then Stop then [n == 60])
+check:
+    ignore log
+    ignore more
+    deadlock off
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(
+        text.contains("    4. Stop: busy = false, log = [1, 0, 0]\n"),
+        "{text}"
+    );
+    assert!(text.contains("    64. Grow: n = 60, more = "), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+}
+
+/// Not all choices are followed if their values get large.
+#[test]
+fn ignored_variables_with_many_long_values() {
+    let src = "var busy: bool = false
+var n: 0..60 = 0
+var log: list of 0..1 max 62 = []
+action Start:
+    when not busy and n == 0
+    busy = true
+    log = append(log, 0)
+action Stop:
+    when busy
+    busy = false
+    log = append(log, 0)
+action Grow(c: 0..1):
+    when not busy and n < 60
+    n += 1
+    log = append(log, c if n < 8 else 0)
+expect \"rule\": never (Start then Stop then Start then Stop then [n == 60])
+check:
+    ignore log
+    deadlock off
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    let note = "step 63 is not possible with those of their values that were tried. ";
+    assert!(text.contains(note), "{text}");
+}
+
+/// The reason in a note is no page of values.
+#[test]
+fn long_reasons_are_left_out() {
+    for (max, shown) in [(30, true), (300, false)] {
+        let src = format!(
+            "var n: 0..1 = 0
+var log: list of int max {max} = []
+action Go:
+    n = 1 - n
+    log = append(log, n)
+expect \"rule\": eventually always n == 0
+check:
+    ignore log
+"
+        );
+        let text = render(&qedo_checker::check(&src).unwrap()[0]);
+        assert!(
+            text.contains("it cannot repeat forever with their values"),
+            "{text}"
+        );
+        assert_eq!(text.contains("`log` would become"), shown, "{text}");
+    }
+}
+
+/// Choices that no step takes make no values, but take time.
+#[test]
+fn ignored_variables_with_many_choices_to_try() {
+    let start = std::time::Instant::now();
+    let src = "var n: 0..9 = 0
+var turns: int = 0
+action Go:
+    pick a from 0..300
+    pick b from 0..300
+    when a == 300 and b == 300
+    n = (n + 1) mod 10
+    turns += 1
+expect \"rule\": eventually always n == 5
+check:
+    ignore turns
+    int in 0..20
+";
+    let text = render(&qedo_checker::check(src).unwrap()[0]);
+    assert!(text.contains("\"rule\" fails after 10 steps"), "{text}");
+    assert!(!text.contains("Note: `ignore`"), "{text}");
+    assert!(start.elapsed().as_secs() < 60);
+}

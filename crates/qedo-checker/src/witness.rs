@@ -9,7 +9,7 @@ use crate::explore::{assumed, combinations, holds, initial_values, Trace, TraceS
 use crate::ir::{Check, Init, Instance, Model, Property, SlotInfo, SlotInit, UnitKind, E, K};
 use crate::report::render_trace;
 use crate::ty::Ty;
-use crate::value::{Names, Sym, Value};
+use crate::value::{size, Names, Sym, Value};
 use crate::visit::walk;
 use qedo_core::Span;
 use qedo_induct::{Choice, Example, Held, Named, Part, Run, Step, Value as Found};
@@ -251,20 +251,6 @@ fn listable(ty: &Ty) -> bool {
         return false;
     };
     largest <= LARGEST && count.saturating_mul(largest) <= MOST_LISTED
-}
-
-/// How many values there are in this one, with itself.
-fn size(value: &Value) -> usize {
-    let all = |values: &[Value]| values.iter().map(size).sum::<usize>();
-    1 + match value {
-        Value::Variant(_, values) => all(values),
-        Value::Record(fields) => fields.iter().map(|(_, value)| size(value)).sum(),
-        Value::Tuple(values) => all(values),
-        Value::Set(values) => values.iter().map(size).sum(),
-        Value::List(values) => all(values),
-        Value::Map(entries) => entries.iter().map(|(k, v)| size(k) + size(v)).sum(),
-        _ => 0,
-    }
 }
 
 /// What the values of a part depend on: its type and, for `any of`, the

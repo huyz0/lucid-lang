@@ -1,0 +1,7 @@
+Checking "Teaching concurrency"
+  ✓ "someone reads a 1" holds
+  ✓ "each writes before it reads" holds
+  ✓ "all end" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 5 properties hold in all 723 reachable states.

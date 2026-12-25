@@ -296,6 +296,16 @@ jobs:
         run: cargo build --release -p qedo-checker
       - name: Compare with TLC
         run: python3 crates/qedo-checker/tests/tlc/cross_check.py tla2tools.jar target/release/qedo
+      - name: Fetch the official TLA+ examples
+        uses: actions/checkout@v4
+        with:
+          repository: tlaplus/Examples
+          ref: 59fd4c8af32d7e4d6787a5547a8955a0e0aa893e
+          path: tla-examples
+          sparse-checkout: specifications
+          persist-credentials: false
+      - name: Compare the ported examples with the originals
+        run: python3 crates/qedo-checker/tests/tlc/cross_check_examples.py tla2tools.jar target/release/qedo tla-examples/specifications
       - name: Compare exported models with TLC
         run: |
           python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo \

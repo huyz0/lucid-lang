@@ -22,10 +22,11 @@
 //! deadlock, runtime errors) are the same with and without reduction, since
 //! they hold of a state exactly when they hold of every state in its class.
 //! Traces are turned back into real runs by replaying them (see
-//! [`Symmetry::concretize`]).
+//! [`real_run`]).
 
 use crate::exec::{successors, Outcome};
-use crate::explore::{Trace, TraceStep};
+use crate::explore::{self, Hit, Trace, TraceStep};
+use crate::ignored::same;
 use crate::infer;
 use crate::ir::*;
 use crate::ty::Ty;
@@ -59,6 +60,8 @@ pub struct Symmetry {
     pub groups: Vec<Group>,
     /// Slots that hold lists kept sorted (channels that reorder).
     sorted: Vec<bool>,
+    /// Slots that are not part of a state's identity (`ignore x`).
+    ignored: Vec<bool>,
 }
 
 /// What the analysis found: the symmetry to use, and what to tell the user.
@@ -101,7 +104,13 @@ pub fn detect(m: &Model, init: &[Vec<Value>]) -> Found {
             })
         })
         .collect();
-    let mut sym = Symmetry { groups, sorted };
+    let ignored = m.settings.ignored();
+    let ignored = (0..m.slots.len() as Slot).map(|s| ignored.contains(&s));
+    let mut sym = Symmetry {
+        groups,
+        sorted,
+        ignored: ignored.collect(),
+    };
     // The initial states must be closed under swapping copies.
     let set: HashSet<&[Value]> = init.iter().map(|s| s.as_slice()).collect();
     let mut gi = 0;
@@ -675,7 +684,7 @@ fn rename(v: &Value, a: u32, p: &[u32], sort: bool) -> Option<Value> {
         }
         Value::Map(m) => {
             let mut changed = false;
-            let out: Vec<(Value, Value)> = m
+            let mut out: Vec<(Value, Value)> = m
                 .iter()
                 .map(|(k, x)| {
                     let k2 = rename(k, a, p, false);
@@ -687,6 +696,9 @@ fn rename(v: &Value, a: u32, p: &[u32], sort: bool) -> Option<Value> {
                     )
                 })
                 .collect();
+            // A signature gives several copies one name. Which of their values
+            // is kept must not depend on their order.
+            out.sort();
             changed.then(|| Value::map(out))
         }
     }
@@ -734,24 +746,52 @@ impl Symmetry {
         let p: Vec<u32> = (0..g.copies).map(|x| u32::from(x != c)).collect();
         let mut out = Vec::new();
         let slots = copy_slots(&g.segs, c).chain(g.refs.iter().copied());
-        for i in slots {
+        for i in slots.filter(|&i| !self.ignored[i as usize]) {
             let v = &s[i as usize];
             out.push(rename(v, g.actor, &p, self.sorted[i as usize]).unwrap_or_else(|| v.clone()));
         }
         out
     }
 
+    /// The values that are part of the identity of a state.
+    fn seen<'a>(&'a self, s: &'a [Value]) -> impl Iterator<Item = &'a Value> {
+        let all = s.iter().zip(&self.ignored);
+        all.filter(|(_, &ignored)| !ignored).map(|(v, _)| v)
+    }
+
     /// The representative of the class of `s`.
     pub fn canon(&self, mut s: Vec<Value>) -> Vec<Value> {
         for gi in 0..self.groups.len() {
-            s = self.canon_group(gi, s);
+            if let Some((_, t)) = self.canon_group(gi, &s) {
+                s = t;
+            }
         }
         s
     }
 
-    fn canon_group(&self, gi: usize, s: Vec<Value>) -> Vec<Value> {
+    /// The same, and what each copy of each group is called there.
+    fn canon_names(&self, mut s: Vec<Value>) -> (Vec<Value>, Names) {
+        let mut names = self.same_names();
+        for (gi, own) in names.iter_mut().enumerate() {
+            if let Some((p, t)) = self.canon_group(gi, &s) {
+                (*own, s) = (p, t);
+            }
+        }
+        (s, names)
+    }
+
+    fn same_names(&self) -> Names {
+        self.groups
+            .iter()
+            .map(|g| (0..g.copies).collect())
+            .collect()
+    }
+
+    /// The representative as far as group `gi` goes, and the names of its
+    /// copies there. `None` if that is `s` itself.
+    fn canon_group(&self, gi: usize, s: &[Value]) -> Option<(Vec<u32>, Vec<Value>)> {
         let n = self.groups[gi].copies;
-        let sigs: Vec<Vec<Value>> = (0..n).map(|c| self.signature(gi, &s, c)).collect();
+        let sigs: Vec<Vec<Value>> = (0..n).map(|c| self.signature(gi, s, c)).collect();
         let mut order: Vec<u32> = (0..n).collect();
         order.sort_by(|&x, &y| sigs[x as usize].cmp(&sigs[y as usize]));
         // Runs of copies that look alike: every order of each run is tried.
@@ -772,20 +812,25 @@ impl Symmetry {
         };
         if count == 1 || count > MAX_CANDIDATES {
             if order.iter().copied().eq(0..n) {
-                return s;
+                return None;
             }
-            return self.permute(gi, &s, &place(&order));
+            let p = place(&order);
+            let t = self.permute(gi, s, &p);
+            return Some((p, t));
         }
-        let mut best: Option<Vec<Value>> = None;
+        let mut best: Option<(Vec<u32>, Vec<Value>)> = None;
         let mut cand = order.clone();
         permutations_of_runs(&mut cand, &runs, 0, &mut |o| {
-            let t = self.permute(gi, &s, &place(o));
-            best = Some(match best.take() {
-                Some(b) => b.min(t),
-                None => t,
-            });
+            let p = place(o);
+            let t = self.permute(gi, s, &p);
+            if best
+                .as_ref()
+                .is_none_or(|(_, b)| self.seen(&t).lt(self.seen(b)))
+            {
+                best = Some((p, t));
+            }
         });
-        best.unwrap_or(s)
+        best
     }
 
     /// Fired counts shared out over the copies of each step: a step taken by
@@ -803,53 +848,124 @@ impl Symmetry {
             }
         }
     }
+}
 
-    /// Turns a trace through representatives into a real run: each step is
-    /// replayed from the real state before it, taking a step whose result
-    /// has the same representative as the trace's next state.
-    pub fn concretize(&self, m: &Model, t: &Trace) -> Trace {
-        // Ignored variables (`ignore x`) are not part of a state's identity.
-        let same = |a: &[Value], b: &[Value]| {
-            a.iter()
-                .zip(b)
-                .enumerate()
-                .all(|(i, (x, y))| x == y || m.settings.ignored().contains(&(i as Slot)))
-        };
-        let mut steps: Vec<TraceStep> = Vec::with_capacity(t.steps.len());
-        for (i, step) in t.steps.iter().enumerate() {
-            if i == 0 {
-                steps.push(step.clone());
-                continue;
+/// For each group, the new name of each copy.
+type Names = Vec<Vec<u32>>;
+
+/// Turns a trace through the graph of a model with symmetry reduction into a
+/// real run. A state of the graph stands for all those with other names for the
+/// copies. Of the last steps that lead to the same state, some may do nothing
+/// that `rule` is about, so it is one that does.
+///
+/// Only that step can lead to a state with other values of ignored variables:
+/// the search met the states before it by these steps.
+pub fn real_run(m: &Model, sym: &Symmetry, t: &Trace, rule: Option<&Instance>) -> Trace {
+    let rename = |names: &Names, s: &[Value]| {
+        let all = names.iter().enumerate();
+        all.fold(s.to_vec(), |s, (gi, p)| sym.permute(gi, &s, p))
+    };
+    let mut steps: Vec<TraceStep> = Vec::with_capacity(t.steps.len());
+    let mut failure = t.failure.clone();
+    // The state of the graph, and the names of its copies in the real run.
+    let mut at: Vec<Value> = vec![];
+    let mut names = sym.same_names();
+    for (i, step) in t.steps.iter().enumerate() {
+        if i == 0 {
+            at = step.state.to_vec();
+            steps.push(step.clone());
+            continue;
+        }
+        let rule = rule.filter(|_| i + 1 == t.steps.len());
+        let steps_from = |state: &[Value], units: std::ops::Range<usize>| {
+            let mut all = vec![];
+            for u in units {
+                for o in successors(m, state, u) {
+                    let Outcome::Next {
+                        state: after,
+                        events,
+                        progress,
+                    } = o
+                    else {
+                        continue;
+                    };
+                    if let Some(why) = found(m, t, rule, state, &after, &events, progress) {
+                        let step = TraceStep {
+                            unit: Some(u as u32),
+                            events,
+                            state: after.into(),
+                        };
+                        all.push((step, why));
+                    }
+                }
             }
-            let prev = steps[i - 1].state.clone();
-            let found = (step.unit != Some(crate::explore::STUTTER))
-                .then(|| {
-                    (0..m.units.len()).find_map(|u| {
-                        successors(m, &prev, u).into_iter().find_map(|o| match o {
-                            Outcome::Next { state, events, .. }
-                                if same(&self.canon(state.clone()), &step.state) =>
-                            {
-                                Some(TraceStep {
-                                    unit: Some(u as u32),
-                                    events,
-                                    state: state.into(),
-                                })
-                            }
-                            _ => None,
-                        })
-                    })
+            all
+        };
+        let real = steps_from(&steps[i - 1].state, 0..m.units.len());
+        // The step that the search took, with the names here. It is needed
+        // where the state of the graph depends on the names of the copies.
+        let taken = || {
+            let units = step.unit.map_or(0..0, |u| u as usize..u as usize + 1);
+            let all = steps_from(&at, units).into_iter();
+            all.map(|(x, _)| (rename(&names, &x.state), x.state))
+        };
+        // The step, what its state is in the graph, and the names there before
+        // and after it.
+        let next = |same: &dyn Fn(&[Value], &[Value]) -> bool| {
+            let leads = |state: &[Value]| {
+                let (stored, new) = sym.canon_names(state.to_vec());
+                same(&stored, &step.state).then_some((stored, new))
+            };
+            let mut all = real.iter();
+            let first = all.find_map(|x| Some((x.clone(), leads(&x.0.state)?, sym.same_names())));
+            first.or_else(|| {
+                taken().find_map(|(here, there)| {
+                    let x = real.iter().find(|x| *x.0.state == *here)?;
+                    Some((x.clone(), leads(&there)?, names.clone()))
                 })
-                .flatten();
-            // Every real step has a match, since the trace was found this
-            // way; a stutter step (only in lassos, which symmetry never
-            // produces) is kept as it is.
-            steps.push(found.unwrap_or_else(|| step.clone()));
+            })
+        };
+        // The other values of ignored variables count where they can.
+        let next = next(&|a, b| a == b).or_else(|| next(&|a, b| same(m, a, b)));
+        // Every step is found, since the search took it.
+        let Some(((step, why), (stored, new), before)) = next else {
+            return t.clone();
+        };
+        failure = why.or(failure);
+        steps.push(step);
+        at = stored;
+        for ((names, new), old) in names.iter_mut().zip(new).zip(before) {
+            for (c, name) in new.into_iter().zip(old) {
+                names[c as usize] = name;
+            }
         }
-        Trace {
-            steps,
-            loop_start: t.loop_start,
-            failure: t.failure.clone(),
-        }
+    }
+    Trace {
+        steps,
+        loop_start: t.loop_start,
+        failure,
+    }
+}
+
+/// The error that a step makes in `rule`, if any. `None` if the step does not
+/// do what `t` shows. Without a rule, every step will do.
+pub(crate) fn found(
+    m: &Model,
+    t: &Trace,
+    rule: Option<&Instance>,
+    before: &[Value],
+    after: &[Value],
+    events: &[Event],
+    progress: bool,
+) -> Option<Option<String>> {
+    let watched = rule.and_then(|r| Some((explore::watched(&r.check)?, r.frame)));
+    let Some((cond, frame)) = watched else {
+        return Some(None);
+    };
+    match explore::hit(m, cond, frame, before, after.into(), events, progress)? {
+        Hit::Error(why) if t.failure.is_some() => Some(Some(why)),
+        Hit::Triggered if t.failure.is_none() => Some(None),
+        _ => None,
     }
 }
 

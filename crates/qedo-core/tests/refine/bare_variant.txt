@@ -1,0 +1,19 @@
+type M = Dot(n: 0..2) | No
+var m: M = No
+var x: 0..9 = 0
+action A:
+    match m:
+        case Dot: x = 1
+        case No: x = 2
+        case other: x = 3
+=====
+type M = Dot(n: 0..2) | No
+var m: M = No
+var x: 0..9 = 0
+refines "simple.qed"
+=====
+type M = Dot(n: 0..2) | No
+var m: M = No
+var x: 0..9 = 0
+expect "starts like simple.qed": (and (== m No) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== m (was m)) (== x (was x))) (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) (and (in 1 (.. 0 9)) (and (== m (was m)) (== x 1)))))) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) true))) (and (== (was m) No) (and (in 2 (.. 0 9)) (and (== m (was m)) (== x 2)))))) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) true))) (and (not (and (== (was m) No) true)) (and (in 3 (.. 0 9)) (and (== m (was m)) (== x 3)))))) (and (not (some [n'1 in (.. 0 2)] (and (== (was m) (call Dot n'1)) true))) (and (not (and (== (was m) No) true)) (and (not true) (and (== m (was m)) (== x (was x))))))))

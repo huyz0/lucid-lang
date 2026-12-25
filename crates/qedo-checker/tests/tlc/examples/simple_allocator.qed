@@ -1,0 +1,30 @@
+# An allocator hands out resources to clients as soon as they are free.
+# Ported from tlaplus/Examples, allocator/SimpleAllocator.tla.
+model "Simple allocator"
+
+const Resources = {r1, r2}
+
+def available = {r for r in Resources if (all c in Client: r not in c.held)}
+
+actor Client count 3:
+    var wanted: set of Resources = {}
+    var held: set of Resources = {}
+    action Request (unfair):
+        when wanted == {} and held == {}
+        pick s from powerset(Resources) - {{}}
+        wanted = s
+    action Allocate (strongly fair):
+        pick s from powerset(available & wanted) - {{}}
+        held = held | s
+        wanted = wanted - s
+    action Return (unfair):
+        pick s from powerset(held) - {{}}
+        held = held - s
+    action ReturnAll:
+        when held != {}
+        held = {}
+
+expect "a resource has one holder": always (all a, b in Client where a != b: a.held & b.held == {})
+expect "clients return what they hold": for each c in Client: c.wanted == {} leads to c.held == {}
+expect "clients get what they want": for each c in Client: for each r in Resources: r in c.wanted leads to r in c.held
+expect "clients are satisfied again and again": for each c in Client: always eventually c.wanted == {}

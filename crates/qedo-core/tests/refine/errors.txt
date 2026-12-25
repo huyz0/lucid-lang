@@ -147,11 +147,12 @@ def own(i: int) = i
 type T = Dot(n: 0..1)
 refines "simple.qed"
 =====
-error: simple.qed, line 3: `refines` does not support a variable of an actor. Use a map from the copies
+error: `refines` does not say what the variable `A.y` of simple.qed means
  --> 5:9
   |
 5 | refines "simple.qed"
   |         ^^^^^^^^^^^^
+  = help: add `A.y means` and an expression
 -----
 error: simple.qed, line 4: the wrong number of values for `f`
  --> 5:9
@@ -189,11 +190,12 @@ error: simple.qed, line 2: `refines` does not support a choice from this type
 5 | refines "simple.qed"
   |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 3: `refines` does not support `me` for an actor that this model lacks
- --> 5:9
-  |
-5 | refines "simple.qed"
-  |         ^^^^^^^^^^^^
+var x: 0..3 = 0
+var t: (0..1, 0..1) = (tuple 0 0)
+def own(i: int) = i
+type T = Dot(n: 0..1)
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (some [me'1 in (.. 1 2)] (and (== me'1 me'1) (and (in 1 (.. 0 3)) (== x 1))))))
 -----
 error: simple.qed, line 2: `refines` does not support `refines`
  --> 5:9
@@ -225,11 +227,12 @@ error: simple.qed, line 2: `refines` does not support a pool
 5 | refines "simple.qed"
   |         ^^^^^^^^^^^^
 -----
-error: simple.qed, line 2: `refines` does not support an actor with a process
+error: `refines` does not say when `A is at start` in simple.qed
  --> 5:9
   |
 5 | refines "simple.qed"
   |         ^^^^^^^^^^^^
+  = help: add `A is at start means` and an expression
 -----
 error: simple.qed, line 4: this model needs the same declaration of `R`
  --> 5:9

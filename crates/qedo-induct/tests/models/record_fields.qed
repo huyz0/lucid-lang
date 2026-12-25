@@ -1,0 +1,12 @@
+# The fields of a new record keep to their types, also if nothing stores it.
+type Ticket = { owner: 1..2, n: 0..2 }
+var last: Ticket = Ticket { owner: 1, n: 0 }
+var asked: bool = false
+action Bump:
+    when last.n < 2
+    last.n += 1
+action Look:
+    asked = Ticket { owner: 1, n: last.n + 1 } == last
+action Back:
+    last = Ticket { owner: last.owner, n: 0 }
+expect "never": always not asked

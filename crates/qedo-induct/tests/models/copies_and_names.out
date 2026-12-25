@@ -4,7 +4,7 @@ in a pair: skipped: induction does not support a value of another type here yet 
 names in a pair: proved
 in a set: skipped: induction does not support sets of different types yet (line 29)
 copy in a set: proved
-a key: skipped: induction does not support a value of another type here yet (line 31)
+a key: proved
 a place: proved
 in a queue: skipped: induction does not support a value of another type here yet (line 33)
 names in a queue: proved

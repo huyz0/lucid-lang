@@ -257,17 +257,26 @@ pub(super) fn goes(m: &Model, from: &Ty, to: &Ty) -> bool {
 /// one of `actor A in S` as its element of `S`, with which it counts as equal
 /// only when they are compared directly, at the `top`.
 pub(super) fn confuses(m: &Model, a: &Ty, b: &Ty, top: bool) -> bool {
-    let keyed =
-        |t: &Ty| matches!(t, Ty::Actor { actor, .. } if m.actors[*actor as usize].keys.is_some());
+    // The actor whose copies are the elements of `S`.
+    let of = |actor: u32| match keys(m, actor) {
+        Some(Ty::Actor { actor, .. }) => Some(actor),
+        _ => None,
+    };
     let inner = |a: &Ty, b: &Ty| confuses(m, a, b, false);
     let fields = |a: &[(u32, Ty)], b: &[(u32, Ty)]| a.iter().zip(b).any(|(x, y)| inner(&x.1, &y.1));
     match (a, b) {
         (Ty::Optional(a), b) | (b, Ty::Optional(a)) => confuses(m, a, b, top),
         (Ty::Actor { actor: x, .. }, Ty::Actor { actor: y, .. }) => x != y,
-        (Ty::Actor { .. }, other) | (other, Ty::Actor { .. }) => match keyed(a) || keyed(b) {
-            true => !top && !is_nothing(other),
-            false => numbers(other).is_some(),
-        },
+        (Ty::Actor { actor, .. }, other) | (other, Ty::Actor { actor, .. }) => {
+            match (plain(m, other), &m.actors[*actor as usize].keys) {
+                // The id of a copy can be a copy too.
+                (Some(Ty::Actor { actor: id, .. }), _) => {
+                    id != *actor && !(top && of(*actor) == Some(id))
+                }
+                (_, None) => numbers(other).is_some(),
+                (_, Some(_)) => !is_nothing(other) && (!top || of(*actor).is_some()),
+            }
+        }
         (Ty::Set(a), Ty::Set(b)) | (Ty::List(a, _), Ty::List(b, _)) => inner(a, b),
         (Ty::Map(a, x), Ty::Map(b, y)) => inner(a, b) || inner(x, y),
         (Ty::Tuple(a), Ty::Tuple(b)) => a.iter().zip(b).any(|(x, y)| inner(x, y)),
@@ -358,6 +367,7 @@ const ODD = {1, 3}
 const HIGH = {5, 7}
 const YES = {true}
 const MIX = {(1, true), (2, false)}
+const SOME = {P[1], P[2]}
 type V = Full(n: 0..1) | Bare
 type Rest = Other(n: 0..1)
 type R = { a: 0..1, b: bool }
@@ -377,6 +387,8 @@ actor K in N:
     var x: 0..1 = 0
 actor J in ODD:
     var x: 0..1 = 0
+actor H in P:
+    var x: 0..1 = 0
 var int: int = 0
 var low: 0..1 = 0
 var mid: 1..5 = 1
@@ -394,6 +406,8 @@ var p: P = P[1]
 var q: Q = Q[1]
 var k: K = K[ana]
 var j: J = J[1]
+var h: H = H[P[1]]
+var some_p: SOME = P[1]
 var maybe_p: P or none = none
 var v: V = Bare
 var rest: Rest = Other(n: 0)
@@ -713,6 +727,9 @@ action Stay:
             ("k", "name", false),
             ("j", "low", false),
             ("j", "p", true),
+            ("p", "some_p", false),
+            ("q", "some_p", true),
+            ("h", "some_p", false),
             ("ps", "lows", true),
             ("ps", "ps", false),
             ("ps", "flags", false),
@@ -737,7 +754,12 @@ action Stay:
         // Inside another value a copy of `actor A in S` is not its element.
         let types = Types::new();
         types.check(
-            &[("k", "name", true), ("k", "nothing", false)],
+            &[
+                ("k", "name", true),
+                ("k", "nothing", false),
+                ("p", "some_p", false),
+                ("h", "some_p", true),
+            ],
             |m, a, b| confuses(m, a, b, false),
         );
     }

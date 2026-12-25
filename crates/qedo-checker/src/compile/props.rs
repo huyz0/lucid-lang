@@ -137,6 +137,9 @@ impl Compiler<'_> {
         for item in &ast.items {
             match &item.kind {
                 ItemKind::Expect { name, formula } => {
+                    if qedo_core::refine::made(name.span, formula.span) {
+                        self.m.refined.push(name.span);
+                    }
                     let instances =
                         self.instances(formula, &mut |c, cx, body| c.classify(cx, body));
                     self.m.properties.push(Property {
@@ -262,6 +265,8 @@ impl Compiler<'_> {
                 .map(|(n, v)| {
                     // In a module the name is `Lock.n`.
                     let n = n.rsplit('.').next().unwrap_or(n);
+                    // `refines` puts a number after its own: `me'3`.
+                    let n = n.split('\'').next().unwrap_or(n);
                     format!("{n} = {}", self.show(v))
                 })
                 .collect::<Vec<_>>()

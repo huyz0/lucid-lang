@@ -1,0 +1,252 @@
+const N = 0
+var x: 0..9 = 0
+=====
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = R { n: 3 }
+refines "simple.qed" where N means C.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = [R { n: 3 }]
+refines "simple.qed" where N means C[0].n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = S
+refines "simple.qed" where N means C[1].n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = R { n: 3 }
+refines "simple.qed" where N means sum C in S: C.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+def C = R { n: 3 }
+refines "simple.qed" where N means C.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means sum c in values(C): c.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means sum C in {1, 2}: C
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means get(C[1])
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means sum i in {1}: (sum c in {C[i]}: c.n)
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means sum c in {1}: (sum c in S: c.n)
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means all_of(S)
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means sum c in {k for k in S}: c.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means fold t from 0 for c in values(C): t + c.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+const C = {1: R { n: 3 }}
+def get(r: R) = r.n
+def all_of(s: set of S) = sum r in s: r.n
+refines "simple.qed" where N means fold t from S[1] for c in {1}: t.n
+-----
+type R = { n: 0..9 }
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+refines "simple.qed" where N means (fold t from R { n: 1 } for c in {1, 2}: S[t.n]).id
+-----
+actor S count 2:
+    var n: 0..9 = 0
+var x: 0..9 = 0
+def get(s: set of S) = [q for q in s][0].n
+refines "simple.qed" where N means get(S)
+=====
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (record R n: 3)
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (list (record R n: 3))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 6:9
+  |
+6 | refines "simple.qed" where N means C[1].n
+  |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 6:9
+  |
+6 | refines "simple.qed" where N means sum C in S: C.n
+  |         ^^^^^^^^^^^^
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+def C = (record R n: 3)
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 8:9
+  |
+8 | refines "simple.qed" where N means sum c in {1}: (sum c in S: c.n)
+  |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 8:9
+  |
+8 | refines "simple.qed" where N means all_of(S)
+  |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 8:9
+  |
+8 | refines "simple.qed" where N means sum c in {k for k in S}: c.n
+  |         ^^^^^^^^^^^^
+-----
+type R = { n: 0..9 }
+actor S count 2:
+  var n: 0..9 = 0
+var x: 0..9 = 0
+const C = (map 1: (record R n: 3))
+def get(r: R) = (. r n)
+def all_of(s: set of (S)) = (sum [r in s] (. r n))
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (== x (was x)))
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 8:9
+  |
+8 | refines "simple.qed" where N means fold t from S[1] for c in {1}: t.n
+  |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 5:9
+  |
+5 | refines "simple.qed" where N means (fold t from R { n: 1 } for c in {1, 2}: S[t.n]).id
+  |         ^^^^^^^^^^^^
+-----
+error: `N` cannot change in simple.qed, but its meaning uses `n`, which can
+ --> 5:9
+  |
+5 | refines "simple.qed" where N means get(S)
+  |         ^^^^^^^^^^^^

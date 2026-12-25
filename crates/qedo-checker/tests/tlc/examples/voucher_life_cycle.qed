@@ -1,0 +1,31 @@
+# The life of a voucher: issued, passed on, and redeemed or cancelled once.
+# Ported from tlaplus/Examples, byihive/VoucherLifeCycle.tla.
+model "Voucher life cycle"
+
+type State = phantom | valid | redeemed | cancelled
+type Cycle = init | working | closed
+
+actor Voucher count 3:
+    var state: State = phantom
+    var cycle: Cycle = init
+    action Issue:
+        when state == phantom and cycle == init
+        state = valid
+        cycle = working
+    action Transfer (unfair):
+        when state == valid
+    action Redeem:
+        when state == valid and cycle == working
+        state = redeemed
+        cycle = closed
+    action Cancel:
+        when state == valid and cycle == working
+        state = cancelled
+        cycle = closed
+
+done when all v in Voucher: v.cycle == closed
+
+expect "the voucher fits its life cycle": always (all v in Voucher:
+    (v.cycle == closed and v.state in {redeemed, cancelled})
+    or (v.cycle == init and v.state == phantom)
+    or (v.cycle == working and v.state == valid))

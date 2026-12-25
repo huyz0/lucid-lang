@@ -1,0 +1,169 @@
+var x: 0..1 = 0
+actor P:
+    process:
+        loop:
+            x = 1 - x
+            if x == 0:
+                then a
+            else:
+                then b
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        loop:
+            x = 1 - x
+            if x == 0:
+                then a
+            elif x == 1:
+                then start
+            else:
+                then b
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        loop:
+            x = 1 - x
+            if x == 0:
+                then a
+            else:
+                then b
+            then
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 0
+        then c
+        if x == 0:
+            then a
+        else:
+            then b
+        x = 1
+        then a
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 0
+        then c
+        if x == 0:
+            then a
+        elif x == 1:
+            then a
+        else:
+            then b
+        x = 1
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 0
+        then c
+        if x == 0:
+            then a
+        else:
+            then
+        x = 1
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 0
+        then c
+        if x == 0:
+            then a
+        elif x == 1:
+            then
+        else:
+            then b
+        x = 1
+-----
+var x: 0..1 = 0
+actor P:
+    process:
+        x = 0
+        then c
+        if x == 0:
+            then a
+        else:
+            stop
+            then b
+        x = 1
+=====
+var x: 0..1 = 0
+actor P:
+    process:
+        then a
+        then b
+        then c
+refines "simple.qed"
+=====
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 10)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 6)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 6) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 10)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 6) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 6)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 10) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 10)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 10) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 6)))))))
+-----
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (not (== (- 1 (was x)) 1)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== (- 1 (was x)) 1) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 6)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 6) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (not (== (- 1 (was x)) 1)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 6) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== (- 1 (was x)) 1) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 6) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 6)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (not (== (- 1 (was x)) 1)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 15))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== (- 1 (was x)) 1) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))) 6)))))))
+-----
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 2))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (not (== (- 1 (was x)) 0)) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 10)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 2) (and (in (- 1 (was x)) (.. 0 1)) (and (== (- 1 (was x)) 0) (and (== x (- 1 (was x))) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 6)))))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 6) (and (== x (was x)) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 2)))) (and (== (was (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2))))) 10) (and (== x (was x)) (== (if (is-at P start) 2 (if (is-at P a) 6 (if (is-at P b) 10 (if (is-done P) -1 -2)))) 2)))))
+-----
+error: each step of `P` in simple.qed needs a name of its own
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+  = help: write `then` with a name
+-----
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 1) (and (in 0 (.. 0 1)) (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 3))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 3) (and (not (== (was x) 0)) (and (not (== (was x) 1)) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 15)))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 3) (and (not (== (was x) 0)) (and (== (was x) 1) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 6)))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 3) (and (== (was x) 0) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) 6))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 6) (and (in 1 (.. 0 1)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) -1))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2)))))) 15) (and (in 1 (.. 0 1)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-at P b) 15 (if (is-done P) -1 -2))))) -1))))))
+-----
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2))))) 1) (and (in 0 (.. 0 1)) (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) 3))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2))))) 3) (and (not (== (was x) 0)) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) 11))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2))))) 3) (and (== (was x) 0) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) 11))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2))))) 11) (and (in 1 (.. 0 1)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 11 (if (is-done P) -1 -2)))) -1))))))
+-----
+error: each step of `P` in simple.qed needs a name of its own
+ --> 7:9
+  |
+7 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+  = help: write `then` with a name
+-----
+var x: 0..1 = 0
+actor P:
+  process:
+    then a
+    then b
+    then c
+expect "starts like simple.qed": (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) 1))
+expect "each step is a step of simple.qed": (always (or (or (or (or (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2))))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2))))) 1) (and (in 0 (.. 0 1)) (and (== x 0) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) 3))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2))))) 3) (and (not (== (was x) 0)) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) -1))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2))))) 3) (and (== (was x) 0) (and (== x (was x)) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) 6))))) (and (== (was (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2))))) 6) (and (in 1 (.. 0 1)) (and (== x 1) (== (if (is-at P start) 1 (if (is-at P c) 3 (if (is-at P a) 6 (if (is-done P) -1 -2)))) -1))))))

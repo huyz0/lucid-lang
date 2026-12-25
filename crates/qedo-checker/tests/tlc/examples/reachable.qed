@@ -1,0 +1,33 @@
+# Misra's algorithm that marks all nodes one can reach from a root.
+# Ported from tlaplus/Examples, MisraReachability/Reachable.tla.
+model "Reachable nodes"
+
+type Node = 1..5
+def succ(n: Node) = {2, 3} if n == 1 else {3} if n == 2 else {1, 4} if n == 3 else {4} if n == 4 else {1}
+def steps = {(a, b) for a, b in Node if b in succ(a)}
+def from_(s: set of Node) = {b for b in Node if (some a in s: a == b or reachable(steps, a, b))}
+
+var marked: set of Node = {}
+var todo: set of Node = {1}
+var finished: bool = false
+
+action Step:
+    when not finished
+    if todo == {}:
+        finished = true
+    else:
+        pick n from todo
+        if n in marked:
+            todo = without(todo, n)
+        else:
+            marked = with(marked, n)
+            todo = todo | succ(n)
+
+done when finished
+
+expect "nodes after a marked one are not forgotten": always (all n in marked: succ(n) subset of marked | todo)
+expect "nothing is left at the end": always (finished implies todo == {})
+expect "both together": always marked | from_(todo) == from_(marked | todo)
+expect "marked and still to come": always from_({1}) == marked | from_(todo)
+expect "it marks what can be reached": always (finished implies marked == from_({1}))
+expect "it ends": eventually finished

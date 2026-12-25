@@ -62,7 +62,7 @@ impl Model {
 }
 
 /// `path` as a model at `from` names it, seen from where `from` is seen.
-fn join(from: &str, path: &str) -> String {
+pub(crate) fn join(from: &str, path: &str) -> String {
     if path.starts_with('/') || built_in(path).is_some() {
         return path.into();
     }
@@ -409,6 +409,7 @@ impl Linker<'_> {
         text: String,
         at: Span,
     ) -> Option<(Vec<Item>, BTreeSet<String>)> {
+        let errors = self.errors.len();
         let base = self.end;
         // One more, so that the end of a file is not the start of the next.
         self.end = [base, text.len() as u32, 1].iter().sum();
@@ -425,13 +426,15 @@ impl Linker<'_> {
             return None;
         }
         let aliases = self.link(&mut parsed.model, &path);
-        let load = self.load;
-        let near = |other: &str| match load {
-            Some(load) => load(&join(&path, other)),
-            None => Err("only built-in models can be read here".into()),
-        };
-        self.errors
-            .extend(crate::refine::expand(&mut parsed.model, Some(&near)));
+        place_refines(&mut parsed.model.items, &path);
+        // The rules for a `refines` depend on what the names in it are, so they
+        // are made once the module is part of a whole model. This reports
+        // mistakes in the words of the module.
+        if self.errors.len() == errors {
+            let mut alone = parsed.model.clone();
+            self.errors
+                .extend(crate::refine::expand(&mut alone, self.load));
+        }
         Some((parsed.model.items, aliases))
     }
 
@@ -453,6 +456,8 @@ impl Linker<'_> {
                 Some(kind @ (Kind::Var | Kind::Actor | Kind::Channel)) => {
                     let other = match &value.kind {
                         ExprKind::Name(n) if known.get(&n.name) == Some(&kind) => n.name.clone(),
+                        // It may be in the file that could not be read.
+                        _ if self.unread => continue,
                         _ => {
                             let what = kind.text();
                             let message =
@@ -539,19 +544,21 @@ impl Linker<'_> {
             match &mut item.kind {
                 ItemKind::Expect { name, .. } => in_module(name),
                 ItemKind::Monitor(m) => in_module(&mut m.name),
-                ItemKind::Type {
-                    def: TypeDef::Union(variants),
+                ItemKind::Refines {
+                    within: Some(within),
                     ..
                 } => {
-                    for v in variants {
-                        v.name.name = place(&v.name.name);
+                    within.module = match within.module.as_str() {
+                        "" => alias.name.clone(),
+                        inner => place(inner),
+                    };
+                    for placed in &mut within.names {
+                        placed.name = place(&placed.name);
                     }
                 }
                 _ => {}
             }
-            if let Some((name, _)) = declares(&mut item.kind) {
-                name.name = place(&name.name);
-            }
+            declare_as(&mut item.kind, &place);
         }
         items.extend(outside);
         items
@@ -690,19 +697,81 @@ impl Linker<'_> {
     }
 }
 
+/// Notes for each `refines` in the file at `path` where it is, and what it can
+/// say something about.
+fn place_refines(items: &mut [Item], path: &str) {
+    let names = kinds(items);
+    for item in items {
+        let span = item.span;
+        if let ItemKind::Refines { within, .. } = &mut item.kind {
+            let same = |(name, kind): (&String, &Kind)| Placed {
+                name: name.clone(),
+                is_actor: *kind == Kind::Actor,
+                now: Ident {
+                    name: name.clone(),
+                    span,
+                },
+            };
+            within.get_or_insert_with(|| Within {
+                file: path.into(),
+                module: String::new(),
+                names: names.iter().map(same).collect(),
+            });
+        }
+    }
+}
+
+/// Gives what `simple` declares the names that it would have in a `module` of
+/// `model`, as the model that a `refines` in that module names.
+pub(crate) fn rename_as_in(module: &str, simple: &mut Model, model: &Model) -> Vec<Diagnostic> {
+    let around = kinds(&mut model.items.clone());
+    let inside = kinds(&mut simple.items);
+    let place = |name: &str| format!("{module}.{name}");
+    let map = inside.keys().map(|name| (name.clone(), place(name)));
+    let map = map.collect();
+    let aliases = BTreeSet::new();
+    let rename = Rename {
+        map: &map,
+        inside: &inside,
+        module: Some((module, &around)),
+    };
+    let mut names = Names::new(&aliases, Some(rename));
+    names.items(&mut simple.items);
+    for item in &mut simple.items {
+        declare_as(&mut item.kind, &place);
+    }
+    names.errors
+}
+
+/// Gives what an item declares the names that `place` gives them.
+fn declare_as(item: &mut ItemKind, place: &dyn Fn(&str) -> String) {
+    if let ItemKind::Type {
+        def: TypeDef::Union(variants),
+        ..
+    } = item
+    {
+        for v in variants {
+            v.name.name = place(&v.name.name);
+        }
+    }
+    if let Some((name, _)) = declares(item) {
+        name.name = place(&name.name);
+    }
+}
+
 /// Whether a part of a module that declares no name becomes part of the
 /// model. What can happen, how it ends and how it is checked and drawn is
 /// about the module alone.
 fn belongs(item: &ItemKind) -> bool {
     match item {
         ItemKind::Expect { formula, .. } => !asks_possible(formula),
-        ItemKind::Monitor(_) | ItemKind::Assume(_) => true,
+        ItemKind::Monitor(_) | ItemKind::Assume(_) | ItemKind::Refines { .. } => true,
         _ => false,
     }
 }
 
 /// `possible e`, also for each of several values.
-fn asks_possible(e: &Expr) -> bool {
+pub(crate) fn asks_possible(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Unary { op, .. } => *op == UnaryOp::Possible,
         ExprKind::Quantifier { body, .. } => asks_possible(body),
@@ -1049,9 +1118,17 @@ impl<'n> Names<'n> {
                     }
                 }
             }
-            ItemKind::Use { with: values, .. } | ItemKind::Refines { means: values, .. } => {
+            ItemKind::Use { with: values, .. } => {
                 for (_, value) in values {
                     self.expr(value);
+                }
+            }
+            ItemKind::Refines { means, within, .. } => {
+                for (_, value) in means {
+                    self.expr(value);
+                }
+                for placed in within.iter_mut().flat_map(|w| &mut w.names) {
+                    self.outside(&mut placed.now);
                 }
             }
             ItemKind::Model(_) => {}

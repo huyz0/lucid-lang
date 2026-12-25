@@ -1,0 +1,87 @@
+# A write-through cache with a queue in front of the memory. It does what the
+# plain memory of internal_memory.qed says, if the memory is seen as it will be
+# once the queue is empty.
+# Ported from tlaplus/Examples, SpecifyingSystems/CachingMemory/WriteThroughCache.tla.
+model "Write-through cache"
+
+const Adr = {a1}
+const MaxQueue = 1
+type Proc = p1 | p2
+type Val = v1 | v2
+type Pair = (Adr, Val)
+type Item = Read(adr: Adr) | Write(adr: Adr, val: Val) | Value(val: Val) | Empty
+type Phase = ready | busy | done
+
+var wire: (Proc, Item) = (p1, Empty)
+var stored: map Adr to Val = any
+var phase: map Proc to Phase = {p: ready for p in Proc}
+var waiting: map Proc to bool = {p: false for p in Proc}   # busy, with its read in the queue
+var buf: map Proc to Item = {p: Empty for p in Proc}
+var cache: map Proc to (map Adr to (Val or none)) = {p: {a: none for a in Adr} for p in Proc}
+var queue: list of (Proc, Item) max MaxQueue = []
+
+def requests = {Read(adr: a) for a in Adr} | {Write(adr: w[0], val: w[1]) for w in Pair}
+def is_read(i: Item) = some a in Adr: i == Read(adr: a)
+def address(i: Item) = choose a in Adr: i == Read(adr: a) or (some v in Val: i == Write(adr: a, val: v))
+def written(i: Item) = choose v in Val: i == Write(adr: address(i), val: v)
+
+# The memory once every write in the queue has arrived.
+def arrived(a: Adr) = (fold v from stored[a] for i in range(0, len(queue))
+    where not is_read(queue[i][1]) and address(queue[i][1]) == a: written(queue[i][1]))
+
+action Request(p: Proc):
+    when phase[p] == ready
+    pick r from requests
+    wire = (p, r)
+    buf[p] = r
+    phase[p] = busy
+
+action Respond(p: Proc):
+    when phase[p] == done
+    wire = (p, buf[p])
+    phase[p] = ready
+
+action ReadMiss(p: Proc):
+    when phase[p] == busy and not waiting[p] and is_read(buf[p]) and len(queue) < MaxQueue
+    when cache[p][address(buf[p])] == none
+    queue = append(queue, (p, buf[p]))
+    waiting[p] = true
+
+action ReadCache(p: Proc):
+    when phase[p] == busy and is_read(buf[p])
+    when cache[p][address(buf[p])] != none
+    buf[p] = Value(val: cache[p][address(buf[p])])
+    waiting[p] = false
+    phase[p] = done
+
+action WriteThrough(p: Proc):
+    when phase[p] == busy and not is_read(buf[p]) and len(queue) < MaxQueue
+    let a = address(buf[p])
+    let v = written(buf[p])
+    for q in Proc:
+        if p == q or cache[q][a] != none:
+            cache[q][a] = v
+    queue = append(queue, (p, buf[p]))
+    buf[p] = Empty
+    phase[p] = done
+
+action StoreWrite:
+    when queue != [] and not is_read(first(queue)[1])
+    stored[address(first(queue)[1])] = written(first(queue)[1])
+    queue = rest(queue)
+
+action FillCache:
+    when queue != [] and is_read(first(queue)[1])
+    let a = address(first(queue)[1])
+    cache[first(queue)[0]][a] = arrived(a)
+    queue = rest(queue)
+
+action Evict(p: Proc, a: Adr):
+    when waiting[p] implies address(buf[p]) != a
+    cache[p][a] = none
+
+expect "copies in the caches agree": always (all p, q in Proc: all a in Adr
+    where cache[p][a] != none and cache[q][a] != none: cache[p][a] == cache[q][a])
+
+refines "internal_memory.qed" where:
+    mem means map a in Adr: arrived(a)

@@ -1,0 +1,1688 @@
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when n == me
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when me == n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when me != n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when me in s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when {me} == s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when {me} subset of s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when len({me, n}) == 1
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when len(s | {me}) == 1
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when n - 1 < 1 and ready
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when ready == true
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when near(1) == n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when near(n) in s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when self() == n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when near(me) == n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (some ready in {me}: ready == n)
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (some near in {me}: near == n)
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when me == Boss
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when {me} == {Boss}
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when me == Client[1]
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) == n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) < n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) in s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) not in s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) | s != s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) - s != s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) & s != s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) subset of s
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+    def ready = a == 0
+    def near(x: 0..3) = x
+    def self() = me
+    action Go:
+        when (fold s from n for i in {}: {s}) != n
+        n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match me:
+            case 1:
+                n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match n:
+            case 1:
+                n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match me:
+            case No:
+                n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match me:
+            case To(1):
+                n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match (No if n == 0 else To(1)):
+            case No:
+                n = 1
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    action Go:
+        match (fold s from n for i in {}: {s}):
+            case 1:
+                n = 1
+=====
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+refines "simple.qed" where:
+    Client means 1..2
+    Client.a means map c in 1..2: 0
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client in {1, 2}:
+    var a: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Boss:
+    def d = 1
+actor Client count 2:
+    var a: 0..1 = 0
+refines "simple.qed"
+-----
+const Ids = {ana, ben}
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of 0..2 = {}
+actor Client count 2:
+    var a: 0..1 = 0
+refines "simple.qed" where Boss means Client[1]
+=====
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (was n) me'3) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (was n) me'3) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in me'3 (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in me'3 (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (subset (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (subset (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (subset (set me'3) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support copies of an actor in a set with their ids
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (set me'3 (was n))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (set me'3 (was n))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (set me'3 (was n))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (| (was s) (set me'3))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (| (was s) (set me'3))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (call len (| (was s) (set me'3))) 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (and (< (- (was n) 1) 1) (== ([] (was (map-of [c in (.. 1 2)] 0)) me'2) 0)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (and (< (- (was n) 1) 1) (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (and (< (- (was n) 1) 1) (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (and (< (- (was n) 1) 1) (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (== (== ([] (was (map-of [c in (.. 1 2)] 0)) me'2) 0) true) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0) true) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0) true) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (== ([] (was (map-of [c'1 in Client] (. c'1 a))) me'3) 0) true) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (== 1 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== 1 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== 1 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== 1 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (in (was n) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in (was n) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in (was n) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in (was n) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (some [ready'4 in (set me'3)] (== ready'4 (was n))) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (some [ready'4 in (set me'3)] (== ready'4 (was n))) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (some [near'4 in (set me'3)] (== near'4 (was n))) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (some [near'4 in (set me'3)] (== near'4 (was n))) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (== me'2 Boss) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 Boss) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 Boss) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (== (set me'2) (set Boss)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (set me'3) (set Boss)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (set me'3) (set Boss)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (== me'2 1) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 ([] Client 1)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 ([] Client 1)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== me'3 ([] Client 1)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (== (fold s'4 (was n) [i'5 in {}] (set s'4)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'1 in (.. 1 2)] (== ([] (map-of [c in (.. 1 2)] 0) me'1) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))) (some [me'2 in (.. 1 2)] (and (< (fold s'3 (was n) [i'4 in {}] (set s'3)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c in (.. 1 2)] 0) (was (map-of [c in (.. 1 2)] 0)))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (< (fold s'4 (was n) [i'5 in {}] (set s'4)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (< (fold s'4 (was n) [i'5 in {}] (set s'4)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (< (fold s'4 (was n) [i'5 in {}] (set s'4)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (in (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (not-in (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= (| (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= (- (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= (& (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (subset (fold s'4 (was n) [i'5 in {}] (set s'4)) (was s)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where:
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (and (== n 0) (== s {})) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 a)) me'2) 0)))
+expect "each step is a step of simple.qed": (always (or (and (and (== n (was n)) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))) (some [me'3 in Client] (and (!= (fold s'4 (was n) [i'5 in {}] (set s'4)) (was n)) (and (in 1 (.. 0 2)) (and (and (== n 1) (== s (was s))) (== (map-of [c'1 in Client] (. c'1 a)) (was (map-of [c'1 in Client] (. c'1 a))))))))))
+-----
+error: simple.qed, line 13: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+error: simple.qed, line 10: `refines` does not support a comparison of copies of an actor with ids that they do not equal
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== me'1 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== me'1 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== me'1 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== me'1 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (was n) 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (was n) 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (was n) 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (was n) 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (was n) 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (was n) 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== me'1 No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== me'1 No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== me'1 No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== me'1 No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== me'1 No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== me'1 No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))) (some [me'1 in Client] (and (not (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) true)))) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))) (some [me'1 in Client] (and (not (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) true)))) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))))) (some [me'1 in Client] (and (not (some [k'2 in (.. 0 1)] (and (== me'1 (call To k'2)) (and (== k'2 1) true)))) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client in (set 1 2):
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (if (== (was n) 0) No (call To 1)) No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (if (== (was n) 0) No (call To 1)) No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (if (== (was n) 0) No (call To 1)) No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (if (== (was n) 0) No (call To 1)) No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (if (== (was n) 0) No (call To 1)) No) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (if (== (was n) 0) No (call To 1)) No) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed has no variable, constant, actor or step `Client.a`
+ --> 9:5
+  |
+9 |     Client.a means map c in 1..2: 0
+  |     ^^^^^^^^
+-----
+error: simple.qed, line 10: `refines` does not support a value here that may be a copy of an actor
+ --> 9:9
+  |
+9 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
+-----
+const Ids = (set ana ben)
+type Msg = To(k: 0..1) | No
+var n: 0..2 = 0
+var s: set of (0..2) = {}
+actor Boss:
+  def d = 1
+actor Client count 2:
+  var a: 0..1 = 0
+expect "starts like simple.qed": (and (== n 0) (== s {}))
+expect "each step is a step of simple.qed": (always (or (or (and (== n (was n)) (== s (was s))) (some [me'1 in Client] (and (== (fold s'2 (was n) [i'3 in {}] (set s'2)) 1) (and (in 1 (.. 0 2)) (and (== n 1) (== s (was s))))))) (some [me'1 in Client] (and (not (and (== (fold s'2 (was n) [i'3 in {}] (set s'2)) 1) true)) (and (== n (was n)) (== s (was s)))))))
+-----
+error: simple.qed, line 10: `refines` does not support a value here that may be a copy of an actor
+ --> 7:9
+  |
+7 | refines "simple.qed" where Boss means Client[1]
+  |         ^^^^^^^^^^^^

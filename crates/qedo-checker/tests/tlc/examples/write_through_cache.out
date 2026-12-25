@@ -1,0 +1,9 @@
+Checking "Write-through cache"
+  ✓ "copies in the caches agree" holds
+  ✓ "starts like internal_memory.qed" holds
+  ✓ "each step is a step of internal_memory.qed" holds
+  ✓ "a waiting processor has a request (internal_memory.qed)" holds
+  ✓ "only a write changes the memory (internal_memory.qed)" holds
+  ✓ no runtime errors
+  ✓ no deadlock
+All 7 properties hold in all 5,196 reachable states.

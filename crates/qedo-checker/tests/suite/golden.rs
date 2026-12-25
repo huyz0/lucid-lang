@@ -5,7 +5,8 @@
 //!   expected output next to them.
 //! - the 26 classic models ported in `qedo-core/tests/scenarios`, with
 //!   expected output in `tests/expected/`.
-//! - the models mirrored in TLA+ in `tests/tlc` (see `cross_check.py`).
+//! - the models mirrored in TLA+ in `tests/tlc` (see `cross_check.py`), and
+//!   the ports of official TLA+ examples (see `cross_check_examples.py`).
 //!
 //! Run with `UPDATE_GOLDEN=1` to rewrite the `.out` files after a deliberate
 //! change, then review the diff.
@@ -13,11 +14,22 @@
 use std::path::{Path, PathBuf};
 
 /// Models too slow for an unoptimised build; checked in release runs only.
-const SLOW: &[&str] = &["paxos"];
+/// All but `paxos` are also checked by `cross_check_examples.py` in CI.
+const SLOW: &[&str] = &[
+    "paxos",
+    "barriers",
+    "chameneos",
+    "game_of_life",
+    "key_value_store",
+    "sliding_puzzle",
+];
 
-fn output(src: &str, workers: usize) -> String {
+fn output(path: &Path, src: &str, workers: usize) -> String {
+    let dir = path.parent().unwrap().to_owned();
+    let load = move |name: &str| std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string());
     let opts = qedo_checker::explore::Options {
         workers,
+        load: Some(std::sync::Arc::new(load)),
         ..Default::default()
     };
     match qedo_checker::check_with(src, &opts) {
@@ -61,7 +73,7 @@ fn golden(dir: &str, expected: &str) {
                 let expected = &expected;
                 s.spawn(move || {
                     let src = std::fs::read_to_string(path).unwrap();
-                    let got = output(&src, 1);
+                    let got = output(path, &src, 1);
                     let name = path.file_stem().unwrap().to_str().unwrap();
                     let out = expected.join(format!("{name}.out"));
                     if update {
@@ -69,7 +81,11 @@ fn golden(dir: &str, expected: &str) {
                         return None;
                     }
                     let want = std::fs::read_to_string(&out).unwrap_or_default();
-                    let threads = if got == want { output(&src, 3) } else { got };
+                    let threads = if got == want {
+                        output(path, &src, 3)
+                    } else {
+                        got
+                    };
                     (threads != want).then(|| {
                         format!("--- {name}: expected\n{want}\n--- {name}: got\n{threads}")
                     })
@@ -102,4 +118,9 @@ fn scenarios() {
 #[test]
 fn tlc_mirrors() {
     golden("tests/tlc", "tests/tlc");
+}
+
+#[test]
+fn tla_examples() {
+    golden("tests/tlc/examples", "tests/tlc/examples");
 }

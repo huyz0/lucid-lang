@@ -1,0 +1,26 @@
+type R = { n: 0..2 }
+actor A count 2:
+    var n: 0..2 = 1
+actor B count 2:
+    var n: 0..2 = 1
+def max(a: A, b: A) = a if a.n >= b.n else b
+var x: 0..3 = 0
+action Go:
+    x = max(A[1], A[2]).n
+action Fold:
+    x = (fold best from A[1] for a in A: a if a.n > best.n else best).n
+=====
+type R = { n: 0..2 }
+actor A count 2
+actor B count 2
+var x: 0..3 = 0
+refines "simple.qed" where:
+    A.n means map a in A: 1
+    B.n means map a in B: 1
+=====
+type R = { n: 0..2 }
+actor A count 2:
+actor B count 2:
+var x: 0..3 = 0
+expect "starts like simple.qed": (and (and (all [me'1 in A] (== ([] (map-of [a in A] 1) me'1) 1)) (all [me'2 in B] (== ([] (map-of [a in B] 1) me'2) 1))) (== x 0))
+expect "each step is a step of simple.qed": (always (or (or (and (and (== (map-of [a in A] 1) (was (map-of [a in A] 1))) (== (map-of [a in B] 1) (was (map-of [a in B] 1)))) (== x (was x))) (and (in ([] (was (map-of [a in A] 1)) (if (>= ([] (was (map-of [a in A] 1)) ([] A 1)) ([] (was (map-of [a in A] 1)) ([] A 2))) ([] A 1) ([] A 2))) (.. 0 3)) (and (and (== (map-of [a in A] 1) (was (map-of [a in A] 1))) (== (map-of [a in B] 1) (was (map-of [a in B] 1)))) (== x ([] (was (map-of [a in A] 1)) (if (>= ([] (was (map-of [a in A] 1)) ([] A 1)) ([] (was (map-of [a in A] 1)) ([] A 2))) ([] A 1) ([] A 2))))))) (and (in ([] (was (map-of [a in A] 1)) (fold best'5 ([] A 1) [a'6 in A] (if (> ([] (was (map-of [a in A] 1)) a'6) ([] (was (map-of [a in A] 1)) best'5)) a'6 best'5))) (.. 0 3)) (and (and (== (map-of [a in A] 1) (was (map-of [a in A] 1))) (== (map-of [a in B] 1) (was (map-of [a in B] 1)))) (== x ([] (was (map-of [a in A] 1)) (fold best'5 ([] A 1) [a'6 in A] (if (> ([] (was (map-of [a in A] 1)) a'6) ([] (was (map-of [a in A] 1)) best'5)) a'6 best'5))))))))

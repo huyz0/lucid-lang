@@ -1,0 +1,5 @@
+Checking "Spanning tree"
+  ✓ "when nothing changes any more it is a tree" holds
+  ✓ "it ends" holds
+  ✓ no runtime errors
+All 3 properties hold in all 1,236 reachable states.

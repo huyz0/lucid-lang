@@ -1,0 +1,2239 @@
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        one = me
+        when one == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        one = me.id
+        when one == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        maybe = me
+        when maybe == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        maybe = me if n == 0 else none
+        when maybe == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        n = i
+        when n == 1
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = {me}
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = {me.id}
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = with(s, me)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = with(s, me.id)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = without({me}, ana)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = without(s, me)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = rest([me, me])
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = rest(l)
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = append(l, me)
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = append(l, ana)
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        ss = powerset(s)
+        when {ana} in ss
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        ss = powerset({me})
+        when {ana} in ss
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = keys(m)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = keys({me: 1})
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = values({1: me})
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        l = values({1: ana})
+        when ana in l
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        one = first([me])
+        when one == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        one = last([ana])
+        when one == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = two(me, 1)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = two(ana, 1)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = two(y: 1, x: ana)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        s = two({me: ana}[me], 1)
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        one = id(me if n == 0 else ana)
+        when one == ana
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        p = (0, me, 1)
+        when p == (0, ana, 1)
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        p = (0, ana, 1)
+        when p == (0, ana, 1)
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        p[1] = me
+        when p == (0, ana, 1)
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        pp = (me, ana)
+        when pp == (ana, ana)
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        m = {x: 1 for x in Client}
+        when ana in m
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        g = {0: {me}, 1: {}}
+        when g[0] == {ana}
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        g[0] = {me}
+        when g[0] == {ana}
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        g[0] = {me}
+        g[1] = {ana}
+        when g[0] == {ana}
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        r = Yes(who: me)
+        when r == Yes(who: ana)
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        r = Yes(who: ana) if n == 0 else No
+        when r == No
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        at = first([me, ana])
+        when at == me
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        own = {me}
+        when ana in own
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        let t = with(s, me)
+        s = t
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        let t = (fold a from {} for x in Client: with(a, x))
+        s = t
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        pick t from [me, ana]
+        s = {t}
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        let t = {me}
+        s = t
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        let t = (fold a from s for x in Client: with(a, x))
+        s = t
+        when ana in s
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        r = (fold a from No for x in 0..1: a)
+        when r == No
+-----
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+    action Go(i: 0..1):
+        at = first([Helper[me], me])
+        when at == me
+actor Helper in Client:
+    def d = 1
+=====
+const Names = {ana, ben}
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of Names = {}
+var ss: set of set of Names = {}
+var p: (0..1, Names, 0..1) = (0, ben, 1)
+var pp: (Names, Names) = (ben, ben)
+var l: list of Names max 3 = []
+var m: map Names to 0..1 = {ana: 0, ben: 0}
+var g: map 0..1 to set of Names = {0: {}, 1: {}}
+var r: Reply = No
+var at: Client = Client[ana]
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = {x}
+actor Client in Names:
+    var own: set of Names = {}
+actor Helper in Client:
+    def d = 1
+refines "simple.qed"
+=====
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in me'3 Names) (and (== (. me'3 id) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (. me'3 id)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (. me'3 id) Names) (and (== (. me'3 id) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (. me'3 id)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (or (== (if true me'3 none) none) (in me'3 Names)) (and (== (if (== (if true me'3 none) none) none (. me'3 id)) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (if (== (if true me'3 none) none) none (. me'3 id)))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (or (== (if true (if (== (was n) 0) me'3 none) none) none) (in (if (== (was n) 0) me'3 none) Names)) (and (== (if (== (if true (if (== (was n) 0) me'3 none) none) none) none (. (if (== (was n) 0) me'3 none) id)) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (if (== (if true (if (== (was n) 0) me'3 none) none) none) none (. (if (== (was n) 0) me'3 none) id)))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in i'4 (.. 0 3)) (and (== i'4 1) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n i'4)) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (in ana (set-for (. x'6 id) [x'6 in (set me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'6 id) [x'6 in (set me'3)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set (. me'3 id))] (in x'5 Names)) (and (in ana (set (. me'3 id))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set (. me'3 id)))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call with (was s) me'3)] (in x'5 Names)) (and (in ana (set-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call with (was s) me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call with (was s) me'3)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call with (was s) (. me'3 id))] (in x'5 Names)) (and (in ana (call with (was s) (. me'3 id))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (call with (was s) (. me'3 id)))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call without (set me'3) ana)] (in x'5 Names)) (and (in ana (set-for (. x'6 id) [x'6 in (call without (set me'3) ana)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'6 id) [x'6 in (call without (set me'3) ana)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call without (was s) me'3)] (in x'5 Names)) (and (in ana (call without (was s) me'3)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (call without (was s) me'3))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call rest (list me'3 me'3))) 3) (all [x'5 in (call rest (list me'3 me'3))] (in x'5 Names))) (and (in ana (list-for (. x'6 id) [x'6 in (call rest (list me'3 me'3))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (list-for (. x'6 id) [x'6 in (call rest (list me'3 me'3))]))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call rest (was l))) 3) (all [x'5 in (call rest (was l))] (in x'5 Names))) (and (in ana (call rest (was l))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (call rest (was l)))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call append (was l) me'3)) 3) (all [x'5 in (call append (was l) me'3)] (in x'5 Names))) (and (in ana (list-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call append (was l) me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (list-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call append (was l) me'3)]))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call append (was l) ana)) 3) (all [x'5 in (call append (was l) ana)] (in x'5 Names))) (and (in ana (call append (was l) ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (call append (was l) ana))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call powerset (was s))] (all [x'6 in x'5] (in x'6 Names))) (and (in (set ana) (call powerset (was s))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (call powerset (was s)))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call powerset (set me'3))] (all [x'6 in x'5] (in x'6 Names))) (and (in (set ana) (set-for (set-for (. x'8 id) [x'8 in x'7]) [x'7 in (call powerset (set me'3))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (set-for (set-for (. x'8 id) [x'8 in x'7]) [x'7 in (call powerset (set me'3))]))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call keys (was m))] (in x'5 Names)) (and (in ana (call keys (was m))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (call keys (was m)))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call keys (map me'3: 1))] (in x'5 Names)) (and (in ana (set-for (. x'6 id) [x'6 in (call keys (map me'3: 1))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'6 id) [x'6 in (call keys (map me'3: 1))]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call values (map 1: me'3))) 3) (all [x'5 in (call values (map 1: me'3))] (in x'5 Names))) (and (in ana (list-for (. x'6 id) [x'6 in (call values (map 1: me'3))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (list-for (. x'6 id) [x'6 in (call values (map 1: me'3))]))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (<= (call len (call values (map 1: ana))) 3) (all [x'5 in (call values (map 1: ana))] (in x'5 Names))) (and (in ana (call values (map 1: ana))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (call values (map 1: ana)))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (call first (list me'3)) Names) (and (== (. (call first (list me'3)) id) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (. (call first (list me'3)) id)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (call last (list ana)) Names) (and (== (call last (list ana)) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (call last (list ana))) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (in ana (set-for (. x'6 id) [x'6 in (set me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'6 id) [x'6 in (set me'3)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set ana)] (in x'5 Names)) (and (in ana (set ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set ana))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set ana)] (in x'5 Names)) (and (in ana (set ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set ana))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set ([] (map me'3: ana) me'3))] (in x'5 Names)) (and (in ana (set ([] (map me'3: ana) me'3))) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set ([] (map me'3: ana) me'3)))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (if (== (was n) 0) me'3 ana) Names) (and (== (if (in (if (== (was n) 0) me'3 ana) Client) (. (if (== (was n) 0) me'3 ana) id) (if (== (was n) 0) me'3 ana)) ana) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (if (in (if (== (was n) 0) me'3 ana) Client) (. (if (== (was n) 0) me'3 ana) id) (if (== (was n) 0) me'3 ana))) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (and (in ([] (tuple 0 me'3 1) 0) (.. 0 1)) (in ([] (tuple 0 me'3 1) 1) Names)) (in ([] (tuple 0 me'3 1) 2) (.. 0 1))) (and (== (tuple ([] (tuple 0 me'3 1) 0) (. ([] (tuple 0 me'3 1) 1) id) ([] (tuple 0 me'3 1) 2)) (tuple 0 ana 1)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (tuple ([] (tuple 0 me'3 1) 0) (. ([] (tuple 0 me'3 1) 1) id) ([] (tuple 0 me'3 1) 2)))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (and (in ([] (tuple 0 ana 1) 0) (.. 0 1)) (in ([] (tuple 0 ana 1) 1) Names)) (in ([] (tuple 0 ana 1) 2) (.. 0 1))) (and (== (tuple 0 ana 1) (tuple 0 ana 1)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (tuple 0 ana 1))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in me'3 Names) (and (== (tuple ([] (was p) 0) (. me'3 id) ([] (was p) 2)) (tuple 0 ana 1)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (tuple ([] (was p) 0) (. me'3 id) ([] (was p) 2)))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (in ([] (tuple me'3 ana) 0) Names) (in ([] (tuple me'3 ana) 1) Names)) (and (== (tuple (. ([] (tuple me'3 ana) 0) id) ([] (tuple me'3 ana) 1)) (tuple ana ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (tuple (. ([] (tuple me'3 ana) 0) id) ([] (tuple me'3 ana) 1)))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (all [k'6 in (map-for x'5: 1 [x'5 in Client])] (and (in k'6 Names) (in ([] (map-for x'5: 1 [x'5 in Client]) k'6) (.. 0 1)))) (all [k'7 in Names] (some [one'8 in (map-for x'5: 1 [x'5 in Client])] (== k'7 one'8)))) (and (in ana (map-for (. k'9 id): ([] (map-for x'5: 1 [x'5 in Client]) k'9) [k'9 in (map-for x'5: 1 [x'5 in Client])])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (map-for (. k'9 id): ([] (map-for x'5: 1 [x'5 in Client]) k'9) [k'9 in (map-for x'5: 1 [x'5 in Client])]))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (and (all [k'5 in (map 0: (set me'3) 1: {})] (and (in k'5 (.. 0 1)) (all [x'6 in ([] (map 0: (set me'3) 1: {}) k'5)] (in x'6 Names)))) (all [k'7 in (.. 0 1)] (some [one'8 in (map 0: (set me'3) 1: {})] (== k'7 one'8)))) (and (== ([] (map-for k'9: (set-for (. x'10 id) [x'10 in ([] (map 0: (set me'3) 1: {}) k'9)]) [k'9 in (map 0: (set me'3) 1: {})]) 0) (set ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (map-for k'9: (set-for (. x'10 id) [x'10 in ([] (map 0: (set me'3) 1: {}) k'9)]) [k'9 in (map 0: (set me'3) 1: {})]))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in 0 (.. 0 1)) (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (== ([] (map-of [k'7 in (.. 0 1)] (if (== k'7 0) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was g) k'7))) 0) (set ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (map-of [k'7 in (.. 0 1)] (if (== k'7 0) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was g) k'7))))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in 0 (.. 0 1)) (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (in 1 (.. 0 1)) (and (all [x'8 in (set ana)] (in x'8 Names)) (and (== ([] (map-of [k'9 in (.. 0 1)] (if (== k'9 1) (set ana) ([] (map-of [k'7 in (.. 0 1)] (if (== k'7 0) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was g) k'7))) k'9))) 0) (set ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (map-of [k'9 in (.. 0 1)] (if (== k'9 1) (set ana) ([] (map-of [k'7 in (.. 0 1)] (if (== k'7 0) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was g) k'7))) k'9))))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (== (call Yes who: me'3) (call Yes who: ana)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (call Yes who: me'3))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (== (if (== (was n) 0) (call Yes who: ana) No) No) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (if (== (was n) 0) (call Yes who: ana) No))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (call first (list me'3 ana)) Client) (and (== (call first (list me'3 ana)) me'3) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (call first (list me'3 ana)))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in me'3 Client) (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (in ana ([] (map-of [k'7 in Client] (if (== k'7 me'3) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was (map-of [c'1 in Client] (. c'1 own))) k'7))) me'3)) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (map-of [k'7 in Client] (if (== k'7 me'3) (set-for (. x'6 id) [x'6 in (set me'3)]) ([] (was (map-of [c'1 in Client] (. c'1 own))) k'7))))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (call with (was s) me'3)] (in x'5 Names)) (and (in ana (set-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call with (was s) me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (if (in x'6 Client) (. x'6 id) x'6) [x'6 in (call with (was s) me'3)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'7 in (fold a'5 {} [x'6 in Client] (call with a'5 x'6))] (in x'7 Names)) (and (in ana (set-for (. x'8 id) [x'8 in (fold a'5 {} [x'6 in Client] (call with a'5 x'6))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'8 id) [x'8 in (fold a'5 {} [x'6 in Client] (call with a'5 x'6))]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (some [t'5 in (list me'3 ana)] (and (all [x'6 in (set t'5)] (in x'6 Names)) (and (in ana (set-for (if (in x'7 Client) (. x'7 id) x'7) [x'7 in (set t'5)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (if (in x'7 Client) (. x'7 id) x'7) [x'7 in (set t'5)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'5 in (set me'3)] (in x'5 Names)) (and (in ana (set-for (. x'6 id) [x'6 in (set me'3)])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (. x'6 id) [x'6 in (set me'3)]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (all [x'7 in (fold a'5 (was s) [x'6 in Client] (call with a'5 x'6))] (in x'7 Names)) (and (in ana (set-for (if (in x'8 Client) (. x'8 id) x'8) [x'8 in (fold a'5 (was s) [x'6 in Client] (call with a'5 x'6))])) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (set-for (if (in x'8 Client) (. x'8 id) x'8) [x'8 in (fold a'5 (was s) [x'6 in Client] (call with a'5 x'6))]))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (== (fold a'5 No [x'6 in (.. 0 1)] a'5) No) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (fold a'5 No [x'6 in (.. 0 1)] a'5))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))))))))
+-----
+const Names = (set ana ben)
+type Reply = Yes(who: Names) | No
+var one: Names = ben
+var maybe: Names or none = none
+var n: 0..3 = 0
+var c: Names = ana
+var s: set of (Names) = {}
+var ss: set of (set of (Names)) = {}
+var p: (0..1, Names, 0..1) = (tuple 0 ben 1)
+var pp: (Names, Names) = (tuple ben ben)
+var l: list of (Names) max 3 = (list)
+var m: map (Names) to (0..1) = (map ana: 0 ben: 0)
+var g: map (0..1) to (set of (Names)) = (map 0: {} 1: {})
+var r: Reply = No
+var at: Client = ([] Client ana)
+def id(x: Names) = x
+def two(x: Names, y: 0..1) = (set x)
+actor Client in Names:
+  var own: set of (Names) = {}
+actor Helper in Client:
+  def d = 1
+expect "starts like simple.qed": (and (and (and (and (and (and (and (and (and (and (and (and (and (== one ben) (== (if true maybe none) none)) (== n 0)) (== c ana)) (== s {})) (== ss {})) (== p (tuple 0 ben 1))) (== pp (tuple ben ben))) (== l (list))) (== m (map ana: 0 ben: 0))) (== g (map 0: {} 1: {}))) (== r No)) (== at ([] Client ana))) (all [me'2 in Client] (== ([] (map-of [c'1 in Client] (. c'1 own)) me'2) {})))
+expect "each step is a step of simple.qed": (always (or (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (was at))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own))))) (some [me'3 in Client] (some [i'4 in (.. 0 1)] (and (in (call first (list ([] Helper me'3) me'3)) Client) (and (== (call first (list ([] Helper me'3) me'3)) me'3) (and (and (and (and (and (and (and (and (and (and (and (and (and (== one (was one)) (== maybe (was maybe))) (== n (was n))) (== c (was c))) (== s (was s))) (== ss (was ss))) (== p (was p))) (== pp (was pp))) (== l (was l))) (== m (was m))) (== g (was g))) (== r (was r))) (== at (call first (list ([] Helper me'3) me'3)))) (== (map-of [c'1 in Client] (. c'1 own)) (was (map-of [c'1 in Client] (. c'1 own)))))))))))

@@ -635,6 +635,12 @@ impl<'a> Parser<'a> {
     fn refines(&mut self) -> PResult<ItemKind> {
         self.bump();
         let path = self.string("with the file of the simpler model")?;
+        let options = self.modifiers()?;
+        if let Some(other) = options.iter().find(|m| m.text() != "progress") {
+            let message = format!("unknown option `{}`; expected progress", other.text());
+            return Err(self.error(other.span, message));
+        }
+        let progress = !options.is_empty();
         let mut means = Vec::new();
         if self.eat(T::Where) {
             if self.eat(T::Colon) {
@@ -643,7 +649,12 @@ impl<'a> Parser<'a> {
                     p.end_line()?;
                     Ok(meaning)
                 })?;
-                return Ok(ItemKind::Refines { path, means });
+                return Ok(ItemKind::Refines {
+                    path,
+                    progress,
+                    means,
+                    within: None,
+                });
             }
             means.push(self.meaning()?);
             while self.eat(T::Comma) {
@@ -651,11 +662,31 @@ impl<'a> Parser<'a> {
             }
         }
         self.end_line()?;
-        Ok(ItemKind::Refines { path, means })
+        Ok(ItemKind::Refines {
+            path,
+            progress,
+            means,
+            within: None,
+        })
     }
 
     fn meaning(&mut self) -> PResult<(Ident, Expr)> {
-        let name = self.ident("a variable of the simpler model")?;
+        let start = self.start();
+        let mut name = self.ident("a variable of the simpler model")?;
+        while self.eat(T::Dot) {
+            let field = self.ident("a variable of the actor")?;
+            name.name = format!("{}.{}", name.name, field.name);
+        }
+        if self.eat(T::Is) {
+            if self.eat_word("done") {
+                name.name.push_str(" is done");
+            } else {
+                self.expect_word("at", "or 'done' after 'is'")?;
+                let step = self.ident("a step of the process")?;
+                name.name = format!("{} is at {}", name.name, step.name);
+            }
+        }
+        name.span = self.since(start);
         if !self.eat_word("means") {
             return Err(self.unexpected("`means`, like `money means alice + bob`"));
         }

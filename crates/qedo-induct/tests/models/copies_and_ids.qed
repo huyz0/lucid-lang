@@ -1,0 +1,31 @@
+# A copy of `actor A in S` equals its member of `S`, but not what that is for.
+const Names = {ana, ben}
+type Grant = { to: Client, n: 0..1 }
+type Note = { by: Client or none }
+var note: Note = Note { by: none }
+action Write:
+    note = Note { by: holder }
+actor Client in Names:
+    action Take:
+        when me in debt and holder == none
+        holder = me
+        grant = Grant { to: me, n: 1 }
+        debt[me] = 1
+actor Helper in Client:
+    action Back:
+        when me == holder
+        holder = none
+        grant = none
+        paid[me] = true
+var debt: map Names to 0..1 = map n in Names: 0
+var paid: map Client to bool = map c in Client: false
+var holder: Client or none = none
+var grant: Grant or none = none
+expect "both ways": always all h in Helper: (h == holder) == (holder == h)
+expect "keys": always all c in Client: c in debt and c.id in debt
+expect "helpers": always all h in Helper: h in paid and h.id in paid
+expect "an optional field": always holder != none implies grant == Grant { to: holder, n: 1 }
+expect "no holder": always grant == Grant { to: holder, n: 1 }
+expect "the last value of a key": always {1: 1, 1: 2} == {1: 2}
+expect "not the first": always {1: 1, 1: 2} == {1: 1}
+expect "nobody": always all c in Client: c not in debt

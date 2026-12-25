@@ -113,6 +113,7 @@ impl Model {
             note_spans: vec![],
             sweep: vec![],
             variant_fields: HashMap::new(),
+            refined: vec![],
             constants: HashSet::new(),
             symmetry: None,
         }

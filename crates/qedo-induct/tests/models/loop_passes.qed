@@ -1,0 +1,145 @@
+# Each pass of a loop ends a step, also one where no branch
+# or item runs.
+model "Passes of a loop"
+
+type Light = red | green | blue
+var light: Light = red
+
+actor NoCase:
+    var x: 0..9 = 0
+    process:
+        loop:
+            if light == green:
+                x = 1
+                then turned
+
+actor Inner:
+    var x: 0..9 = 0
+    process:
+        loop:
+            if light == red:
+                if light == green:
+                    then never_here
+            else:
+                x = 1
+                then other
+
+actor OneCase:
+    var x: 0..9 = 0
+    process:
+        loop:
+            match x:
+                case 0:
+                    x = 1
+                case _:
+                    x = 2
+                    then two
+
+actor Before:
+    var x: 0..9 = 0
+    process:
+        loop:
+            then first
+            if light == green:
+                x = 1
+                then second
+
+actor Between:
+    var x: 0..9 = 0
+    process:
+        loop:
+            if light == green:
+                then a
+            if light == green:
+                x = 1
+                then b
+            x = 2 if x == 1 else x
+
+actor InBranch:
+    var n: 0..3 = 0
+    var seen_n: 0..3 = 0
+    process:
+        loop:
+            seen_n = n
+            then a
+            if n < 3:
+                n += 1
+                if light == green:
+                    then b
+
+actor Ends:
+    var n: 0..3 = 0
+    process:
+        loop:
+            if n == 0:
+                n = 1
+                then counted
+            elif n == 3:
+                fail "never here"
+            else:
+                stop
+
+actor AfterFor:
+    var n: 0..3 = 0
+    process:
+        loop:
+            match n:
+                case 3:
+                    n = 1
+            n = 2
+            then b
+            for i in 1..1:
+                n = 0
+                if light == green:
+                    stop
+
+actor StopsInFor:
+    var x: 0..2 = 0
+    process:
+        loop:
+            x = (x + 1) mod 3
+            then left
+            for i in {j for j in 0..1 if light == green}:
+                stop
+
+actor NothingLeft:
+    var x: 0..2 = 0
+    process:
+        loop:
+            x = (x + 1) mod 3
+            for i in {j for j in 0..1 if light == green}:
+                if i == 0:
+                    stop
+                else:
+                    fail "never here"
+
+actor GoesOn:
+    var x: 0..2 = 0
+    process:
+        loop:
+            then left
+            x = (x + 1) mod 3
+            for i in {j for j in 0..1 if light == green}:
+                x = i
+
+action Go:
+    light = green
+
+expect "no case": always NoCase.x <= 1
+expect "turned": always (NoCase is at turned implies NoCase.x == 1)
+expect "inside an if": always Inner.x <= 1
+expect "never here": always not (Inner is at never_here and Inner.x == 2)
+expect "one case": always OneCase.x <= 2
+expect "two": always (OneCase is at two implies OneCase.x == 2)
+expect "after a step": always Before.x <= 1
+expect "second": always (Before is at second implies Before.x == 1)
+expect "between": always Between.x <= 2
+expect "wrong": always Between.x <= 1
+expect "one behind": always InBranch.seen_n == InBranch.n
+expect "ends": always Ends.n <= 1
+expect "after a for": always AfterFor.n in {0, 2}
+expect "wrong after a for": always AfterFor.n == 0
+expect "one step has the end and the start": always (was (StopsInFor is at left) implies StopsInFor.x == was StopsInFor.x)
+expect "an end after a for": always (NothingLeft.x != was NothingLeft.x implies NothingLeft.x == (was NothingLeft.x + 1) mod 3)
+expect "an end after a changing for": always GoesOn.x <= 2
+expect "a change before the end": always (was (GoesOn is at left) implies GoesOn.x == was GoesOn.x)

@@ -1,0 +1,169 @@
+def a0 = 1
+def a1 = a0
+def a2 = a1
+def a3 = a2
+def a4 = a3
+def a5 = a4
+def a6 = a5
+def a7 = a6
+def a8 = a7
+def a9 = a8
+def a10 = a9
+def a11 = a10
+def a12 = a11
+def a13 = a12
+def a14 = a13
+def a15 = a14
+def a16 = a15
+def a17 = a16
+def a18 = a17
+def a19 = a18
+def a20 = a19
+def a21 = a20
+def a22 = a21
+def a23 = a22
+def a24 = a23
+def a25 = a24
+def a26 = a25
+def a27 = a26
+def a28 = a27
+def a29 = a28
+def a30 = a29
+def a31 = a30
+def a32 = a31
+def a33 = a32
+def a34 = a33
+def a35 = a34
+def a36 = a35
+def a37 = a36
+def a38 = a37
+def a39 = a38
+def a40 = a39
+def a41 = a40
+def a42 = a41
+def a43 = a42
+def a44 = a43
+def a45 = a44
+def a46 = a45
+def a47 = a46
+def a48 = a47
+def a49 = a48
+def a50 = a49
+def a51 = a50
+def a52 = a51
+def a53 = a52
+def a54 = a53
+def a55 = a54
+def a56 = a55
+def a57 = a56
+def a58 = a57
+def a59 = a58
+def a60 = a59
+def a61 = a60
+def a62 = a61
+def a63 = a62
+def a64 = a63
+def a65 = a64
+def a66 = a65
+def a67 = a66
+def a68 = a67
+def a69 = a68
+def a70 = a69
+def a71 = a70
+def a72 = a71
+var r: 0..1 = 0
+action Go:
+    when r < a72
+    r = 1
+-----
+def a0 = 1
+def a1 = a0
+def a2 = a1
+def a3 = a2
+def a4 = a3
+def a5 = a4
+def a6 = a5
+def a7 = a6
+def a8 = a7
+def a9 = a8
+def a10 = a9
+def a11 = a10
+def a12 = a11
+def a13 = a12
+def a14 = a13
+def a15 = a14
+def a16 = a15
+def a17 = a16
+def a18 = a17
+def a19 = a18
+def a20 = a19
+def a21 = a20
+def a22 = a21
+def a23 = a22
+def a24 = a23
+def a25 = a24
+def a26 = a25
+def a27 = a26
+def a28 = a27
+def a29 = a28
+def a30 = a29
+def a31 = a30
+def a32 = a31
+def a33 = a32
+def a34 = a33
+def a35 = a34
+def a36 = a35
+def a37 = a36
+def a38 = a37
+def a39 = a38
+def a40 = a39
+def a41 = a40
+def a42 = a41
+def a43 = a42
+def a44 = a43
+def a45 = a44
+def a46 = a45
+def a47 = a46
+def a48 = a47
+def a49 = a48
+def a50 = a49
+def a51 = a50
+def a52 = a51
+def a53 = a52
+def a54 = a53
+def a55 = a54
+def a56 = a55
+def a57 = a56
+def a58 = a57
+def a59 = a58
+def a60 = a59
+def a61 = a60
+def a62 = a61
+def a63 = a62
+def a64 = a63
+def a65 = a64
+def a66 = a65
+def a67 = a66
+def a68 = a67
+def a69 = a68
+def a70 = a69
+def a71 = a70
+def a72 = a71
+def a73 = a72
+var r: 0..1 = 0
+action Go:
+    when r < a73
+    r = 1
+=====
+var r: 0..1 = 0
+refines "simple.qed"
+=====
+var r: 0..1 = 0
+expect "starts like simple.qed": (== r 0)
+expect "each step is a step of simple.qed": (always (or (== r (was r)) (and (< (was r) 1) (and (in 1 (.. 0 1)) (== r 1)))))
+-----
+error: simple.qed, line 2: `refines` does not support names that stand for others this deeply
+ --> 2:9
+  |
+2 | refines "simple.qed"
+  |         ^^^^^^^^^^^^
