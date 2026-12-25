@@ -425,7 +425,7 @@ pub struct Search<'a> {
     dropped: HashSet<Rule>,
     /// Rules that the solver had no answer for once.
     unsure: HashSet<Rule>,
-    /// There was no time to find any state.
+    /// No state was found, and at some size there was no time to look on.
     stopped: bool,
     /// Rules of the model without a proof, and why.
     pub given_up: Vec<(String, GivenUp)>,
@@ -447,7 +447,8 @@ impl<'a> Search<'a> {
         let visit = visit + end.saturating_duration_since(visit) / PART;
         let (mut known, mut smaller) = (HashSet::new(), vec![]);
         let (mut wrong, mut broken) = (0, 0);
-        // At some size, there was no time to find a first state.
+        // At some size, there was no time to find a first state. The small ones do
+        // not count, since no search starts from them.
         let mut stopped = false;
         let mut worlds = vec![];
         // The places of the rules that a proof is looked for. At some sizes, a rule
@@ -470,7 +471,7 @@ impl<'a> Search<'a> {
             // Half of it is for the visit, and half for what is true in the states.
             let half = now + share / 2;
             let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, half);
-            stopped |= occurring.is_empty() && over(half);
+            stopped |= large && occurring.is_empty() && over(half);
             let goals = (0..Row::BITS).zip(&places).flat_map(|(bit, &at)| {
                 let rule = &of.m.properties[at];
                 let about = about_states(&of.m, rule).into_iter();
@@ -1366,10 +1367,10 @@ mod tests {
     /// takes long.
     #[test]
     fn no_state_to_start_from() {
-        let from = |assume: &str, millis: u64| {
+        let from = |assume: &str, more: &str, millis: u64| {
             let src = format!(
                 "const K = 1..12\nconst N = 1\nvar x: 0..99 = any\nvar y: 0..99 = any\n\
-                 assume {assume}\naction Go:\n    x = N\nexpect \"r\": always x < 90\n\
+                 assume {assume}\naction Go:\n    x = N\nexpect \"r\": always x < 90\n{more}\
                  check:\n    N in 1..2\n"
             );
             let (of, sized) = all(&src);
@@ -1385,10 +1386,18 @@ mod tests {
             (search.is_empty(), search.late())
         };
         let slow = "some a, b, c, d in K: x + y + a + b + c + d < 0";
-        assert_eq!(from(slow, 3_000), (true, true));
-        assert_eq!(from("x < 0", 300_000), (true, false));
+        assert_eq!(from(slow, "", 3_000), (true, true));
+        assert_eq!(from("x < 0", "", 300_000), (true, false));
         // The other size has states.
-        assert_eq!(from(&format!("N == 2 or ({slow})"), 20_000), (false, false));
+        assert_eq!(
+            from(&format!("N == 2 or ({slow})"), "", 20_000),
+            (false, false)
+        );
+        // There is no time at the size with one copy, and the other has no states.
+        let two = "actor P count N:\n    var n: 0..1 = 0\n    action Do:\n        n = 1\n\
+                   expect \"two\": for each p, q in P where p != q: always p.n + q.n < 2\n";
+        let one = format!("N == 1 and ({slow}) or x < 0");
+        assert_eq!(from(&one, two, 20_000), (true, false));
     }
 
     /// The time also counts while the rules of the model are worked out.
