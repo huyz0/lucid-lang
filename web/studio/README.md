@@ -150,8 +150,11 @@ the model. Try `examples/attached/bank.qed` in `huyz0/qedo`.
   [`qedo prove`](../../design/native-annotations.md#verification-without-application-edits)
   or generated tests for that.
 - As in an editor, a path cannot be absolute or go through a link.
-- Studio reads just the files that a binding can refer to, and asks first if
-  there are more than 60. A narrow `@location` needs fewer.
+- Studio reads just the modules of the model, the files that these use, and
+  those that a binding can refer to. It asks first if there are more than 60.
+  A narrow `@location` needs fewer.
+- If a module cannot be read or has a mistake, Studio says so and shows only
+  the actions of the model itself.
 - Each of those files must be readable. One in Git LFS or above 1 MB stops the
   actions that may refer to it, so leave such files out of the `@location`.
 

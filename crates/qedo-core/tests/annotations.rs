@@ -71,6 +71,11 @@ fn invalid_annotations_have_local_diagnostics() {
         ("@location(path=\"a\")", "invalid arguments"),
         ("@reset(\" \")", "empty annotation"),
         ("@observe(named=\"x\")", "invalid arguments"),
+        ("@action(\"a\", \"b\")", "cannot annotate"),
+        ("@action(\"a\")", "invalid arguments"),
+        ("@action(\"a\", \"b\", \"c\")", "invalid arguments"),
+        ("@action(\"a\", to=\"b\")", "invalid arguments"),
+        ("@action(\"a\", \"\")", "empty annotation"),
     ] {
         let p = parse(&format!("{header}\nmodel \"M\"\n"));
         assert!(
@@ -96,4 +101,24 @@ fn invalid_annotations_have_local_diagnostics() {
     ] {
         assert!(parse(bad).has_errors(), "{bad}");
     }
+}
+
+#[test]
+fn actions_of_a_module_are_named_before_its_use_or_an_actor() {
+    let tags = "@action(\"a\", \"b\")\n@action(\"c\", \"d\")\n";
+    let p = parse(&format!(
+        "model \"M\"\n{tags}use \"m.qed\" as M\n{tags}@bind(\"X\")\nactor A is M.B\n"
+    ));
+    let found = |n: usize| p.model.annotations_for(p.model.items[n].span).len();
+    assert_eq!((found(1), found(2)), (2, 3), "{:?}", p.diagnostics);
+    assert!(!p.has_errors(), "{:?}", p.diagnostics);
+    for item in ["var x: bool", "action x:\n    when true"] {
+        let p = parse(&format!("model \"M\"\n{tags}{item}\n"));
+        assert!(
+            p.diagnostics[0].message.contains("cannot annotate"),
+            "{item}"
+        );
+    }
+    let p = parse("model \"M\"\n@bind(\"X\")\nuse \"m.qed\" as M\n");
+    assert!(p.diagnostics[0].message.contains("cannot annotate"));
 }

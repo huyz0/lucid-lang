@@ -99,7 +99,7 @@ fn editing() {
     );
     assert_eq!(replies[8]["params"]["diagnostics"], json!([]));
     assert_eq!(replies[9]["error"]["code"], -32601);
-    assert_eq!(replies[10]["result"].as_array().unwrap().len(), 7);
+    assert_eq!(replies[10]["result"].as_array().unwrap().len(), 8);
 }
 
 #[test]

@@ -60,7 +60,8 @@ fn many_actions_read_a_file_once() {
         let at = Counted(files, Cell::new(0));
         let model = format!("@location(\".\")\n@bind(\"{host}\")\nmodel \"M\"\nvar n: 0..1 = 0\naction a:\n    n = 1\naction b:\n    n = 0\naction c:\n    n = 1\n");
         let model = qedo_core::parse(&model).model;
-        let mut plan = bindings_in(&at, Path::new("m.qed"), &model, Some(Path::new(""))).unwrap();
+        let mut plan =
+            bindings_in(&at, Path::new("m.qed"), &model, None, Some(Path::new(""))).unwrap();
         at.1.set(0);
         let results = plan.resolve_each(&at);
         assert_eq!(results.len(), 3);
@@ -85,7 +86,7 @@ fn files_about_other_types_need_not_parse() {
     fs::write(dir.join("Broken.java"), "class Broken {{{ ").unwrap();
     let source = "@location(\".\")\nmodel \"Bank\"\nvar n: 0..1 = 0\naction pay:\n    n = 1\naction save:\n    n = 0\n";
     let find = |source: &str| {
-        discover_bindings(&dir.join("bank.qed"), &qedo_core::parse(source).model)
+        discover_bindings(&dir.join("bank.qed"), &qedo_core::parse(source).model, None)
             .map(|plan| plan.report()["actions"].as_object().unwrap().len())
     };
     assert_eq!(find(source), Ok(2));
@@ -114,7 +115,7 @@ fn conventions() {
     let resolve = |s: &str| {
         let p = qedo_core::parse(s);
         assert!(!p.has_errors(), "{:?}", p.diagnostics);
-        discover_bindings(&file, &p.model)
+        discover_bindings(&file, &p.model, None)
     };
     let model = |loc: &str| {
         format!("@location(\"{loc}\")\nmodel \"Bank\"\nvar amount: 0..5 = 0\nactor Teller:\n    action debit:\n        when true\n")

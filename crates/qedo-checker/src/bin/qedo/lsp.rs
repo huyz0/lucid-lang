@@ -190,7 +190,7 @@ fn completion(src: &str, pos: &Value) -> Value {
         return json!([]);
     };
     let items = [
-        "location", "bind", "field", "reset", "observe", "commit", "ignore",
+        "location", "bind", "action", "field", "reset", "observe", "commit", "ignore",
     ]
     .into_iter()
     .filter(|name| name.starts_with(prefix))

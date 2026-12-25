@@ -135,6 +135,22 @@ fn local_verification() {
     assert_eq!(fs::read_to_string(dir.join("Words.java")).unwrap(), copy);
     assert!(copy.contains("this.available +") && copy.contains("\\\"alice\\\""));
     assert_eq!(fs::read_to_string(dir.join("Bank.java")).unwrap(), direct);
+    // The action can come from a module, and be named before the actor.
+    fs::write(dir.join("all.qed"), MODEL).unwrap();
+    let parts = "@location(\"Bank.java\")\nmodel \"Bank\"\nuse \"all.qed\" as All with alice = alice, bob = bob\n@field(\"available\")\nvar alice: 0..30 = 30\nvar bob: 0..30 = 0\n@action(\"transfer\", \"pay\")\nactor Teller count 2 is All.Teller\n";
+    args.pop();
+    args.push("Parts.java");
+    run(parts, &args, true);
+    assert_eq!(fs::read_to_string(dir.join("Parts.java")).unwrap(), copy);
+    // Or before the `use`.
+    let (parts, _) = parts.split_once("@action").unwrap();
+    let parts = parts.replace("use ", "@action(\"Teller.transfer\", \"pay\")\nuse ");
+    args[5] = "All.Teller.transfer";
+    args.pop();
+    args.push("Used.java");
+    run(&parts, &args, true);
+    let used = fs::read_to_string(dir.join("Used.java")).unwrap();
+    assert_eq!(used.replace("All.", ""), copy);
     if Command::new("z3").arg("--version").output().is_ok() {
         let mut args = vec!["prove"];
         args.extend(opts);
@@ -173,6 +189,11 @@ fn service_validation() {
     ))
     .unwrap()
     .contains("action.go: /x"));
+    let parts = "@action(\"grab\", \"POST /grab\")\n@action(\"In.put\", \"POST /put\")\nuse \"m.qed\" as L\n@action(\"take\", \"POST /take\")\nactor A is L.User:\n    @bind(\"POST /go\")\n    action go:\n        when true\n";
+    assert_eq!(
+        cfg(&format!("{base}{parts}")).unwrap(),
+        "model: M\naction.L.grab: /grab\naction.L.In.put: /put\naction.A.take: /take\naction.A.go: /go\n"
+    );
     for (s, error) in [
         ("model \"M\"".to_owned(), "missing service URL"),
         (
@@ -183,10 +204,18 @@ fn service_validation() {
         (base.replace("url=", "package="), "one URL"),
         (format!("@bind(\"M\")\n{base}"), "unexpected"),
         (format!("{base}@ignore\nvar x: bool"), "all state"),
+        (
+            format!("{base}@bind(\"a.go\", \"POST /x\")\nactor A is L.User"),
+            "belongs to the model or an action",
+        ),
+        (
+            format!("{base}@ignore\nuse \"m.qed\" as L"),
+            "needs every action",
+        ),
         (format!("{base}actor A:\n    var x: bool"), "global state"),
         (
             format!("{base}@ignore\nactor A:\n    var x: bool"),
-            "belong",
+            "needs every action",
         ),
         (
             format!("{base}@ignore\naction go:\n    when true"),

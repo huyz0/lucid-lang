@@ -66,9 +66,18 @@ impl Repository {
             return Err("fix the model first".into());
         }
         let root = Path::new("");
-        let mut plan = native::bindings_in(&self.files, path, &parsed.model, Some(root))?;
+        // The files of its modules are asked for like any other. One that is not
+        // there, or has mistakes, does not hide the actions of the model itself.
+        let load = |file: &str| {
+            let file = path.parent().unwrap_or(root).join(file);
+            self.files.read(&self.files.canonical(&file)?)
+        };
+        let mut whole = parsed.model.clone();
+        let errors = qedo_core::modules::expand(&mut whole, source.len(), Some(&load));
+        let known = errors.is_empty().then_some(&whole);
+        let mut plan = native::bindings_in(&self.files, path, &parsed.model, known, Some(root))?;
         let results = plan.resolve_each(&self.files);
-        let actions = results
+        let mut actions = results
             .into_iter()
             .map(|(action, result)| {
                 let target = &plan.actions[&action];
@@ -93,6 +102,13 @@ impl Repository {
                 row
             })
             .collect::<Vec<_>>();
+        // One mistake can lead to more, so only the first is shown.
+        actions.extend(errors.into_iter().next().map(|e| {
+            let e = whole.place(e);
+            let line = line(source, e.span.start as usize);
+            let why = format!("no action of a module is looked up: {}", e.message);
+            json!({"action": "modules", "line": line, "host": "", "error": why})
+        }));
         Ok(json!({"actions": actions, "ignored": plan.ignored}))
     }
 }
@@ -108,6 +124,7 @@ fn with_lines(message: &str, source: &str) -> String {
         "no matching source for @location ",
         "conflicting @location and @bind file ",
         "ambiguous @bind file ",
+        "@action ",
     ];
     let Some((before, rest)) = before.iter().find_map(|text| {
         let rest = message.strip_prefix(text)?;
@@ -233,6 +250,41 @@ mod tests {
         let repo = with_model(files.clone());
         let source = MODEL.replacen("model", "@bind(\"a.Bank\")\nmodel", 1);
         assert_eq!(ask(&repo, &source), json!({ "wanted": files }));
+    }
+
+    #[test]
+    fn asks_for_modules_and_finds_their_actions() {
+        let files = ["src/Bank.java", "lib/part.qed", "m/bank.qed"];
+        let mut repo = Repository::new(files.map(String::from).into(), vec![]);
+        repo.provide("src/Bank.java", JAVA.into());
+        let model = "@location(\"../src\")\nmodel \"Bank\"\n@action(\"spend\", \"pay\")\nuse \"../lib/part.qed\" as L\n";
+        assert_eq!(ask(&repo, model), json!({"wanted": ["lib/part.qed"]}));
+        let part = "model \"Part\"\nvar n: 0..1 = 0\naction spend:\n    n = 1\n";
+        repo.provide("lib/part.qed", part.into());
+        assert_eq!(
+            ask(&repo, model)["actions"],
+            json!([{"action": "L.spend", "line": 4, "host": "Bank",
+                    "found": {"method": "pay", "file": "src/Bank.java", "line": 4}}])
+        );
+        let wrong = model.replace("spend", "gone");
+        assert_eq!(
+            ask(&repo, &wrong)["error"],
+            "@action on line 3 names gone, but the actions that L has from a module are {\"spend\"}. Those of an actor with `is` are named before that actor"
+        );
+        // The actions of the model itself are found without the module.
+        let model = MODEL.replace("var n", "use \"gone.qed\" as L\nvar n");
+        let actions = &ask(&repo, &model)["actions"];
+        assert_eq!(actions[0]["found"]["method"], "pay");
+        assert_eq!(
+            actions[2],
+            json!({"action": "modules", "line": 4, "host": "",
+                   "error": "no action of a module is looked up: cannot read this file: m/gone.qed: no such file"})
+        );
+        repo.provide("lib/part.qed", "model \"Part\"\nvar ?\nvar ?\n".into());
+        let actions = &ask(&repo, &model.replace("gone", "../lib/part"))["actions"];
+        let error = "no action of a module is looked up: ../lib/part.qed, line 2: unexpected character: '?'";
+        assert_eq!(actions[2]["error"], error);
+        assert_eq!(actions[3], Value::Null);
     }
 
     #[test]

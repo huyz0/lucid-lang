@@ -32,7 +32,8 @@ latest commit, merge into main and verify the resulting patch.
 | [`@location("src")`](#location-where-the-code-is) | model, actor, action | where the code is |
 | [`@bind("Shelf")`](#bind-a-type-or-method-with-another-name) | model, actor, action | the name of the type or method in the code, if it is not the one in the model |
 | [`@field("inside")`](#field-a-field-with-another-name) | variable | the name of the field in the code, if it is not the one in the model |
-| [`@ignore`](#ignore-do-not-compare) | variable, actor, action | do not compare this with the code |
+| [`@action("take", "Grab")`](#action-an-action-of-a-module) | `use`, actor | the name of the method for an action that comes from a module |
+| [`@ignore`](#ignore-do-not-compare) | variable, actor, action, `use` | do not compare this with the code |
 | [`@reset("Fill")`](#reset-a-method-that-sets-the-values) | model, actor | the method that sets the values |
 | [`@observe("Look")`](#observe-a-method-that-returns-the-values) | model, actor | the method that returns the values |
 | [`@commit("return")`](#commit-when-the-step-happens) | action | when the step happens |
@@ -41,7 +42,7 @@ The rules for writing them:
 
 - An annotation has a line of its own, directly before the thing that it belongs to, and starts in the same column.
 - What stands in the parentheses is text in quotes. Only `@ignore` has no parentheses.
-- Several can stand below each other. Only `@location` can be there twice.
+- Several can stand below each other, but `@ignore` stands alone. Only `@location` and `@action` can be there twice.
 - If the names are the same, you need no annotation. In Go, an action `take` finds the method `Take`.
 
 The examples below all belong to this Go code. It has a jar, and a shelf where everything has another name:
@@ -155,6 +156,60 @@ actor Kid count 2:
 It can also name a method that only returns the value, called a **getter**. A [proof](#proofs-from-compiler-output) needs the field itself.
 Two variables cannot have the same field.
 
+### `@action`: an action of a module
+
+A model can use the actions of another file, a [module](modules.md). They are bound like those of the model
+itself. Say this file is `kids.qed`:
+
+```qedo
+model "Kids"
+
+var cookies: 0..3 = 3
+
+actor Kid count 2:
+    action take:
+        when cookies > 0
+        cookies -= 1
+```
+
+The shelf in the code calls this action `Grab`. Write that before the `use`, with one line for each action
+that has another name in the code:
+
+```qedo
+@location("src")
+@bind("Shelf")
+model "Jar"
+
+@action("Kid.take", "Grab")
+use "kids.qed" as K with cookies = inside
+
+var inside: 0..3 = 3
+```
+
+- `Kid.take` is the action `take` of the actor `Kid` in the module. An action without an actor is just `take`.
+- If `kids.qed` uses a module too, begin with the name that it has there, as in `@action("Inner.take", "Grab")`.
+- Annotations in the file of the module do not count.
+
+An actor of your model can [take the place](modules.md#taking-the-place-of-an-actor) of one in the module. Then
+write its actions before that actor. Its `@location` and `@bind`, or its `@ignore`, count for them too:
+
+```qedo
+@location("src")
+@bind("Shelf")
+model "Jar"
+
+use "kids.qed" as K with cookies = inside
+
+var inside: 0..3 = 3
+
+@action("take", "Grab")
+actor Kid is K.Kid
+```
+
+An action that you write in your model yourself has [`@bind`](#bind-a-type-or-method-with-another-name) instead.
+
+**Watch out:** `qedo prove` [cannot prove a model with a module](modules.md#limits) yet.
+
 ### `@ignore`: do not compare
 
 Sometimes the model counts something that the code does not have. The jar in the code has no `eaten`:
@@ -176,8 +231,11 @@ actor Kid count 2:
 
 `qedo check` still sees `eaten`. But a test cannot find a mistake in it.
 
-**Watch out:** `qedo bind` accepts `@ignore` only before a variable, because it needs a method for every action.
+**Watch out:** `qedo bind` needs a method for every action, so there `@ignore` is for variables.
 `qedo prove`, `qedo instrument` and `qedo service` need every variable.
+
+Before a `use`, it leaves out the actions of the module, except those of an actor that takes the place of one there.
+`qedo bind` accepts that only if none is left out.
 
 ### `@reset`: a method that sets the values
 
@@ -272,6 +330,9 @@ shows what the requests and answers look like. With annotations, the number of t
 is `{"accepted":true}` or `{"accepted":false}`. The arguments of an action are sent beside `id`, under
 their names in the model, so an action of an actor with several copies cannot have a parameter called `id`.
 
+An action of a module gets its address with `@action("take", "POST /take")`. Its arguments have the name of the
+module in front, such as `K.n`.
+
 ## Finding local sources
 
 To see which files Qedo finds at each `@location`, run:
@@ -336,7 +397,7 @@ It stops with a message if it finds nothing, or if it cannot choose:
 
 | Qedo says | What to do |
 | --- | --- |
-| `missing method Jar.Grab` | Name the method with `@bind`, or correct the name. |
+| `missing method Jar.Grab` | Name the method with `@bind`, or with `@action` if the action comes from a module. Or correct the name. |
 | `no matching source for @location` | Correct the path. It starts at the folder of the model. |
 | `provide exactly one attachment` | The model has no annotation yet. Begin with `@location`. |
 
@@ -456,7 +517,7 @@ comment-token = "#"
 language-servers = ["qedo"]
 ```
 
-Open the folder that holds both the models and the code. **Go to definition** looks for the code only when you ask for it, and
+Open the folder that holds both the models and the code. **Go to definition** finds the actions that stand in the model itself, not those of a module. It looks for the code only when you ask for it, and
 only inside of that folder. It reads the code as it is saved on the disk, and the model as it is in the editor. It does not
 follow links to other folders, and never contacts a service. Everything else works without the code.
 

@@ -86,6 +86,9 @@ fn resolve_in(at: &dyn Sources, key: &str, t: &mut Target, seen: &mut Seen) -> R
         Some((pkg, name)) => (Some(pkg), name),
         None => (None, t.host.as_str()),
     };
+    if t.files.is_empty() {
+        return Err(format!("missing source for {key}"));
+    }
     let mut files = t.files.clone();
     if let Some(pkg) = namespace {
         files.retain(|file| folder_matches(file, pkg) != Some(false));
@@ -146,16 +149,18 @@ fn resolve_in(at: &dyn Sources, key: &str, t: &mut Target, seen: &mut Seen) -> R
 impl Bindings {
     /// Finds the method of every action, and says why for those without one.
     pub fn resolve_each(&mut self, at: &dyn Sources) -> Vec<(String, Result<(), String>)> {
-        let mut used = BTreeSet::new();
+        let mut used = BTreeMap::new();
         let mut seen = Seen::default();
         self.actions
             .iter_mut()
             .map(|(key, t)| {
                 let result = resolve_in(at, key, t, &mut seen).and_then(|()| {
-                    if used.insert((t.files[0].clone(), t.definition)) {
-                        Ok(())
-                    } else {
-                        Err(format!("ambiguous action mapping for {key}"))
+                    let place = (t.files[0].clone(), t.definition);
+                    match used.insert(place, key) {
+                        None => Ok(()),
+                        Some(other) => Err(format!(
+                            "ambiguous action mapping for {key}: {other} has the same method"
+                        )),
                     }
                 });
                 (key.clone(), result)
@@ -164,8 +169,12 @@ impl Bindings {
     }
 }
 
-pub fn discover_bindings(path: &Path, model: &Model) -> Result<Bindings, String> {
-    let mut plan = bindings(path, model)?;
+pub fn discover_bindings(
+    path: &Path,
+    model: &Model,
+    whole: Option<&Model>,
+) -> Result<Bindings, String> {
+    let mut plan = bindings(path, model, whole)?;
     for (_, result) in plan.resolve_each(&Disk) {
         result?;
     }

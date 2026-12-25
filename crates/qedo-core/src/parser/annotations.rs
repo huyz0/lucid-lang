@@ -37,7 +37,7 @@ impl Parser<'_> {
             let span = self.since(start);
             self.end_line()?;
             let tag = name.name.as_str();
-            if tag != "location" && !seen.insert(name.name.clone()) {
+            if !matches!(tag, "location" | "action") && !seen.insert(name.name.clone()) {
                 self.error(span, format!("duplicate @{tag}"));
             }
             let keys = keys.iter().map(String::as_str).collect::<Vec<_>>();
@@ -47,6 +47,7 @@ impl Parser<'_> {
                     [""] | ["package"] | ["", "package"] | ["url"]
                 ),
                 "bind" => matches!(keys.as_slice(), [""] | ["", ""]),
+                "action" => keys == ["", ""],
                 "ignore" => args.is_empty(),
                 _ => keys == [""],
             };
@@ -63,9 +64,10 @@ impl Parser<'_> {
             let allowed = match tag {
                 "location" | "bind" => matches!(self.kind(), T::Model | T::Actor | T::Action),
                 "reset" | "observe" => matches!(self.kind(), T::Model | T::Actor),
+                "action" => matches!(self.kind(), T::Use | T::Actor),
                 "field" => self.at(T::Var),
                 "commit" => self.at(T::Action),
-                "ignore" => matches!(self.kind(), T::Var | T::Action | T::Actor),
+                "ignore" => matches!(self.kind(), T::Var | T::Action | T::Actor | T::Use),
                 _ => {
                     self.error(a.name.span, format!("unknown annotation @{tag}"));
                     continue;
