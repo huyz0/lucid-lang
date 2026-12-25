@@ -1,0 +1,217 @@
+---
+slug: /cases/missed-row
+sidebar_label: Don’t miss a row
+---
+
+# Don’t miss a row
+
+**Use this when** a program looks into a table again and again for new rows: to print them, to send them on, to copy them to another place.
+
+**You get** a program that takes every row, and never skips one without a word.
+
+## What happened
+
+The toy shop prints a label for each new order. The orders have numbers: 1, 2, 3. The printer remembers the last number, and asks every few seconds: “Is there anything after 41?”
+
+Once a month, somebody calls: “Where is my robot?” The order is in the table. But nobody ever printed its label.
+
+## Make a model of it
+
+```qedo title="orders.qed"
+model "New orders"
+
+var next: 1..3 = 1
+var saved: set of 1..2 = {}
+
+actor Shop count 2:
+    var number: 0..2 = 0
+
+    process:
+        number = next
+        next += 1
+        then save
+        saved = with(saved, number)
+
+actor Printer:
+    var last: 0..2 = 0
+    var printed: set of 1..2 = {}
+
+    process:
+        loop:
+            when some n in saved: n > last
+            printed = printed | {n for n in saved if n > last}
+            last = max(saved)
+
+done when all s in Shop: s is done
+
+expect "every order gets printed": eventually Printer.printed == {1, 2}
+```
+
+- An order gets its number first (`number = next`), and is saved a moment later. Two orders can do this at the same time.
+- `when some n in saved: n > last` waits until there is at least one saved order with a number after `last`.
+- `{n for n in saved if n > last}` is the set of all saved orders with a number after `last`. The sign `|` puts two sets together.
+- `max(saved)` is the biggest number in the set.
+- `loop` does the same again and again.
+
+<div className="story">
+
+```text
+✗ "every order gets printed" fails after 6 steps (a run that repeats forever):
+  0. initial state: next = 1, saved = {}, Shop[1].number = 0, Shop[1] is at start, Shop[2].number = 0, Shop[2] is at start, Printer.last = 0, Printer.printed = {}, Printer is at start
+  1. Shop[1] ran step start: next = 2, Shop[1].number = 1, Shop[1] is at save
+  2. Shop[2] ran step start: next = 3, Shop[2].number = 2, Shop[2] is at save
+  3. Shop[2] ran step save: saved = {2}, Shop[2] is done
+  4. Printer ran step start: Printer.last = 2, Printer.printed = {2}
+  5. Shop[1] ran step save: saved = {1, 2}, Shop[1] is done
+  6. nothing more happens (the run stays here) (back to step 5; repeats forever)
+```
+
+</div>
+
+Order 1 got its number first, but it was saved last. When the printer looked, it saw only order 2. It remembered “2”, and never asked for 1 again.
+
+Real databases do exactly this. They hand out the number when a transaction inserts the row, and others see the row only after its `COMMIT`. The time in a column such as `created_at` has the same problem.
+
+## Put a mark on each row?
+
+So don’t remember a number. Put a mark on each row that is done, and ask for the rows without a mark:
+
+```qedo title="orders.qed" {5,17,22-26}
+model "New orders"
+
+var next: 1..3 = 1
+var saved: set of 1..2 = {}
+var marked: set of 1..2 = {}
+
+actor Shop count 2:
+    var number: 0..2 = 0
+
+    process:
+        number = next
+        next += 1
+        then save
+        saved = with(saved, number)
+
+actor Printer:
+    var paper: set of 1..2 = {}
+    var printed: set of 1..2 = {}
+
+    process:
+        loop:
+            when saved != marked
+            paper = saved - marked
+            printed = printed | paper
+            then mark
+            marked = saved
+
+done when all s in Shop: s is done
+
+expect "every order gets printed": eventually Printer.printed == {1, 2}
+```
+
+- `saved - marked` are the orders that are saved and have no mark yet. The printer takes them as `paper`, and prints them.
+
+<div className="story">
+
+```text
+✗ "every order gets printed" fails after 7 steps (a run that repeats forever):
+  0. initial state: next = 1, saved = {}, marked = {}, Shop[1].number = 0, Shop[1] is at start, Shop[2].number = 0, Shop[2] is at start, Printer.paper = {}, Printer.printed = {}, Printer is at start
+  1. Shop[1] ran step start: next = 2, Shop[1].number = 1, Shop[1] is at save
+  2. Shop[1] ran step save: saved = {1}, Shop[1] is done
+  3. Shop[2] ran step start: next = 3, Shop[2].number = 2, Shop[2] is at save
+  4. Printer ran step start: Printer.paper = {1}, Printer.printed = {1}, Printer is at mark
+  5. Shop[2] ran step save: saved = {1, 2}, Shop[2] is done
+  6. Printer ran step mark: marked = {1, 2}, Printer is at start
+  7. nothing more happens (the run stays here) (back to step 6; repeats forever)
+```
+
+</div>
+
+It is better, but order 2 is lost. It was saved **after** the printer had looked, and **before** it put on the marks. The printer then marked everything that it could find, also order 2.
+
+## The fix: mark only what you took
+
+```qedo title="orders.qed" {26}
+model "New orders"
+
+var next: 1..3 = 1
+var saved: set of 1..2 = {}
+var marked: set of 1..2 = {}
+
+actor Shop count 2:
+    var number: 0..2 = 0
+
+    process:
+        number = next
+        next += 1
+        then save
+        saved = with(saved, number)
+
+actor Printer:
+    var paper: set of 1..2 = {}
+    var printed: set of 1..2 = {}
+
+    process:
+        loop:
+            when saved != marked
+            paper = saved - marked
+            printed = printed | paper
+            then mark
+            marked = marked | paper
+
+done when all s in Shop: s is done
+
+expect "every order gets printed": eventually Printer.printed == {1, 2}
+```
+
+<div className="story">
+
+```text
+✓ "every order gets printed" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Only one line is different: the printer marks what is on its `paper`, and not what is in the table by now.
+
+## In your code
+
+Look, print, and mark exactly the rows that you had in your hand:
+
+```sql
+SELECT id, address FROM orders WHERE printed_at IS NULL ORDER BY id LIMIT 100;
+-- Print them. Then mark those, by their numbers:
+UPDATE orders SET printed_at = now() WHERE id IN (17, 18);
+```
+
+- **Never `UPDATE … WHERE printed_at IS NULL`** after you have looked. That is the second model.
+- **It can print twice.** If the program stops after printing and before marking, it starts again with the same rows. [Don’t lose a job](lost-job.mdx) shows what to do.
+- **Several printers?** Let them do both in one transaction, and add `FOR UPDATE SKIP LOCKED` to the `SELECT`. Then each one takes rows that nobody else has in hand. This works in PostgreSQL and MySQL.
+- **Two programs that both need every row** need a mark each, for example in a table of their own.
+- **Holes in the numbers are normal.** If a transaction is taken back, its number is never used. So don’t wait for a missing number.
+- **“I only read rows that are older than ten seconds”** makes the mistake rarer. One slow transaction brings it back.
+
+## Check your code
+
+Open two windows of your database. In the first, begin a transaction and insert an order, but don’t commit. In the second, insert another order and let your program run. Now commit the first one, and let the program run again. Did it take both?
+
+You can write this as a test too, with two connections. It needs no luck, because you choose the order.
+
+## Try it yourself
+
+1. In the first model, give out the number and save the order in one step: delete the line `then save`. Does the rule hold? Why don’t all databases do that?
+2. In the last model, let the printer crash: write `actor Printer (may crash, restart resetting paper):`. Is every order still printed? And can one be printed twice?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. Now the orders show up in the order of their numbers. But then only one order could be saved at a time, and all others would have to wait. That is too slow for a busy table.
+2. Rules about “sooner or later” expect too much here: Qedo also tries a printer that crashes and never comes back. Ask with `always possible Printer.printed == {1, 2}`, and the rule holds. The model can’t see that a label is printed twice, because a set has each number only once. It can happen: print, crash, start again, print.
+
+</details>
+
+## Next
+
+[Find what you just saved](just-saved.mdx): what to do when a copy of the database is behind.

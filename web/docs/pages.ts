@@ -286,8 +286,29 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
         label: "On the screen",
         items: ["cases/old-answer", "cases/same-page", "cases/missed-message"],
       },
-      { label: "In the database", items: ["cases/stuck", "cases/old-price", "cases/new-column"] },
-      { label: "Between computers", items: ["cases/charge-twice", "cases/lost-job"] },
+      {
+        label: "In the database",
+        items: [
+          "cases/stuck",
+          "cases/no-connections",
+          "cases/nobody-left",
+          "cases/missed-row",
+          "cases/just-saved",
+          "cases/old-price",
+          "cases/new-column",
+        ],
+      },
+      {
+        label: "Between computers",
+        items: [
+          "cases/charge-twice",
+          "cases/lost-job",
+          "cases/last-seat",
+          "cases/cancel-first",
+          "cases/one-in-charge",
+          "cases/restart",
+        ],
+      },
     ],
   },
   {

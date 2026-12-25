@@ -1,0 +1,235 @@
+---
+slug: /cases/last-seat
+sidebar_label: Don’t sell a seat twice
+---
+
+# Don’t sell a seat twice
+
+**Use this when** somebody can keep a thing for some minutes while they pay: a seat, a hotel room, the last robot in the shop.
+
+**You get** one buyer for each seat, and nobody who pays and gets nothing.
+
+## What happened
+
+There is one seat left for the puppet show. Zoe clicks on it, and it is hers for ten minutes, so that she can pay. She looks for her card. Then her bank is slow.
+
+The ten minutes are over, and the seat is free again. Tim takes it and pays. A moment later, Zoe’s bank says “paid” too. Two people, one seat.
+
+## Make a model of it
+
+```qedo title="seat.qed"
+model "The last seat"
+
+type Name = zoe | tim
+
+var seat: Name or none = none
+var paid: set of Name = {}
+
+actor Guest in Name:
+    process:
+        when seat == none
+        seat = me
+        then pay
+        paid = with(paid, me)
+
+action TimeIsUp:
+    when seat != none and seat not in paid
+    seat = none
+
+done when len(paid) > 0
+
+expect "one seat is paid once": always len(paid) <= 1
+expect "somebody gets the seat": possible len(paid) == 1
+```
+
+- `actor Guest in Name` makes one guest for each name, and `me` is the one who takes the step.
+- `seat` is who has the seat at the moment, or `none`.
+- `paid` is the set of everybody who has paid, and `with` adds one to it.
+- `TimeIsUp` can happen at any moment while somebody hasn’t paid yet. A model doesn’t count minutes: ten minutes can always be too short.
+
+<div className="story">
+
+```text
+✗ "one seat is paid once" fails after 5 steps:
+  0. initial state: seat = none, paid = {}, Guest[zoe] is at start, Guest[tim] is at start
+  1. Guest[zoe] ran step start: seat = zoe, Guest[zoe] is at pay
+  2. TimeIsUp: seat = none
+  3. Guest[zoe] ran step pay: paid = {zoe}, Guest[zoe] is done
+  4. Guest[tim] ran step start: seat = tim, Guest[tim] is at pay
+  5. Guest[tim] ran step pay: paid = {zoe, tim}, Guest[tim] is done
+```
+
+</div>
+
+Nobody looked at the clock before the money was taken.
+
+## Look again before you pay?
+
+So look whether the seat is still yours, and only then pay:
+
+```qedo title="seat.qed" {12-14}
+model "The last seat"
+
+type Name = zoe | tim
+
+var seat: Name or none = none
+var paid: set of Name = {}
+
+actor Guest in Name:
+    process:
+        when seat == none
+        seat = me
+        then look
+        if seat != me:
+            stop
+        then pay
+        paid = with(paid, me)
+
+action TimeIsUp:
+    when seat != none and seat not in paid
+    seat = none
+
+done when len(paid) > 0
+
+expect "one seat is paid once": always len(paid) <= 1
+expect "somebody gets the seat": possible len(paid) == 1
+```
+
+`stop` ends the process of this guest: they don’t pay.
+
+<div className="story">
+
+```text
+✗ "one seat is paid once" fails after 7 steps:
+  0. initial state: seat = none, paid = {}, Guest[zoe] is at start, Guest[tim] is at start
+  1. Guest[zoe] ran step start: seat = zoe, Guest[zoe] is at look
+  2. Guest[zoe] ran step look: Guest[zoe] is at pay
+  3. TimeIsUp: seat = none
+  4. Guest[zoe] ran step pay: paid = {zoe}, Guest[zoe] is done
+  5. Guest[tim] ran step start: seat = tim, Guest[tim] is at look
+  6. Guest[tim] ran step look: Guest[tim] is at pay
+  7. Guest[tim] ran step pay: paid = {zoe, tim}, Guest[tim] is done
+```
+
+</div>
+
+It is the same story, only a bit rarer. Zoe looked, and the seat was hers. But the time ran out between the look and the payment. The bank is another computer, so you can’t look and pay in one step.
+
+## The fix: hold the money first
+
+Most card payments can be made in two parts. First the bank **holds** the money: it is still Zoe’s, but she can’t spend it on anything else. Later the shop **takes** it, or gives it back.
+
+Now the order can be: hold the money, mark the seat as sold, take the money. In the middle there is a single step in our own database. It asks “is the seat still mine?” and marks it as sold, both at once. And `may crash` shows that it still works when somebody stops halfway:
+
+```qedo title="seat.qed" {6-7,10,14-18,20-25,28,31-35,37-38}
+model "The last seat"
+
+type Name = zoe | tim
+
+var seat: Name or none = none
+var sold: bool = false
+var held: set of Name = {}
+var paid: set of Name = {}
+
+actor Guest in Name (may crash):
+    process:
+        when seat == none
+        seat = me
+        then hold_money
+        held = with(held, me)
+        then take_seat
+        if seat == me:
+            sold = true
+
+action Settle:
+    pick g from held
+    when seat != g or sold
+    if seat == g:
+        paid = with(paid, g)
+    held = without(held, g)
+
+action TimeIsUp:
+    when seat != none and not sold
+    seat = none
+
+expect "one seat is paid once": always len(paid) <= 1
+expect "a sold seat gets paid": always possible (sold implies len(paid) == 1)
+expect "nobody pays for nothing": always (all n in paid: seat == n and sold)
+expect "money is not held for ever": always possible held == {}
+expect "somebody gets the seat": possible len(paid) == 1
+
+check:
+    deadlock off
+```
+
+- `Settle` is a job that runs again and again. It looks at all held money (`pick g from held` takes any one of it). If the seat was sold to this guest, it takes the money. If they lost the seat, it gives the money back. While the seat is still kept for them, it waits.
+- `A implies B` means: if A is true, then B must be true too.
+- `all n in paid: …` means that it is true for everybody who has paid. `without` takes one out of a set.
+- `always possible` means that from everywhere, there is still a way to it. So a crash never leaves something that nobody can clean up.
+- `deadlock off` is there because everything is allowed to end here, also with an empty seat.
+
+<div className="story">
+
+```text
+✓ "one seat is paid once" holds
+✓ "a sold seat gets paid" holds
+✓ "nobody pays for nothing" holds
+✓ "money is not held for ever" holds
+```
+
+</div>
+
+## In your code
+
+Each row of `seats` is `free`, `held` or `sold`. This is for PostgreSQL:
+
+```sql
+-- Zoe clicks. Her reservation has the number 81:
+UPDATE seats SET state = 'held', reservation = 81, held_until = now() + interval '10 minutes'
+WHERE id = 12 AND state = 'free';
+
+-- The bank holds the money:
+UPDATE seats SET state = 'sold'
+WHERE id = 12 AND state = 'held' AND reservation = 81;
+
+-- A job, once a minute:
+UPDATE seats SET state = 'free', reservation = NULL
+WHERE state = 'held' AND held_until < now();
+```
+
+Each time, look how many rows were changed. If the second one changes none, look at the row. Is the seat `sold` to reservation 81? Then it was done before, for example because the bank called twice. Otherwise Zoe has lost the seat, and she gets her money back.
+
+- **Write down the reservation, not just the customer.** Zoe may lose the seat and then take it again. An old payment must not count for the new reservation.
+- **Save each reservation in a table of its own,** before you ask the bank. The row of the seat forgets it when the time is up. But after a crash, your job must still know where money may be held.
+- **Send a key with each call to the bank,** because the job may call twice. See [Don’t charge twice](charge-twice.mdx#in-your-code).
+- **Use one clock,** the one of the database. The clocks of two servers are never quite the same.
+- **Taking the money can fail,** even if it was held, and banks don’t hold it for ever. So take it soon, and decide what happens with the seat if it doesn’t work.
+- **Not every way to pay can hold money.** Then don’t free the seat while a payment is running, or pay the money back if the seat is gone.
+
+## Check your code
+
+You need a make-believe bank that waits until your test tells it to go on. Then play the story from above:
+
+1. Zoe takes the seat and pays. The bank waits.
+2. Set `held_until` to a time in the past, and run the job that frees seats.
+3. Tim takes the seat and pays, and the bank answers him.
+4. Let the bank answer Zoe, and run the job that settles the money.
+
+Tim must have the seat, and the bank must have given Zoe’s money back.
+
+## Try it yourself
+
+1. In the last model, let the guest mark the seat as sold without looking: delete the line `if seat == me:`, and take away the four extra spaces before `sold = true`. Which rule fails, and how?
+2. In the last model, delete the action `TimeIsUp`. Which rule fails? What does that mean for the guest?
+
+<details>
+<summary>Answers</summary>
+
+1. “a sold seat gets paid”. The time is up, and then Zoe marks the seat as sold although it isn’t hers any more. If nobody else comes, it is sold to nobody, and nobody pays for it.
+2. “money is not held for ever”. If something crashes after Zoe’s money was held, nobody ever gives it back. The seat stays taken too.
+
+</details>
+
+## Next
+
+[Cancel an order that isn’t there yet](cancel-first.mdx): what to do when two messages change places.

@@ -1,0 +1,165 @@
+---
+slug: /cases/cancel-first
+sidebar_label: Cancel comes first
+---
+
+# Cancel an order that isn’t there yet
+
+**Use this when** another computer tells you what happened, one message at a time: orders and cancels, or a payment company that calls your server (a **webhook**).
+
+**You get** the right ending, whichever message comes first.
+
+## What happened
+
+Zoe orders a pizza. A second later she changes her mind and cancels it. The kitchen gets the cancel first. “Cancel what?” it says, and throws the message away. Then the order arrives, and the kitchen bakes a pizza that nobody wants.
+
+How can that be? The first message got lost on the way, so it was sent again a bit later. Or two servers handled the two messages, and one of them was slower.
+
+## Make a model of it
+
+```qedo title="pizza.qed"
+model "A pizza"
+
+type Letter = Order | Cancel
+
+channel to_kitchen: Letter max 2 (reorder)
+
+actor Guest:
+    process:
+        send Order on to_kitchen
+        then change_mind
+        send Cancel on to_kitchen
+
+actor Kitchen:
+    var bakes: bool = false
+
+    on Order from to_kitchen:
+        bakes = true
+
+    on Cancel from to_kitchen:
+        bakes = false
+
+done when Guest is done and len(to_kitchen) == 0
+
+expect "a pizza can be baked": possible Kitchen.bakes
+expect "a cancelled pizza is not baked": always (Guest is done and len(to_kitchen) == 0 implies not Kitchen.bakes)
+```
+
+- `(reorder)` means that messages can arrive in another order than they were sent.
+- `Guest is done and len(to_kitchen) == 0` means that everything was sent and has arrived. `A implies B` means: if A is true, then B must be true too. So the rule only looks at the end of the story.
+- The other rule asks whether a pizza can be baked at all. A kitchen that never bakes would easily keep the rule “a cancelled pizza is not baked”.
+
+<div className="story">
+
+```text
+✗ "a cancelled pizza is not baked" fails after 4 steps:
+  0. initial state: Guest is at start, Kitchen.bakes = false, to_kitchen = []
+  1. Guest ran step start, sent Order: Guest is at change_mind, to_kitchen = [Order]
+  2. Guest ran step change_mind, sent Cancel: Guest is done, to_kitchen = [Order, Cancel]
+  3. Kitchen received Cancel: to_kitchen = [Order]
+  4. Kitchen received Order: Kitchen.bakes = true, to_kitchen = []
+```
+
+</div>
+
+Each message on its own was handled well. Only the order was a surprise.
+
+## The fix: remember the cancel
+
+Don’t throw away a cancel for an order that you don’t know. Write it down:
+
+```qedo title="pizza.qed" {15,18-19,22}
+model "A pizza"
+
+type Letter = Order | Cancel
+
+channel to_kitchen: Letter max 2 (reorder)
+
+actor Guest:
+    process:
+        send Order on to_kitchen
+        then change_mind
+        send Cancel on to_kitchen
+
+actor Kitchen:
+    var bakes: bool = false
+    var cancelled: bool = false
+
+    on Order from to_kitchen:
+        if not cancelled:
+            bakes = true
+
+    on Cancel from to_kitchen:
+        cancelled = true
+        bakes = false
+
+done when Guest is done and len(to_kitchen) == 0
+
+expect "a pizza can be baked": possible Kitchen.bakes
+expect "a cancelled pizza is not baked": always (Guest is done and len(to_kitchen) == 0 implies not Kitchen.bakes)
+```
+
+<div className="story">
+
+```text
+✓ "a cancelled pizza is not baked" holds
+```
+
+</div>
+
+If the order comes later, the kitchen sees the note and doesn’t bake.
+
+## In your code
+
+One row for each order is enough. Whichever message comes first makes the row. This is for PostgreSQL:
+
+```sql
+-- "Cancel order 17" arrives:
+INSERT INTO orders (id, state) VALUES (17, 'cancelled')
+  ON CONFLICT (id) DO UPDATE SET state = 'cancelled' WHERE orders.state = 'waiting';
+
+-- "Order 17" arrives:
+INSERT INTO orders (id, state) VALUES (17, 'waiting')
+  ON CONFLICT (id) DO NOTHING;
+
+-- The cook looks for waiting orders, and takes order 17:
+UPDATE orders SET state = 'in_oven' WHERE id = 17 AND state = 'waiting';
+```
+
+The cook bakes only if the last one changed a row. So a cancel stops the pizza until the moment when it goes into the oven. And if the same order [arrives twice](charge-twice.mdx), nothing happens the second time.
+
+- **The cook can stop halfway too,** with a pizza that is marked but not baked. [Don’t lose a job](lost-job.mdx) is about that.
+- **Keep the note long enough:** longer than any message can be late. Many senders try again for days.
+- **A new order needs a new number.** If Zoe orders again with the number 17, the old note stops her pizza.
+- **More than two kinds of messages?** If something can change many times, such as an address, let the sender put a number on each change. Keep the number of the last change that you know, and ignore everything older. If there is no number, use the message only as a bell: ask the sender how it is **now**.
+- **A queue that keeps the order** helps only if all messages about one order go the same way, with one worker for them. And ask what it does when a message fails: if it goes to the back of the queue, the order is lost again.
+- **A cancel can get lost.** No note helps then. The sender must try again until you have said “got it”.
+- **Is the pizza in the oven already?** Then the cancel changes no row, and it is too late. You have to pay the money back or say no. That is another problem, and [the list](which.md) has a row for it.
+
+## Check your code
+
+Two small tests are enough, because you decide which message comes first:
+
+1. Send the cancel for order 17, and then order 17. No pizza may be baked.
+2. Send order 18, and then the cancel for it, before the cook looks. No pizza may be baked.
+
+Also send each message a second time, at the end. Nothing may change.
+
+## Try it yourself
+
+1. In the first model, delete `(reorder)`. Does the rule hold now?
+2. In the model of [the fix](#the-fix-remember-the-cancel), write `(reorder, lossy)`, so that messages can also get lost. What happens?
+3. In the model of [the fix](#the-fix-remember-the-cancel), write `(reorder, duplicate)`, so that messages can arrive twice. Does it still work?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. If messages always came in the right order, the simple kitchen would be good enough.
+2. The rule fails. The order arrives and the cancel gets lost, so the kitchen bakes. It can’t remember what it never heard.
+3. Yes. A second cancel changes nothing, and after a cancel no order counts any more.
+
+</details>
+
+## Next
+
+[Only one in charge](one-in-charge.mdx): what to do when a slow server thinks that it is still its turn.

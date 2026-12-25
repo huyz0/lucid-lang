@@ -1,0 +1,239 @@
+---
+slug: /cases/restart
+sidebar_label: Restart without lost requests
+---
+
+# Restart without losing requests
+
+**Use this when** you put a new version of your program on the servers while people are using it.
+
+**You get** a restart that nobody notices.
+
+## What happened
+
+The shop has several servers. In front of them stands a **load balancer**: it takes each request and gives it to one of the servers. For an update, one server after the other stops, and starts again with the new version.
+
+Every time the shop is updated, a few customers see an error page. It is only a few, so nobody looks into it.
+
+## Make a model of it
+
+We look at one old server that has to stop:
+
+```qedo title="restart.qed"
+model "A new version"
+
+var sends_here: bool = true
+var open: bool = true
+var inside: 0..1 = 0
+var lost: bool = false
+
+action Ask (unfair):
+    when sends_here and inside == 0
+    if open:
+        inside = 1
+    else:
+        lost = true
+
+action Answer:
+    when inside == 1 and not (Server is done)
+    inside = 0
+
+action Notice:
+    when not open
+    sends_here = false
+
+actor Server:
+    process:
+        open = false
+        if inside == 1:
+            lost = true
+
+done when Server is done
+
+expect "every question gets an answer": always not lost
+expect "the old server stops": eventually Server is done
+```
+
+- `sends_here` says whether the load balancer still sends requests to this server. It stops only after it has noticed that the server is closed (`Notice`).
+- `inside` counts the requests that the server is working on. One is enough for this story.
+- `(unfair)` means that `Ask` may happen, but doesn’t have to. Nobody promises that another customer comes.
+- `eventually Server is done` means that sooner or later, the server has stopped.
+
+<div className="story">
+
+```text
+✗ "every question gets an answer" fails after 2 steps:
+  0. initial state: sends_here = true, open = true, inside = 0, lost = false, Server is at start
+  1. Ask: inside = 1
+  2. Server ran step start: open = false, lost = true, Server is done
+```
+
+</div>
+
+The server stopped in the middle of a request. That customer never gets an answer.
+
+## Finish the work first?
+
+So the server closes its door, finishes what it has begun, and only then stops:
+
+```qedo title="restart.qed" {26-27}
+model "A new version"
+
+var sends_here: bool = true
+var open: bool = true
+var inside: 0..1 = 0
+var lost: bool = false
+
+action Ask (unfair):
+    when sends_here and inside == 0
+    if open:
+        inside = 1
+    else:
+        lost = true
+
+action Answer:
+    when inside == 1 and not (Server is done)
+    inside = 0
+
+action Notice:
+    when not open
+    sends_here = false
+
+actor Server:
+    process:
+        open = false
+        then finish
+        when inside == 0
+
+done when Server is done
+
+expect "every question gets an answer": always not lost
+expect "the old server stops": eventually Server is done
+```
+
+<div className="story">
+
+```text
+✗ "every question gets an answer" fails after 2 steps:
+  0. initial state: sends_here = true, open = true, inside = 0, lost = false, Server is at start
+  1. Server ran step start: open = false, Server is at finish
+  2. Ask: lost = true
+```
+
+</div>
+
+The door is closed, but the load balancer doesn’t know it yet. It sends one more customer, and they stand before a closed door.
+
+## The fix: say it first, close later
+
+Do it as a shop does in the evening. First put up the sign “We are closing”. Wait until nobody comes any more. Then close the door, and serve everybody who is still inside:
+
+```qedo title="restart.qed" {5,21,26-28}
+model "A new version"
+
+var sends_here: bool = true
+var open: bool = true
+var leaving: bool = false
+var inside: 0..1 = 0
+var lost: bool = false
+
+action Ask (unfair):
+    when sends_here and inside == 0
+    if open:
+        inside = 1
+    else:
+        lost = true
+
+action Answer:
+    when inside == 1 and not (Server is done)
+    inside = 0
+
+action Notice:
+    when leaving
+    sends_here = false
+
+actor Server:
+    process:
+        leaving = true
+        then close
+        when not sends_here
+        open = false
+        then finish
+        when inside == 0
+
+done when Server is done
+
+expect "every question gets an answer": always not lost
+expect "the old server stops": eventually Server is done
+```
+
+<div className="story">
+
+```text
+✓ "every question gets an answer" holds
+✓ "the old server stops" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+## In your code
+
+This is a server in JavaScript, for Node:
+
+```js
+import http from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+
+let leaving = false;
+
+const server = http.createServer((request, response) => {
+  if (request.url === "/ready") {
+    response.statusCode = leaving ? 503 : 200; // The sign on the door.
+    response.end();
+    return;
+  }
+  if (leaving) response.setHeader("Connection", "close");
+  answer(request, response); // Your own work.
+});
+
+server.listen(8080);
+
+process.once("SIGTERM", async () => {
+  leaving = true;
+  await sleep(15_000); // The load balancer notices.
+  server.close(() => process.exit(0)); // Closes the door, and waits for the last answer.
+});
+```
+
+`SIGTERM` is the signal that asks a program to stop. The load balancer asks for `/ready` every few seconds, and 503 means “not any more”.
+
+- **How long is the wait?** In the model, the server sees that nobody comes any more. A real server can’t see that, so it waits for a fixed time. Measure how long your load balancer needs, and take a bit more, because a request may still be on its way.
+- **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself.
+- **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together.
+- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each last answer.
+- **Start the new server first,** and wait until it is ready. Else the others have too much to do.
+- **Long work needs its own plan.** A big upload, a chat or a job in the background can take longer than you want to wait. Put it aside so that another server can go on, as in [Don’t lose a job](lost-job.mdx).
+- **A crash asks nobody.** Requests can always get lost, so let the other side try again, and make that safe: [Don’t charge twice](charge-twice.mdx).
+
+## Check your code
+
+Try it for real. Start your servers with the load balancer in front, and let a small program send requests all the time, also slow ones. Restart one server after the other, and count the errors. There should be none. Then take out the wait and look whether your test finds the mistake. If it doesn’t, it may not send enough requests. Or your load balancer quietly tries the next server when a door is closed. That helps, but it can’t save a request that a server has already begun.
+
+## Try it yourself
+
+1. In the last model, delete the line `when not sends_here`. What does that stand for in a real server?
+2. In the last model, delete the action `Notice`. Which rule fails, and what does it tell you?
+
+<details>
+<summary>Answers</summary>
+
+1. The server puts up the sign, but doesn’t wait, or not long enough. The rule “every question gets an answer” fails again: a customer comes to the closed door.
+2. “the old server stops”. If the load balancer never notices the sign, the server waits for ever. That is why a real one waits only for a fixed time.
+
+</details>
+
+## Next
+
+These were the practical cases. [Which problem do you have?](which.md) lists more, with the place to look.

@@ -1,0 +1,137 @@
+---
+slug: /cases/no-connections
+sidebar_label: Don’t run out of connections
+---
+
+# Don’t run out of connections
+
+**Use this when** your program borrows things from a shared place and gives them back: database connections, threads, workers.
+
+**You get** requests that never wait for each other in a circle, also on a very busy day.
+
+## What happened
+
+Opening a connection to a database is slow. So a program opens a few of them and keeps them in a **pool**. Each request borrows one and gives it back.
+
+The shop runs well for months. Then comes the day of the big sale, and suddenly nothing moves. The database has nothing to do. But every request in the shop waits for a connection.
+
+## Make a model of it
+
+One request reads the order. While it does that, a helper function writes a line into the history, and borrows a connection of its own:
+
+```qedo title="shop.qed"
+model "Two connections"
+
+var free: 0..2 = 2
+
+actor Request count 2:
+    process:
+        when free > 0
+        free -= 1
+        then take_another
+        when free > 0
+        free -= 1
+        then answer
+        free += 2
+
+expect "every request gets an answer": eventually (all r in Request: r is done)
+```
+
+- `free` counts the connections in the pool. `when free > 0` waits until there is one.
+- `actor Request count 2` makes two requests, which run at the same time.
+- `eventually (all r in Request: r is done)` means that sooner or later, every request has finished.
+
+<div className="story">
+
+```text
+✗ no deadlock fails after 2 steps:
+  0. initial state: free = 2, Request[1] is at start, Request[2] is at start
+  1. Request[1] ran step start: free = 1, Request[1] is at take_another
+  2. Request[2] ran step start: free = 0, Request[2] is at take_another
+  no step is possible here, and this is not a finished state
+```
+
+</div>
+
+Each request holds one connection and waits for a second. Nobody gives one back, because nobody can finish. It is a [deadlock](stuck.mdx), but with a twist: there, a fixed order was the fix. Here it doesn’t help, because all connections are alike.
+
+On a quiet day, one request at a time comes along, and all is well. That is why nobody saw it in a test.
+
+## The fix: one connection is enough
+
+Give the helper function the connection that the request already has:
+
+```qedo title="shop.qed" {10}
+model "Two connections"
+
+var free: 0..2 = 2
+
+actor Request count 2:
+    process:
+        when free > 0
+        free -= 1
+        then answer
+        free += 1
+
+expect "every request gets an answer": eventually (all r in Request: r is done)
+```
+
+<div className="story">
+
+```text
+✓ "every request gets an answer" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Whoever has a connection now also has everything they need. So they finish, and give it back.
+
+## In your code
+
+Look for places that borrow a second connection. They hide well:
+
+- **A helper function** that opens its own connection. Hand it the one that you have.
+- **A new transaction inside a transaction.** Some frameworks have a switch for this, such as `REQUIRES_NEW` in Spring. It borrows a second connection while the first one waits.
+- **Data that is loaded late,** when you first touch it, from a place outside your transaction.
+
+If you really need two, give the first one back before you borrow the second.
+
+- **A bigger pool** helps for now. If at most 10 requests run at the same time, and each needs 2 connections, then 11 are enough: 10 × (2 − 1) + 1. One of them can always finish. But count all of them, also the jobs in the background, and ask what happens on the next big day.
+- **Always give it back,** also after an error. Use what your language has for this: `defer`, `finally`, `with`, `try (…)`.
+- **Don’t hold a connection while you wait** for another company’s server. When they are slow, your pool runs empty.
+- **Many pools give up** after some seconds. Then you don’t see a standstill, but many errors about a time limit. The cause is the same.
+
+## Check your code
+
+You don’t need a busy day. Set the size of the pool to **1** in your tests. Then a single request that needs two connections waits for itself, every time. Give the pool a short time limit, so that the test fails and doesn’t hang.
+
+## Try it yourself
+
+1. In the first model, make the pool bigger: 3 in place of 2, in both places. Then also let 3 requests run. How big must the pool be now?
+2. In the first model, let each request give its first connection back before it takes another one. What do you have to change?
+
+<details>
+<summary>Answers</summary>
+
+1. With 2 requests and 3 connections, the rule holds. With 3 requests it fails again, and 4 connections are enough: 3 × (2 − 1) + 1.
+2. Add a step after the first one, and give back only one at the end. The rule holds:
+
+   ```qedo
+   when free > 0
+   free -= 1
+   then give_back
+   free += 1
+   then take_another
+   when free > 0
+   free -= 1
+   then answer
+   free += 1
+   ```
+
+</details>
+
+## Next
+
+[Keep the last admin](nobody-left.mdx): what to do when two people leave at the same moment.
