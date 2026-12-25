@@ -291,18 +291,34 @@ fn a_translator_can_be_named_or_found_on_the_path() {
 #[test]
 fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     let dir = Dir::new("builtin");
-    // Stands for the Go toolchain: `go build -o <tool> .`
+    // Stands for the Go on the `PATH` and that of the code, if it is another one:
+    // `go env GOVERSION …` in the folder of the code and `go build … -o <tool> .`
     dir.script(
         "bin/go",
-        r#"[ "$1 $2 $4" = "build -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
-echo build >> "$LOG"
-printf '#!/bin/sh\ncat right.json\n' > "$3"
-chmod +x "$3""#,
+        r#"if [ "$*" = "env GOVERSION GOROOT GOHOSTOS GOHOSTARCH" ] && [ "$PWD" = "$CODE_DIR" ]; then
+    printf '%s\n' "${CODE:-go1.30.1}" "$ROOT/${CODE_ROOT:-${CODE:-.}}" linux riscv64
+    exit
+fi
+[ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
+[ "$GOWORK $GOOS $GOARCH $GO111MODULE $GOTOOLCHAIN" = "off linux riscv64 on auto" ] || exit 9
+[ "$0" -ef "$GOROOT/bin/go" ] || exit 9
+echo "$0" >> "$LOG"
+printf '#!/bin/sh\ncat right.json\n' > "$4"
+chmod +x "$4""#,
     );
     let log = dir.path("log");
     let prove = || {
         let mut c = dir.prove(&["--lower"]);
-        c.env("PATH", dir.search()).env("LOG", &log);
+        c.env("PATH", dir.search())
+            .env("LOG", &log)
+            .env("ROOT", dir.path(""))
+            .env("CODE_DIR", &dir.0)
+            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
+            .envs([
+                ("GO111MODULE", "off"),
+                ("GOTOOLCHAIN", "go1.9+auto"),
+                ("GOROOT", "old"),
+            ]);
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
@@ -313,6 +329,18 @@ chmod +x "$3""#,
     );
     assert!(text.contains(PROVED), "{text}");
     assert!(!run(&mut prove(), 0).contains("building"));
+    assert_eq!(builds(), 1);
+    // The folder of the code counts, not the way or the link to it.
+    use std::os::unix::fs::symlink;
+    let [link, other] = ["link", "other"].map(|name| dir.path(name));
+    symlink(&dir.0, &link).unwrap();
+    fs::create_dir(&other).unwrap();
+    for file in ["acc.qed", "acc.go", "right.json"] {
+        symlink(dir.path(file), other.join(file)).unwrap();
+    }
+    for from in [link, other] {
+        run(prove().current_dir(&from).env("PWD", &from), 0);
+    }
     assert_eq!(builds(), 1);
 
     let built = |base: &Path| {
@@ -356,12 +384,32 @@ chmod +x "$3""#,
         run(c.env(key, dir.path(key)), 0);
         built(&dir.path(key).join(below));
     }
+    // One of an old Go cannot read the library of a newer one. The code can ask
+    // for another Go than the usual one, which then has to build it.
+    let script = fs::read_to_string(dir.path("bin/go")).unwrap();
+    // With a GOROOT in the environment, the version can be that of another one.
+    for (key, code) in [
+        ("CODE", "go1.31rc1"),
+        ("CODE", "devel go1.32-a1b2 X:nojsonv2"),
+        ("CODE_ROOT", "other"),
+    ] {
+        let own = format!("{code}/bin/go");
+        dir.script(&own, script.split_once('\n').unwrap().1);
+        let again = || run(prove().env(key, code), 0);
+        assert!(again().contains("building the Go translator"), "{code}");
+        assert!(!again().contains("building"), "{code}");
+        let log = fs::read_to_string(&log).unwrap();
+        assert!(log.lines().last().unwrap().ends_with(&own), "{log}");
+    }
     let mut c = prove();
     clear(&mut c);
     assert!(run(&mut c, 2).contains("set QEDO_CACHE to a writable directory"));
     let text = run(prove().env("QEDO_CACHE", dir.path("log")), 2);
     assert!(text.contains("UNSUPPORTED Acc take: "), "{text}");
 
+    dir.script("bin/go", "echo go1.30.1");
+    let text = run(&mut prove(), 2);
+    assert!(text.contains("go env: unexpected answer"), "{text}");
     dir.script("bin/go", "echo no network >&2; exit 1");
     let text = run(prove().env("QEDO_CACHE", dir.path("empty")), 2);
     assert!(
@@ -373,13 +421,13 @@ chmod +x "$3""#,
 #[test]
 fn the_built_in_jvm_translator_runs_from_its_class_files() {
     let dir = Dir::new("jvm");
-    // Stands for the JDK: `javac -d <classes> Lower.java` and
+    // Stands for the JDK: `javac --release 17 -d <classes> Lower.java` and
     // `java -cp <classes> Lower <source> <type> <method>`.
     dir.script(
         "bin/javac",
-        r#"[ "$1 $3" = "-d Lower.java" ] && [ -s Lower.java ] || exit 9
+        r#"[ "$1 $2 $3 $5" = "--release 17 -d Lower.java" ] && [ -s Lower.java ] || exit 9
 echo build >> "$LOG"
-mkdir "$2""#,
+mkdir "$4""#,
     );
     dir.script(
         "bin/java",
@@ -424,7 +472,7 @@ fn two_first_uses_can_build_a_translator_at_once() {
         "{text}"
     );
     // Another process finishes first.
-    dir.script("bin/javac", r#"mkdir "$2" lower && touch lower/other"#);
+    dir.script("bin/javac", r#"mkdir "$4" lower && touch lower/other"#);
     let text = run(&mut ask(), 0);
     assert!(text.contains(PROVED), "{text}");
 }
