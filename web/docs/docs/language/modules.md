@@ -185,7 +185,7 @@ Some words are planned, but Qedo doesn’t know them yet, and gives an error if 
 | Not yet        | What it is meant for                             | What you can do now                                                         |
 | -------------- | ------------------------------------------------ | --------------------------------------------------------------------------- |
 | `sync` channel | sender and receiver meet in one step             | one action that changes both sides                                          |
-| `defer`        | leave a message for later                        | a [`reorder`](../messaging.md#channels) channel, or store it in a variable  |
+| `defer`        | leave a message for later                        | a [`reorder`](../messaging.md#reorder) channel, or store it in a variable   |
 | `urgent`       | something that has to happen before time goes on | nothing does the same. `when` can hold back other actions, but not the time |
 | `state` blocks | group what an actor does by the state it is in   | a variable with [a few choices](types.md#enum), and `when` lines            |
 | `pause when`   | stop a simulation at a certain moment            | a rule such as `never jar == 1`. Qedo shows how it comes to that.           |

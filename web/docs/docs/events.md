@@ -175,12 +175,13 @@ action Bake:
     jar = 2
 ```
 
-| Rule                                                         | Result  | In words                           |
-| ------------------------------------------------------------ | ------- | ---------------------------------- |
-| `for each k in Kid: never (k.Eat then, without Bake, k.Eat)` | ✗ fails | the same kid can take both cookies |
-| `never (Kid.Eat then immediately Kid.Eat)`                   | ✗ fails | two are eaten in a row, by anybody |
+| Rule                                                         | Result  | In words                             |
+| ------------------------------------------------------------ | ------- | ------------------------------------ |
+| `for each k in Kid: never (k.Eat then, without Bake, k.Eat)` | ✗ fails | the same kid can take both cookies   |
+| `never (Kid.Eat then immediately Kid.Eat)`                   | ✗ fails | two are eaten in a row, by anybody   |
+| `never (Kid[k].Eat then Kid[k].Eat)`                         | ✗ error | `k` is not known in the second event |
 
-**Watch out:** a name that you make in one event is not known in the next one. `Kid[k].Eat then Kid[k].Eat` is an error. It works the same way with what is in a message: `for each n in 1..2: never (Baker receives Order(n: n) then Baker receives Order(n: n))`.
+**Watch out:** a name that you make in one event is not known in the next one. It works the same way with what is in a message: `for each n in 1..2: never (Baker receives Order(n: n) then Baker receives Order(n: n))`.
 
 ## A story that can happen: `scenario` {#scenarios}
 
@@ -324,9 +325,16 @@ monitor "she gets something":
 ```text
 ✓ "she gets something: too many cookies" holds
 ✗ "she gets something (not pending forever)" fails after 6 steps (a run that repeats forever):
+  0. initial state: jar = 2, hungry = false, waiting (monitor) = false
+  1. GetHungry: hungry = true, waiting (monitor) = true
+  2. Eat: jar = 1, hungry = false, waiting (monitor) = false
+  3. GetHungry: hungry = true, waiting (monitor) = true
+  4. Eat: jar = 0, hungry = false, waiting (monitor) = false
+  5. GetHungry: hungry = true, waiting (monitor) = true
+  6. nothing more happens (the run stays here) (back to step 5; repeats forever)
 ```
 
-**Pending** means that something is still open. Ana waits, the jar is empty, and Grandma may stay away, because [`Bake` is `(unfair)`](properties.md#fairness-what-liveness-assumes). So the monitor waits for ever.
+**Pending** means that something is still open. Ana waits, the jar is empty, and whoever bakes may stay away, because [`Bake` is `(unfair)`](properties.md#fairness-what-liveness-assumes). So the monitor waits for ever.
 
 If you can say it with `leads to`, do that: `hungry leads to not hungry` is shorter. Use a monitor when you would have to count, or to remember who did what.
 

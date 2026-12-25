@@ -40,6 +40,7 @@ expect "Grandma gets both": eventually Grandma.to_bake == 2 and Grandma.thanked
 ```
 
 - `type Letter` lists the letters that one can write. This is a [type with details](language/types.md#union): `Please` says how many cookies.
+- `process` lists what Ana does, one step after another. `then` ends a step, and `say_thanks` is the name of the next one. [Processes](language/actors.md#processes) explains that.
 - `channel post: Letter max 2` is the mailbox. Its name is `post`, only letters fit into it, and it has room for two.
 - `send` puts a letter in.
 - `on Please(cookies: n) from post:` says what Grandma does when such a letter comes. `n` is the number in it.
@@ -52,7 +53,7 @@ For simple messages, any small type will do: `channel post: 1..3 max 2` carries 
 
 `max 2` means that two messages can be on their way. If a third one is sent, that step has to wait until there is room.
 
-Start with a small number. Each message on its way makes more states for Qedo to try. Most mistakes show up with one or two.
+Start with a small number. Each message on its way makes more states for Qedo to try. Most mistakes show up with two. With `max 1`, some of the [options](#channel-options) below can’t do anything.
 
 ### One mailbox for each copy: `per` {#per}
 
@@ -93,18 +94,18 @@ expect "all go to sleep": eventually all k in Kid: k.asleep
 
 Without an option, a channel is like a good pipe: nothing gets lost, and what goes in first comes out first. Real networks are not like that. Add what can happen to yours in parentheses, with commas between:
 
-| Option           | What can happen                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------- |
-| none, or `fifo`  | Nothing bad. The first one in is the first one out.                                 |
-| `reorder`        | Any message can come out next.                                                      |
-| `lossy`          | A message can get lost. But one that is sent again and again gets through some day. |
-| `unfair loss`    | A message can get lost, even every time.                                            |
-| `duplicate`      | A message can arrive two times, or more often.                                      |
-| `drop when full` | If the mailbox is full, a new message is thrown away, and the sender doesn’t wait.  |
+| Option           | What can happen                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| none, or `fifo`  | Nothing bad. The first one in is the first one out.                                                       |
+| `reorder`        | Any message can come out next.                                                                            |
+| `lossy`          | A message can get lost. But if somebody sends again and again, [something gets through](#lossy) some day. |
+| `unfair loss`    | A message can get lost, even every time.                                                                  |
+| `duplicate`      | A message can arrive two times, or more often.                                                            |
+| `drop when full` | If the mailbox is full, a new message is thrown away, and the sender doesn’t wait.                        |
 
-An option only says what **can** happen. Qedo still also tries the stories in which all goes well.
+An option only says what **can** happen. No message has to get lost or arrive twice. Qedo still also tries the stories in which all goes well.
 
-**Which ones do I need?** For messages over the internet, begin with `(lossy, reorder, duplicate)`. A connection such as TCP keeps the order and repeats lost parts, so no option is right as long as it stays open. For a queue service, look up what it promises: “at least once” means `duplicate`.
+**Which ones do I need?** For messages over the internet, begin with `max 2 (lossy, reorder, duplicate)`. With `max 1`, there is no room for a second message, so `reorder` and `duplicate` do nothing. A connection such as TCP keeps the order and repeats lost parts, so no option is right as long as it stays open. For a queue service, look up what it promises: “at least once” means `duplicate`.
 
 ### In order: `fifo` {#fifo}
 
@@ -131,7 +132,7 @@ actor Grandma:
 expect "One comes first": never (Grandma receives Two then Grandma receives One)
 ```
 
-This rule holds. In the next example, it doesn’t.
+The rule says: it never happens that `Two` is received, and `One` some time later. Here, `then` joins two [events](events.md#then). This rule holds. In the next example, it doesn’t.
 
 ### In any order: `reorder` {#reorder}
 
@@ -217,7 +218,7 @@ done when Grandma.asked
 expect "Grandma gets the letter": eventually Grandma.asked
 ```
 
-Now the rule holds, because a `lossy` channel doesn’t lose everything for ever. In this small model, Ana can see what Grandma knows. In a real one, Grandma has to answer, and that answer can get lost too. [Talking to each other](learn/talk.mdx) shows how that goes.
+Now the rule holds. A `lossy` channel promises something to each `on`: if letters for it are sent again and again, it gets one of them some day. It doesn’t promise which one. If Ana sends other letters too, that `on` may always get those. In this small model, Ana can see what Grandma knows. In a real one, Grandma has to answer, and that answer can get lost too. [Talking to each other](learn/talk.mdx) shows how that goes.
 
 ### Lost every time: `unfair loss` {#unfair-loss}
 
@@ -352,6 +353,8 @@ actor Grandma:
 done when Ana.wrote and post == []
 ```
 
+**Watch out:** two `send`s in one step need room for both. In a mailbox with `max 1`, that never happens.
+
 Name every field of the message. A message without fields has no parentheses: `send Thanks on post`.
 
 **Watch out:** if the channel is full, the whole step has to wait, not only the line with `send`. If both sides wait for room in the other’s mailbox, both are stuck. Qedo reports that as [a deadlock](properties.md#deadlock-and-termination).
@@ -390,13 +393,14 @@ expect "three cookies": eventually Grandma.baked == 3
 
 What you write in the parentheses says which messages fit:
 
-| In the parentheses | Which messages fit                                   |
-| ------------------ | ---------------------------------------------------- |
-| `cookies: 1`       | only those with a 1                                  |
-| `from: who`        | all. `who` is a new name for what is in the message. |
-| `from: _`          | all. `_` says that you don’t need the value.         |
+| In the parentheses | Which messages fit                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `cookies: 1`       | only those with a 1                                                                 |
+| `from: ana`        | only those from Ana, because `ana` is one of the `Names`                            |
+| `from: who`        | all. `who` is not one of the names, so it is a new name for what is in the message. |
+| `from: _`          | all. `_` says that you don’t need the value.                                        |
 
-You can leave out fields that you don’t need: `on Please(cookies: 1) from post:`. You can start with a `when`, as in an action. As long as it is false, the message stays in the channel.
+You can leave out fields that you don’t need: `on Please(cookies: 1) from post:`. You can start with a `when`, as in an action. As long as it is false, the message stays in the channel. If the channel keeps the order, the later ones wait behind it.
 
 If several copies of an actor read the same channel, any one of them can get the message, but only one does. To let each copy get its own, use [`per`](#per).
 
@@ -439,6 +443,9 @@ expect "Ana can get a yes": possible Ana.happy
 
 - `receive Please(cookies: n) from to_grandma` waits for one kind of message.
 - `receive answer from to_ana` takes any message and calls it `answer`. After that, [`match`](language/actions.md#match) looks at which one it is.
+- `then wait` is important. A step happens as a whole or not at all. Without the `then`, Ana’s question would only go out together with the answer to it, so never.
+
+**Watch out:** the promise of a [`lossy`](#lossy) channel is only for `on`. If a process waits for a message that is sent again and again, write `process (strongly fair):`.
 
 ### Messages that nobody takes: `ignore` {#ignore}
 
@@ -470,10 +477,19 @@ expect "Grandma gets the question": eventually Grandma.asked
   2. nothing more happens (the run stays here) (back to step 1; repeats forever)
 ```
 
+Qedo also names the step that never happened:
+
+```text
+Never happened: Grandma.on Please.
+```
+
 `Hello` lies on top, and Grandma waits for `Please`. Nobody can do anything, so this is also a deadlock:
 
 ```text
 ✗ no deadlock fails after 1 step:
+  0. initial state: Ana is at start, Grandma.asked = false, post = []
+  1. Ana ran step start, sent Hello: Ana is at ask, post = [Hello]
+  no step is possible here, and this is not a finished state
 ```
 
 If she should just throw it away, say so:
@@ -500,9 +516,15 @@ expect "Grandma gets the question": eventually Grandma.asked
 
 You can name several, with commas: `ignore Hello, Thanks`.
 
+**Watch out:**
+
+- `ignore` works only for channels that this actor reads with `on`, not with `receive`.
+- Don’t name a message that also has an `on`. Then it could be thrown away before the `on` gets it.
+- If everybody else has finished, a message that nobody takes is not reported as a deadlock. Look at the line `Never happened` that Qedo prints, or write a rule with `eventually`.
+
 ### Look into the mailbox {#look}
 
-Rules can look at the messages that are on their way. For them, a channel is [a list](language/types.md#list), and the next message to come out is the first one:
+Rules, [monitors](events.md#monitors) and `done when` can look at the messages that are on their way. For them, a channel is [a list](language/types.md#list), and the next message to come out is the first one:
 
 ```qedo
 model "On its way"
@@ -530,7 +552,7 @@ actor Grandma:
 | `possible Please in post`                                 | ✓ holds | the question is on its way at some moment         |
 | `always (post == [] or post[0] != Please or Ana is done)` | ✓ holds | the question comes first only after both are sent |
 
-In a `reorder` channel, the messages have no order. There you can use `in`, `len`, `all`, `some`, `count` and `sum`, but not `post[0]`.
+In a `reorder` channel, the messages have no order. There you can use `in`, `len`, `all`, `some`, `count` and `sum`, but not `post[0]` or `post == []`. Write `len(post) == 0`.
 
 **Watch out:** a step can’t look into a channel. `when len(post) == 0` is an error, because a real sender can’t see it either. If a step needs to know, count in a variable.
 
@@ -577,6 +599,10 @@ There is another answer:
 
 ```text
 ✗ no deadlock fails after 2 steps:
+  0. initial state: spoon = none, Kid[1] is at start, Kid[1] crashed = false, Kid[2] is at start, Kid[2] crashed = false
+  1. Kid[1] crashes: Kid[1] crashed = true
+  2. Kid[2] crashes: Kid[2] crashed = true
+  no step is possible here, and this is not a finished state
 ```
 
 Both kids crash, and then nothing can happen any more. If that is fine for you, say so with [`done when` or `deadlock off`](properties.md#deadlock-and-termination).
@@ -637,7 +663,7 @@ expect "nothing saved gets lost": always Counter.disk >= was Counter.disk
 expect "it can always get done": always possible Counter.disk == 2
 ```
 
-- After a restart, a process begins again at `start`, and [timers](#discrete-time) are off.
+- After a restart, `seen` has its first value again, a process begins again at `start`, and [timers](#discrete-time) are off.
 - `restart resetting` needs `may crash` beside it.
 
 **Watch out:** Qedo never promises a restart, and a program may crash again and again. So `eventually` mostly fails with crashes. Use `always possible`, as here: whatever happened, it can still get done.
@@ -720,7 +746,7 @@ What is 1? That is up to you: a second, a minute, a day. Only the order matters,
 
 ## All of it in one model {#example}
 
-Two clients ask a server for something. Messages get lost and change places, the server crashes, and each client asks again when its timer is over. The last rules say that they can still always finish.
+Two clients ask a server for something. On the way to the server, messages get lost and change places. The server crashes, and each client asks again when its timer is over. Now and then a client also sends `Noise`, which the server throws away. The second rule says that, whatever happened, they can still finish.
 
 ```qedo
 model "Retrying clients"
@@ -760,4 +786,4 @@ expect "a restart forgets": possible (Server.handled == 0 and (some c in Client:
 
 ## Next {#next}
 
-You have seen everything that can be in a model. [Checking models](generated/checking.md) is about what Qedo does with it.
+You have seen nearly everything that can be in a model. What is missing are the settings of a check and the colours of a drawing. [Checking models](generated/checking.md) is about what Qedo does with it.

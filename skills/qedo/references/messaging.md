@@ -15,7 +15,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | --- | --- |
 | (none) / `fifo` | only the head message can be delivered |
 | `reorder` | any message can be delivered |
-| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: a message sent again and again is eventually delivered |
+| `lossy` | a step that deletes any message ("lose a message from net"). Fair loss: if messages for an `on` are sent again and again, it eventually gets one. For `receive`, write `process (strongly fair)` |
 | `unfair loss` | lossy without fair loss (every message may be lost forever) |
 | `duplicate` | a step that copies any message |
 | `drop when full` | `send` on a full channel drops the message instead of waiting |
@@ -32,7 +32,7 @@ channel net2: Msg max 2 (lossy, reorder)     # options, comma-separated
 | `on Ping from inbox[me]:` | actor | per-copy queue; a variant without fields has no `()` |
 | `receive Reply(n: k) from inbox[me]` | process | a step that waits for a matching message |
 | `receive m from inbox[me]` then `match m:` | process | take any message, then branch on it |
-| `ignore Ping, Other` | actor | drop these messages when they are at the head and no handler takes them |
+| `ignore Ping, Other` | actor | may drop these messages when they can be delivered, also if a handler takes them; only for channels that this actor reads with `on`, not with `receive` |
 
 Use `_` for a field you do not care about: `on Data(n: _) from net:`. A handler may start with `when` guards like an action. Steps cannot read a channel (`when len(net) == 0` is an error); keep a counter variable if a step needs one.
 

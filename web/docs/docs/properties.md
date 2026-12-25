@@ -28,7 +28,7 @@ expect "no cookie too many": always jar <= 2
 expect "never empty": never jar == 0
 ```
 
-After `expect` comes a name in quotes, then a colon, then the rule. Each rule needs a name of its own, because Qedo prints the name with the answer:
+After `expect` comes a name in quotes, then a colon, then the rule. Give each rule a name of its own, because Qedo prints the name with the answer:
 
 ```text
 ✓ "no cookie too many" holds
@@ -135,7 +135,7 @@ At the start, no step was the last one, so `last step is …` is false there. [E
 
 ### Can it happen now? `enabled` {#enabled}
 
-`enabled Eat` is true if the action can happen at this moment. Its `when` is true, and nothing else holds it up, such as a full channel.
+`enabled Eat` is true if the action can happen at this moment. Its `when` is true, and nothing else holds it up, such as a full [channel](messaging.md#max).
 
 | Rule                                   | Result  | In words                              |
 | -------------------------------------- | ------- | ------------------------------------- |
@@ -143,7 +143,7 @@ At the start, no step was the last one, so `last step is …` is false there. [E
 | `always (enabled Eat or enabled Bake)` | ✓ holds | there is always something to do       |
 | `always enabled Eat`                   | ✗ fails | there are moments when nobody can eat |
 
-You can also ask about a step of a process, `enabled Kid[1].leave`, or about a message, in parentheses: `enabled (Kid[1] sends _)`.
+You can also ask about [a step of a process or a message](events.md#message-events). A message stands in parentheses: `enabled (Kid[1] sends _)`, where `_` is any message.
 
 An action can’t ask `last step is` or `enabled`. They are only for rules.
 
@@ -178,7 +178,7 @@ expect "no cookie gets lost": conserved mine + yours
   this step changes the value from 3 to 2
 ```
 
-`Give` is fine: one goes away here and comes back there. `Drop` breaks the rule. The amount doesn’t have to be the same for every start, but it can’t change on the way.
+`done when` says where it is [fine to stop](#deadlock-and-termination). `Give` is fine: one goes away here and comes back there. `Drop` breaks the rule. The amount doesn’t have to be the same for every start, but it can’t change on the way.
 
 ## What can happen {#reachability}
 
@@ -213,10 +213,13 @@ Such a story, which shows that something can happen, is called a **witness**.
 
 Write one `possible` for every good thing in your model. If nobody can ever eat, then “no cookie gets lost” holds too, but the model is of no use. `possible` shows you that something goes on.
 
-| Rule                                 | Result  | In words                             |
-| ------------------------------------ | ------- | ------------------------------------ |
-| `possible jar == 1`                  | ✓ holds | there is a moment with one cookie    |
-| `possible jar == 2 and enabled Bake` | ✗ fails | nobody can bake when the jar is full |
+| Rule                                          | Result  | In words                             |
+| --------------------------------------------- | ------- | ------------------------------------ |
+| `possible jar == 1`                           | ✓ holds | there is a moment with one cookie    |
+| `possible jar == 2 and enabled Bake`          | ✗ fails | nobody can bake when the jar is full |
+| `(possible jar == 0) and (possible jar == 1)` | ✗ error | two rules in one                     |
+
+If it fails, there is no story to show, because none gets there. Qedo prints `no reachable state satisfies it`. A state is **reachable** if some story leads to it.
 
 **Watch out:** a rule with `possible` stands alone. You can’t join two of them with `and`, so write two rules. Only [`always possible`](#always-possible) and [`for each …: possible`](#for-each) go together.
 
@@ -348,7 +351,7 @@ It is about the way from the start to the first such moment. What comes later do
 
 ### After the next step: `next` {#next-step}
 
-`next P` says that `P` is true after the next step, whichever step that is. If nothing more happens, everything stays as it is, so then `P` has to be true now.
+`next P` says that `P` is true after the next step, whichever step that is. If nothing more happens, all variables stay as they are, and `P` has to be true for them.
 
 | Rule                                      | Result  | In words                                  |
 | ----------------------------------------- | ------- | ----------------------------------------- |
@@ -366,6 +369,8 @@ You can join these rules with `and`, `or`, `not` and `implies`, and put one into
 | -------------------------------------------------------- | ------- | ------------------------------------------------- |
 | `(eventually jar == 0) and (always eventually jar == 2)` | ✓ holds | both of them                                      |
 | `always (jar == 0 implies next eventually jar == 0)`     | ✓ holds | in this model, the jar gets empty again and again |
+| `(conserved jar) and (always jar <= 2)`                  | ✗ error | `conserved` stands alone                          |
+| `(never (Eat then Bake)) or (jar == 2)`                  | ✗ error | a story stands alone too                          |
 
 `possible`, `conserved` and a story such as `never (Eat then Bake)` can’t be joined like that. Write a rule for each.
 
@@ -409,7 +414,7 @@ Can Ana be sure of a new cookie? Grandma, who bakes them, could sit down and nev
 
 > An action that stays possible happens some day.
 
-That is right for a program that runs. It is wrong for a person who can go away. Then write `(unfair)` after the name of the action, or after the word `process`:
+That is right for a program that runs. It is wrong for a person who can go away. Then write `(unfair)` before the colon, `action Bake (unfair):` or `process (unfair):`:
 
 ```qedo
 model "Grandma may rest"
@@ -515,9 +520,9 @@ Each of these has a promise of its own:
 
 - each action, and in an actor, each action of each copy
 - the process of each copy
-- each kind of message that a copy waits for with `on`
+- each `on` for messages, in each copy
 
-A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter or a `pick` has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
+A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter, of a `pick` or in a message has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
 
 If such a rule fails, ask: is there somebody in the loop who could do something, and never does? If the real one would do it, change the option. If the rule holds, also ask whether the promises are true.
 
@@ -594,7 +599,18 @@ done when jar == 0
 - `done when jar == 0` says that it is fine to stop when the jar is empty. It doesn’t stop anything: if a step is still possible, it can happen.
 - If a model has [processes](language/actors.md#processes), it is also a good ending when all of them are done. You don’t have to write that.
 - A usual reason for a deadlock is a message that nobody takes. [Messages](messaging.md#sending-and-receiving) says what to do.
-- With `deadlock off` below `check:`, Qedo doesn’t look for deadlocks at all. Use it only if stopping is always fine.
+- With `deadlock off`, Qedo doesn’t look for deadlocks at all. Use it only if stopping is always fine. It stands in the settings at the end of the file, like this:
+
+```qedo
+var jar: 0..2 = 2
+
+action Eat:
+    when jar > 0
+    jar -= 1
+
+check:
+    deadlock off
+```
 
 **Watch out:** an action with `(unfair)` counts as possible here. It is only a deadlock if nobody **can** do anything.
 
@@ -626,7 +642,7 @@ Note: "a full jar gets empty" holds only because its condition, the part before 
 
 `def full` gives a condition [a name](language/expressions.md#helpers). It has a mistake: the jar is full with 2 cookies, not 3. So the rule talks about a moment that never comes.
 
-Qedo prints this note for `P leads to Q`, for `always (P implies Q)`, and for a `for each` with nothing to go through. It doesn’t see it in every rule. So for each `P`, also write `possible P`.
+Qedo prints this note for `P leads to Q`, for `always (P implies Q)`, and for a `for each` with nothing to go through. It doesn’t see it in every rule, for example not if `P` asks about a step with `was` or `last step is`. So for each `P`, also write `possible P`.
 
 ## Rules about events, and helpers that watch {#event-patterns}
 

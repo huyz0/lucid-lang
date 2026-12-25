@@ -83,14 +83,18 @@ const code = (cell = "") => {
 };
 const quiet = "check:\n    deadlock off\n";
 
+/** The note about a rule that says nothing. */
+const nothing = /^Note: .* holds only because/;
+
 /** The things that Qedo complains about, each with the lines that belong to it. */
 function complaints(printed: string) {
   const all = printed
     .split(/\n(?=✓|✗|Model error|Never happened|Incomplete|\d+ reachable|All \d)/)
     .filter((part) => /^(✗|Model error|Never happened|Incomplete)/.test(part));
-  // After an error, it is no news that the action never happened.
-  const errors = all.filter((part) => !part.startsWith("Never happened"));
-  return errors.length ? errors : all;
+  // Qedo stops at an error, so it is no news that later actions never happened.
+  const stopped = all.some((part) => /^(✗ no runtime errors|Model error)/.test(part));
+  const news = all.filter((part) => !stopped || !part.startsWith("Never happened"));
+  return [...news, ...printed.split("\n").filter((line) => nothing.test(line))];
 }
 
 /** The list of words that cannot be names, as a page shows it. */
@@ -148,11 +152,17 @@ for (const page of reference) {
   };
 
   /** Each row is a rule about the model of the section, or else the shared one. */
-  const rules = (rows: (string | undefined)[][], compile = false) => {
+  const rules = (table: (string | undefined)[][], compile = false) => {
+    const wrong = table.filter(([, result]) => result === "✗ error");
+    const rows = table.filter((row) => !wrong.includes(row));
     const text = model || fragment ? source() : shared;
     const end = /^(done|check)\b/m.test(text) ? "" : quiet;
     const all = rows.map(([rule], i) => `expect "r${i}": ${code(rule)}`);
     const { printed } = check(`${text}\n${all.join("\n")}\n${end}`);
+    for (const [rule] of wrong) {
+      const { compiles } = check(`${text}\nexpect "r": ${code(rule)}\n${end}`);
+      expect(!compiles, `${place}: ${rule} is no error`);
+    }
     // A rule about something that never happens shows nothing.
     expect(compile || !printed.includes("holds only because"), `${place}:\n${printed}`);
     rows.forEach(([rule, result], i) => {
@@ -211,10 +221,7 @@ for (const page of reference) {
           true,
         );
       else if (head[0] === "Event")
-        rules(
-          rows.map(([event]) => [`\`never last step is ${code(event)}\``]),
-          true,
-        );
+        rules(rows.map(([event]) => [`\`never last step is ${code(event)}\``, "✗ fails"]));
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
@@ -229,6 +236,12 @@ for (const page of reference) {
       const shown = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
       expect(printed.includes(shown), `${place}:${shown}Qedo prints:\n${printed}`);
       const lines = shown.trim().split("\n");
+      lines.forEach((line, i) =>
+        expect(
+          !/^[✓✗].*:$/.test(line) || (lines[i + 1] ?? "").startsWith("0. "),
+          `${place}: no story below ${line}`,
+        ),
+      );
       // The start and the steps can be the same for two of them.
       const own = (part: string) => part.split("\n").filter((line) => !/^(\d+\. .*)?$/.test(line));
       open = open.filter((part) => !own(part).some((line) => lines.includes(line)));
