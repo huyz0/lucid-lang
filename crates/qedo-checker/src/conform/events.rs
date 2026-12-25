@@ -48,10 +48,35 @@ pub struct EventError {
     pub message: String,
 }
 
-/// Every step event in a text, in order. Text that is not JSON is skipped.
+/// Events in records that are not JSON.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unread {
+    /// The line where the first of them has its `qedo` key.
+    pub line: usize,
+    /// What is wrong with the record around it, if that is known.
+    pub why: Option<String>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+/// What a text holds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Log {
+    pub events: Vec<Event>,
+    pub unread: Option<Unread>,
+}
+
+/// Every step event in a text, in order. Other text is skipped.
 pub fn scan(file: usize, text: &str) -> Result<Vec<Event>, EventError> {
-    let mut out = Vec::new();
+    read(file, text).map(|log| log.events)
+}
+
+/// The events in a text, and what may be one in a record that is not JSON.
+pub fn read(file: usize, text: &str) -> Result<Log, EventError> {
+    let mut log = Log::default();
     let mut line = 1;
+    // Where the last text after a `{` stops being a record.
+    let mut stop = 0;
     let mut i = 0;
     let bytes = text.as_bytes();
     while i < bytes.len() {
@@ -62,17 +87,114 @@ pub fn scan(file: usize, text: &str) -> Result<Vec<Event>, EventError> {
             }
             b'{' | b'[' => match jsonv::parse_prefix(&text[i..]) {
                 Ok((record, len)) => {
-                    find(&record, file, line, &mut out)?;
+                    find(&record, file, line, &mut log.events)?;
                     line += text[i..i + len].matches('\n').count();
                     i += len;
                 }
                 // Not a record, like `[main]` or a color code: one can follow.
-                Err(_) => i += 1,
+                Err(at) => {
+                    // Until there, what is inside says no more than the whole.
+                    if bytes[i] == b'{' && i >= stop {
+                        stop = i + at;
+                    }
+                    i += 1;
+                }
             },
+            b'"' | b'\'' if names_event(text, i) => {
+                match &mut log.unread {
+                    Some(first) => first.more += 1,
+                    none => {
+                        *none = Some(Unread {
+                            line,
+                            why: why_unread(text, i, stop),
+                            more: 0,
+                        });
+                    }
+                }
+                i += 1;
+            }
             _ => i += 1,
         }
     }
-    Ok(out)
+    Ok(log)
+}
+
+/// The text after the spaces and tabs at its start.
+fn after_blanks(text: &str) -> &str {
+    text.trim_start_matches([' ', '\t'])
+}
+
+/// Whether the quote at `at` starts the key of an event: `"qedo":` before an
+/// object or a string of one, `'qedo':` as Python prints it, or the
+/// `"key": "qedo"` of OpenTelemetry. Its line may be cut off.
+fn names_event(text: &str, at: usize) -> bool {
+    let (before, rest) = text.split_at(at);
+    let Some(rest) = ["\"qedo\"", "'qedo'"]
+        .iter()
+        .find_map(|key| rest.strip_prefix(key))
+    else {
+        return false;
+    };
+    let before = before.trim_end();
+    // One line can hold many events, so this looks at their starts only.
+    let rest = after_blanks(rest);
+    let ends = |rest: &str| rest.is_empty() || rest.starts_with(['\r', '\n']);
+    if let Some(value) = rest.strip_prefix(':') {
+        let value = after_blanks(value);
+        let inside = value.strip_prefix(['"', '\'']).unwrap_or(value);
+        let inside = after_blanks(inside);
+        // Text can end like this, too: `loading "qedo":`.
+        return inside.starts_with('{') || (ends(inside) && before.ends_with(['{', ',']));
+    }
+    let named = before.strip_suffix(':').map(str::trim_end);
+    if !named.is_some_and(|b| b.ends_with("\"key\"")) {
+        return false;
+    }
+    let Some(rest) = rest.strip_prefix(',') else {
+        return false;
+    };
+    let rest = after_blanks(rest);
+    let value = "\"value\"";
+    let same = rest.bytes().zip(value.bytes()).take_while(|(a, b)| a == b);
+    let same = same.count();
+    same == value.len() || ends(&rest[same..])
+}
+
+/// Why the record with the event at `at` is not JSON, if it stops at `stop`
+/// being that and this is on the same line.
+fn why_unread(text: &str, at: usize, stop: usize) -> Option<String> {
+    // A record around the event has its key, unless that is Python's. Another
+    // `{` can be in other text or in a string.
+    let around = match text.as_bytes()[at] {
+        b'"' => stop >= at + "\"qedo\"".len(),
+        _ => stop == at,
+    };
+    if !around {
+        return None;
+    }
+    let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    let Some(rest) = text.get(stop..end) else {
+        // What follows an unfinished line is not a part of the record.
+        let cut = text[end..stop].trim().is_empty();
+        return cut.then(|| "it seems to be cut off".into());
+    };
+    if !rest.contains([',', ']', '}']) {
+        // Unless the next line goes on with the record.
+        let next = text[end..].trim_start();
+        let cut = !next.starts_with([',', ']', '}']);
+        return cut.then(|| "it seems to be cut off".into());
+    }
+    let ends = |c: char| c.is_whitespace() || ",]}".contains(c);
+    let first = rest.chars().next().map_or(0, char::len_utf8);
+    let len = rest[first..].find(ends).map_or(rest.len(), |n| first + n);
+    let mut what = String::new();
+    for c in rest[..len].chars().take(20) {
+        match c.is_control() {
+            true => what.extend(c.escape_debug()),
+            false => what.push(c),
+        }
+    }
+    Some(format!("it is no JSON from `{what}` on"))
 }
 
 fn find(j: &Json, file: usize, line: usize, out: &mut Vec<Event>) -> Result<(), EventError> {
@@ -361,6 +483,141 @@ mod tests {
         assert_eq!(one(&format!("[\n1,\n{event},\n{{\"a\"")).line, 3);
         // A mistake after such text is reported, too.
         assert_eq!(scan(0, "\n[main] {\"qedo\": 3}").unwrap_err().line, 2);
+    }
+
+    #[test]
+    fn tells_about_records_that_it_cannot_read() {
+        let unread = |text: &str| -> Vec<(usize, String)> {
+            let log = read(0, text).unwrap();
+            let all = log.unread.into_iter();
+            all.map(|u| (u.line + 100 * u.more, u.why.unwrap_or_default()))
+                .collect()
+        };
+        let event = r#"{"qedo":{"step":"s"}}"#;
+        let from = |what: &str| format!("it is no JSON from `{what}` on");
+        let cut = "it seems to be cut off".to_string();
+        for (record, why) in [
+            // Values that some languages write and JSON does not have.
+            (r#"{"qedo":{"step":"s","state":{"x":NaN}}}"#, from("NaN")),
+            (
+                r#"{"qedo":{"step":"s","seq":Infinity,"id":1}}"#,
+                from("Infinity"),
+            ),
+            // The mistake is before the event, and what stops there can be
+            // other text.
+            (r#"{"t":NaN,"qedo":{"step":"s"}}"#, String::new()),
+            (
+                r#"{"t":NaN,"msg":"{id} moved","qedo":{"step":"s"}}"#,
+                String::new(),
+            ),
+            (
+                r#"{"t":NaN,"msg":"open {","qedo":{"step":"s"}}"#,
+                String::new(),
+            ),
+            (
+                r#"{"msg":"open {","qedo":{"step":"s"},"t":NaN}"#,
+                from("NaN"),
+            ),
+            (r#"{main} {"qedo":{"step":NaN}}"#, from("NaN")),
+            // It is after the event.
+            (r#"{"qedo":{"step":"s"},"t":}"#, from("}")),
+            (r#"{"qedo":{"step":"s"} é"x"}"#, from("é\"x\"")),
+            (
+                r#"{"qedo":{"step":"s"},"t":aaaaaaaaaaaaaaaaaaaaaaaaaaa}"#,
+                from(&"a".repeat(20)),
+            ),
+            ("{\"qedo\":{\"step\":\"\t\"}}", from("\\t\"")),
+            // Braces in a string are no record.
+            (
+                r#"{"msg":"{id} moved","qedo":{"step":"s","x":NaN}}"#,
+                from("NaN"),
+            ),
+            (
+                r#"{"qedo":{"step":"C:\work"},"x":"\ud800é"}"#,
+                from("\\work\""),
+            ),
+            (r#"{"qedo":{"step":"s"},"x":"\ud800é"}"#, from("\\ud800é\"")),
+            (r#"{"qedo":{"step":"\é"}}"#, from("\\é\"")),
+            // An event in a string, in Python's form, and for OpenTelemetry.
+            (r#"{"qedo" : "{\"step\":\"s\"}" x}"#, from("x")),
+            ("{'qedo': {'step': 's'}}", from("'qedo':")),
+            ("{'qedo': '{\"step\": \"s\"}'}", from("'qedo':")),
+            (r#"{"key": "qedo", "value": {"stringValue": x}}"#, from("x")),
+            // Cut off at every kind of place.
+            (r#"{"qedo":"#, cut.clone()),
+            (r#"{"qedo": "#, cut.clone()),
+            (r#"{"qedo":""#, cut.clone()),
+            (r#"{"qedo":{"#, cut.clone()),
+            (r#"{"qedo":{"step":"s","#, cut.clone()),
+            (r#"{"qedo":{"step":"s"#, cut.clone()),
+            (r#"{"qedo":{"step":"s\"#, cut.clone()),
+            (r#"{"qedo":{"step":"s"}"#, cut.clone()),
+            (r#"{"key":"qedo","value":{"str"#, cut.clone()),
+            (r#"{"qedo":{"step":"s","x":tru"#, cut.clone()),
+            (r#"{"qedo":{"step":"s\u00"#, cut.clone()),
+            (r#"{"key":"qedo","#, cut.clone()),
+            (r#"{"key":"qedo","va"#, cut.clone()),
+            // The start is missing.
+            (r#""qedo":{"step":"s"}}"#, String::new()),
+        ] {
+            // At the end of the text, after other text in the line, and with
+            // lines of both kinds around it.
+            assert_eq!(unread(record), [(1, why.clone())], "{record}");
+            for end in ["\n", "\r\n"] {
+                for next in [event, "12:00 INFO done"] {
+                    let log = format!("{event}{end}[main] {record}{end}{next}{end}");
+                    // The next line could start with the value that is missing.
+                    let value = record.trim_end().ends_with(':');
+                    let why = if value { String::new() } else { why.clone() };
+                    assert_eq!(unread(&log), [(2, why)], "{log}");
+                    let events = if next == event { 2 } else { 1 };
+                    assert_eq!(scan(0, &log).unwrap().len(), events, "{log}");
+                }
+            }
+        }
+        // Another line says nothing about this one.
+        let log = "{oops\n\"qedo\":{\"step\":\"s\"}}";
+        assert_eq!(unread(log), [(2, String::new())]);
+        // The next line starts like the value that is missing.
+        let log = "{\"qedo\":{\"id\":\n2026-12-25 INFO";
+        assert_eq!(unread(log), [(1, String::new())]);
+        // A record over several lines.
+        let log = "{\n  \"qedo\":\n  {\n    \"step\": \"s\",\n    \"seq\": NaN\n  }\n}\n";
+        assert_eq!(unread(log), [(2, String::new())]);
+        let log = "{\"qedo\": {\"seq\": NaN,\n  \"id\": 1}}\n";
+        assert_eq!(unread(log), [(1, from("NaN"))]);
+        for next in ["\n  }\n}\n", "\n, \"id\": 1}}"] {
+            let log = format!("{{\"qedo\": {{\"seq\": NaN{next}");
+            assert_eq!(unread(&log), [(1, String::new())], "{log}");
+        }
+        // Each is told.
+        let bad = "{\"qedo\":{\"seq\":NaN}}\n";
+        assert_eq!(unread(&bad.repeat(3)), [(201, from("NaN"))]);
+    }
+
+    #[test]
+    fn other_text_is_no_event_that_it_cannot_read() {
+        let event = r#"{"qedo":{"step":"s"}}"#;
+        for text in [
+            r#"npm {"dependencies": {"qedo": "^1.0.0", "x": }, }"#,
+            r#"{"packages": ["qedo", ]"#,
+            r#"loaded module "qedo""#,
+            r#"loaded module "qedo": done"#,
+            r#"{"name": "qedo", x}"#,
+            r#"{"qedo": 3, x}"#,
+            r#"{"key": "qedo", "hits": NaN}"#,
+            r#"{"key": "qedo"} NaN"#,
+            r#"{"name": "qedo", "value": NaN}"#,
+            &format!("loading \"qedo\":\n{event}"),
+            r#"{"qedo step": {"step": NaN}}"#,
+            "'qedo' : it's fine",
+            "{\"t\": NaN, \"level\": \"info\"}",
+            // The event is whole, and it is read.
+            &format!("{{\"t\": NaN, \"a\": {event}}}"),
+            &format!("{event}{event}"),
+        ] {
+            assert_eq!(read(0, text).unwrap().unread, None, "{text}");
+        }
     }
 
     #[test]

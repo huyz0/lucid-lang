@@ -524,6 +524,35 @@ fn verify_complete_logs() {
 }
 
 #[test]
+fn verify_tells_about_records_that_it_cannot_read() {
+    let bank = "../../examples/bank.qed";
+    let nan = GOOD.to_owned() + "{\"qedo\":{\"step\":\"transfer\",\"state\":{\"alice\":NaN}}}\n";
+    let line = GOOD.lines().count() + 1;
+    let one = TempFile::new("nan.log", &nan);
+    let what = |path: &str, more: &str| {
+        format!("{path} line {line}: cannot read the record of this event: it is no JSON from `NaN` on{more}")
+    };
+    let note = "It is skipped, so a wrong step may not show; `--complete` makes this an error\n";
+    let (code, out, err) = qedo(&["verify", bank, one.path()]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(err, format!("note: {}. {note}", what(one.path(), "")));
+    // Several, in two files.
+    let two = TempFile::new("nan2.log", "\"qedo\":{\"end\":true}}\n");
+    let (code, _, err) = qedo(&["verify", bank, one.path(), two.path()]);
+    assert_eq!(code, 0);
+    let more = " (1 more like it)";
+    assert_eq!(err, format!("note: {}. {note}", what(one.path(), more)));
+    let (code, out, err) = qedo(&["verify", "--complete", bank, one.path(), two.path()]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert_eq!(err, what(one.path(), more) + "\n");
+    // Nothing else in the log.
+    let (code, _, err) = qedo(&["verify", bank, two.path()]);
+    assert_eq!(code, 2);
+    let path = two.path();
+    assert_eq!(err, format!("note: {path} line 1: cannot read the record of this event. {note}no Qedo step events found in {path}\n"));
+}
+
+#[test]
 fn verify_errors() {
     let good = TempFile::new("good2.log", GOOD);
     let none = TempFile::new("none.log", "just text\n");

@@ -76,7 +76,20 @@ Jar: 1 run checked, all conform to the model
   ✓ the run conforms (2 events)
 ```
 
-If your logger writes plain text and no JSON, put the whole object into the line: `15:00 INFO {"qedo":{…}}`. **Watch out:** there can’t be a `[` or `{` before it, as in `15:00 [main] INFO`. Qedo then skips the line without a word.
+If your logger writes plain text and no JSON, put the whole object into the line: `15:00 [main] INFO {"qedo":{…}}`.
+
+**Watch out:** the object must be real JSON. A line that was cut off isn’t, and a number that is `NaN`, which Python writes, isn’t either. Qedo can’t read such a line. If it still finds `"qedo":{` there, it goes on without the event and tells you:
+
+```json title="broken.log"
+{"qedo":{"init":true,"state":{"cookies":3}}}
+{"qedo":{"step":"take","actor":"Kid","id":1,"state":{"cookies":NaN}}}
+```
+
+```text
+note: broken.log line 2: cannot read the record of this event: it is no JSON from `NaN` on. It is skipped, so a wrong step may not show; `--complete` makes this an error
+Jar: 1 run checked, all conform to the model
+  ✓ the run conforms (1 event)
+```
 
 ### The fields of an event {#fields}
 
@@ -321,7 +334,7 @@ Jar: 1 run checked, all conform to the model
   ✓ the run conforms (3 events)
 ```
 
-`--complete` finds lines that got lost. It can’t find a step for which your code has no event, or a run that isn’t in the log at all.
+`--complete` finds lines that got lost. It also stops at an event that it [can’t read](#step-events). It can’t find a step for which your code has no event, or a run that isn’t in the log at all.
 
 ## Try every order: `explore` {#finding-a-race}
 

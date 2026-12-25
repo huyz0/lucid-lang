@@ -110,14 +110,14 @@ pub fn parse(text: &str) -> Result<Json, String> {
 }
 
 /// Parses one JSON value at the start of `text` and returns it with the number
-/// of bytes it took.
-pub fn parse_prefix(text: &str) -> Result<(Json, usize), String> {
+/// of bytes it took, or else the place where it could not go on.
+pub fn parse_prefix(text: &str) -> Result<(Json, usize), usize> {
     let mut p = Parser {
         s: text.as_bytes(),
         i: 0,
     };
-    let v = p.value(0)?;
-    Ok((v, p.i))
+    let v = p.value(0);
+    v.map(|v| (v, p.i)).map_err(|_| p.i)
 }
 
 /// Deeper nesting than this is refused rather than overflowing the stack.
@@ -270,6 +270,38 @@ impl Parser<'_> {
         Ok(h)
     }
 
+    /// The character that an escape such as `\n` stands for.
+    fn escape(&mut self) -> Result<char, String> {
+        self.i += 1; // the backslash
+        let c = self.s.get(self.i).copied();
+        self.i += 1;
+        Ok(match c {
+            Some(c @ (b'"' | b'\\' | b'/')) => c.into(),
+            Some(b'b') => '\u{8}',
+            Some(b'f') => '\u{c}',
+            Some(b'n') => '\n',
+            Some(b'r') => '\r',
+            Some(b't') => '\t',
+            Some(b'u') => {
+                let hi = self.hex4()?;
+                let code = if (0xD800..0xDC00).contains(&hi) {
+                    if !(self.eat(b'\\') && self.eat(b'u')) {
+                        return Err(self.err("unpaired surrogate"));
+                    }
+                    let lo = self.hex4()?;
+                    if !(0xDC00..0xE000).contains(&lo) {
+                        return Err(self.err("unpaired surrogate"));
+                    }
+                    0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
+                } else {
+                    hi
+                };
+                char::from_u32(code).ok_or_else(|| self.err("bad `\\u` escape"))?
+            }
+            _ => return Err(self.err("bad escape")),
+        })
+    }
+
     fn string(&mut self) -> Result<String, String> {
         self.i += 1; // the opening quote
         let mut out = String::new();
@@ -290,38 +322,10 @@ impl Parser<'_> {
                     return Ok(out);
                 }
                 Some(b'\\') => {
-                    self.i += 1;
-                    let c = self.s.get(self.i).copied();
-                    self.i += 1;
-                    match c {
-                        Some(b'"') => out.push('"'),
-                        Some(b'\\') => out.push('\\'),
-                        Some(b'/') => out.push('/'),
-                        Some(b'b') => out.push('\u{8}'),
-                        Some(b'f') => out.push('\u{c}'),
-                        Some(b'n') => out.push('\n'),
-                        Some(b'r') => out.push('\r'),
-                        Some(b't') => out.push('\t'),
-                        Some(b'u') => {
-                            let hi = self.hex4()?;
-                            let code = if (0xD800..0xDC00).contains(&hi) {
-                                if !(self.eat(b'\\') && self.eat(b'u')) {
-                                    return Err(self.err("unpaired surrogate"));
-                                }
-                                let lo = self.hex4()?;
-                                if !(0xDC00..0xE000).contains(&lo) {
-                                    return Err(self.err("unpaired surrogate"));
-                                }
-                                0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
-                            } else {
-                                hi
-                            };
-                            out.push(
-                                char::from_u32(code).ok_or_else(|| self.err("bad `\\u` escape"))?,
-                            );
-                        }
-                        _ => return Err(self.err("bad escape")),
-                    }
+                    let start = self.i;
+                    let c = self.escape();
+                    // A mistake is in the whole escape.
+                    out.push(c.inspect_err(|_| self.i = start)?);
                 }
                 _ => return Err(self.err("unterminated string")),
             }
