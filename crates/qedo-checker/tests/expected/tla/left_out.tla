@@ -72,7 +72,7 @@ sum == down(2) >= 2
 
 \* Left out: "order of messages": this depends on the order of values that are not numbers or names.
 
-\* Left out: "pairs of a list": a list made from pairs of a list has no counterpart in TLA+.
+\* Left out: "pairs of a list": going through pairs of a list has no counterpart in TLA+.
 ========================================================
 
 ---- left_out.cfg
@@ -92,4 +92,4 @@ INVARIANT sum
 
 ---- left out: order of messages: this depends on the order of values that are not numbers or names
 
----- left out: pairs of a list: a list made from pairs of a list has no counterpart in TLA+
+---- left out: pairs of a list: going through pairs of a list has no counterpart in TLA+

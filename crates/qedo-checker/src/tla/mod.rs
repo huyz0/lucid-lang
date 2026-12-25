@@ -74,12 +74,13 @@ enum Helper {
     Before,
     Sorted,
     First,
+    Fold,
     Sum,
     Closure,
 }
 
 impl Helper {
-    const ALL: [Helper; 10] = [
+    const ALL: [Helper; 11] = [
         Helper::Abs,
         Helper::Quot,
         Helper::Min,
@@ -88,6 +89,7 @@ impl Helper {
         Helper::Before,
         Helper::Sorted,
         Helper::First,
+        Helper::Fold,
         Helper::Sum,
         Helper::Closure,
     ];
@@ -102,6 +104,7 @@ impl Helper {
             Helper::Before => "Before",
             Helper::Sorted => "Sorted",
             Helper::First => "First",
+            Helper::Fold => "Fold",
             Helper::Sum => "Sum",
             Helper::Closure => "Closure",
         }
@@ -138,6 +141,14 @@ impl Helper {
                  CHOOSE x \\in {\n        \
                  s[CHOOSE i \\in DOMAIN s: Fits(s[i]) /\\ \\A j \\in 1..(i - 1): ~Fits(s[j])]:\n            \
                  s \\in {SubSeq(seq, 1, Len(seq))}}: TRUE\n"
+            }
+            Helper::Fold => {
+                "\\* The last of the results: each comes from the one before and an element.\n\
+                 Fold(seq, start, Step(_, _)) ==\n    \
+                 CHOOSE x \\in {\n        \
+                 LET f[i \\in 0..Len(s)] ==\n            \
+                 IF i = 0 THEN start ELSE CHOOSE y \\in {Step(t, s[i]): t \\in {f[i - 1]}}: TRUE\n        \
+                 IN  f[Len(s)]: s \\in {SubSeq(seq, 1, Len(seq))}}: TRUE\n"
             }
             Helper::Sum => {
                 "RECURSIVE SumOver(_, _)\n\
@@ -787,7 +798,7 @@ impl<'m> Writer<'m> {
 
     /// The type to write a definition for, given that of an argument: wide
     /// enough for other calls too.
-    fn widen(&self, t: &Ty) -> Ty {
+    pub(super) fn widen(&self, t: &Ty) -> Ty {
         let t = types::plain(self.m, t).unwrap_or_else(|| t.clone());
         let wide = |t: &Ty| Box::new(self.widen(t));
         match &t {

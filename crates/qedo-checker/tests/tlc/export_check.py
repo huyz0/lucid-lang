@@ -53,10 +53,8 @@ LATER = {
     "enabled_init.qed": {"`enabled`"},
     "enabled_int.qed": {"`enabled`"},
     "enabled_names.qed": {"`enabled`"},
-    "folds.qed": {"`fold`"},
     "names_like_channels.qed": {"a rule that looks into a channel"},
     "spanning_tree.qed": {"`enabled`"},
-    "write_through_cache.qed": {"`fold`"},
 }
 
 

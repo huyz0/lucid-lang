@@ -99,6 +99,9 @@ pub(super) struct Cx {
 /// A set with at most this many elements is written out in its order.
 const WRITTEN_OUT: usize = 12;
 
+/// How often the result of a `fold` may turn out to be of a wider kind.
+const KINDS: usize = 8;
+
 /// Whether `e`, written `text`, has a value for sure.
 fn sure(e: &E, text: &str) -> bool {
     match &e.k {
@@ -761,7 +764,14 @@ impl Writer<'_> {
                 let elems = self.helper(Helper::Elems);
                 bool_x(format!("\\E {ev} \\in {elems}({events}): {}", test.s), OPEN)
             }
-            K::Fold { .. } => return fail("`fold` is not supported yet"),
+            K::Fold {
+                result,
+                first,
+                binds,
+                domain,
+                filter,
+                body,
+            } => self.fold(*result, first, (binds, domain, filter.as_deref()), body, cx)?,
             K::Enabled(_) => return fail("`enabled` is not supported yet"),
             K::Queue(..) => return fail("a rule that looks into a channel is not supported yet"),
         })
@@ -1532,7 +1542,7 @@ impl Writer<'_> {
             (Some(Ty::List(..)), _) => {
                 return Err(super::Why::new(
                     domain.span,
-                    "a list made from pairs of a list has no counterpart in TLA+",
+                    "going through pairs of a list has no counterpart in TLA+",
                 ))
             }
             (_, [_]) => {
@@ -1550,6 +1560,73 @@ impl Writer<'_> {
         })
     }
 
+    /// A name for an element of type `ty`. Several names are places of a tuple.
+    fn bind_element(&mut self, binds: &[Local], ty: &Ty, cx: &mut Cx) -> String {
+        if let [l] = binds {
+            return self.bind(cx, *l, ty.clone());
+        }
+        let name = self.binder(cx, "t");
+        let Ty::Tuple(ts) = ty else {
+            unreachable!("several names go through tuples")
+        };
+        for (i, (l, t)) in binds.iter().zip(ts).enumerate() {
+            cx.set(*l, X::tight(format!("{name}[{}]", i + 1), t.clone()));
+        }
+        name
+    }
+
+    /// `fold t from e for x in S where P: f(t, x)`.
+    fn fold(
+        &mut self,
+        result: Local,
+        first: &E,
+        (binds, domain, filter): (&[Local], &E, Option<&E>),
+        body: &E,
+        cx: &mut Cx,
+    ) -> R<X> {
+        let first_at = first.span;
+        let first = self.expr(first, cx, None)?;
+        let (seq, of, _) = self.in_order(binds, domain, cx)?;
+        let step = |w: &mut Self, cx: &mut Cx, ty: &Ty| -> R<(String, Ty)> {
+            let depth = cx.bound.len();
+            let t = w.bind(cx, result, ty.clone());
+            let x = w.bind_element(binds, &of, cx);
+            let filter = filter.map(|f| w.expr(f, cx, None)).transpose()?;
+            let y = w.expr(body, cx, None)?;
+            cx.bound.truncate(depth);
+            // `{}` may turn out to be a map.
+            let y = w.as_map(&y, ty);
+            let before = w.as_map(&X::tight("", ty.clone()), &y.ty).ty;
+            let both = w.kept(&before, &y.ty, body.span)?;
+            let y = match filter {
+                Some(f) => format!("IF {} THEN {} ELSE {t}", f.s, y.s),
+                None => y.s,
+            };
+            Ok((format!("LAMBDA {t}, {x}: {y}"), both))
+        };
+        // The kind of the result so far is known once it stays the same.
+        let mut ty = self.widen(&first.ty);
+        for _ in 0..KINDS {
+            let mut trial = self.clone();
+            let now = step(&mut trial, &mut cx.clone(), &ty);
+            self.guessed |= trial.guessed;
+            self.fuel = trial.fuel;
+            let now = self.widen(&now?.1);
+            if now == ty {
+                let first = self.as_map(&first, &ty);
+                let (step, _) = step(self, cx, &ty)?;
+                let fold = self.helper(Helper::Fold);
+                let text = format!("{fold}({seq}, {}, {step})", first.s);
+                return Ok(X::tight(text, ty));
+            }
+            ty = now;
+        }
+        Err(super::Why::new(
+            first_at,
+            "it is not clear what kind of value this `fold` gives back",
+        ))
+    }
+
     /// `[f(x) for x in S if P]`: goes through the elements in order.
     fn list_of(
         &mut self,
@@ -1560,22 +1637,8 @@ impl Writer<'_> {
         cx: &mut Cx,
     ) -> R<X> {
         let (mut seq, ty, most) = self.in_order(binds, domain, cx)?;
-        // One name per element; several names are places of a tuple.
-        let one = |w: &mut Self, cx: &mut Cx, base: &str| match binds {
-            [l] => w.bind(cx, *l, ty.clone()),
-            many => {
-                let name = w.binder(cx, base);
-                let Ty::Tuple(ts) = &ty else {
-                    unreachable!("several names go through tuples")
-                };
-                for (i, (l, t)) in many.iter().zip(ts).enumerate() {
-                    cx.set(*l, X::tight(format!("{name}[{}]", i + 1), t.clone()));
-                }
-                name
-            }
-        };
         if let Some(f) = filter {
-            let x = one(self, cx, "t");
+            let x = self.bind_element(binds, &ty, cx);
             let f = self.expr(f, cx, None)?;
             seq = format!("SelectSeq({seq}, LAMBDA {x}: {})", f.s);
         }
@@ -1584,7 +1647,7 @@ impl Writer<'_> {
         }
         let name = self.binder(cx, "s");
         let i = self.binder(cx, "i");
-        let x = one(self, cx, "t");
+        let x = self.bind_element(binds, &ty, cx);
         let y = self.expr(element, cx, None)?;
         Ok(X::new(
             format!(

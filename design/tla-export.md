@@ -87,7 +87,7 @@ configuration to be sure.
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
 these rules and leaves them out. It does the same with rules that use
-`enabled` or `fold` or look into a channel (`len(net) < 2`), which
+`enabled` or look into a channel (`len(net) < 2`), which
 have no translation yet, and with rules that use a name from `last step is`
 outside of it, as in `last step is A receives Hi(n: k) implies x == k`. A model
 with a step that has no translation is refused, with the line (and the file,
@@ -105,19 +105,24 @@ a change to `t[i]` in a tuple with different types where `i` is no constant,
 and where values other than numbers and names are put in order, as in
 `values(m)` for a map whose keys are records or `choose` in a set of records,
 lists or sets, unless the set is always the same and has at most 12 values. A
-definition that uses itself is refused where the export cannot tell what kind of value it gives back, as in
-`def f(x: 0..2) = {f(y) for y in s[x]}`, or where a step needs it for the state
-it leads to, or a rule for the one before (`was`). TLA+ writes a copy of `actor
-A count N` like a number and one of `actor A in S` like its element of `S`, so
-a model or rule that depends on the difference is refused or left out as well.
-So is one that mixes values of different kinds, by comparing a set with a list
-or keeping `{}` in a list of maps, counting with a copy, or putting either
-where a number belongs, or by using something else where only one kind fits, as
-in `keys(s)` of a set, `rest(t)` of a tuple or `let (a, b) = l` for a list.
-Qedo reports most of these as errors when it gets there.
+definition that uses itself is refused where the export cannot tell what kind
+of value it gives back, as in `def f(x: 0..2) = {f(y) for y in s[x]}`, and so
+is a `fold` whose result is of a new kind each time, as in `fold t from {} for
+x in s: {t}`. A definition that uses itself is also refused where a step needs
+it for the state it leads to, or a rule for the one before (`was`). TLA+ writes
+a copy of `actor A count N` like a number and one of `actor A in S` like its
+element of `S`, so a model or rule that depends on the difference is refused or
+left out as well. So is one that mixes values of different kinds, by comparing
+a set with a list or keeping `{}` in a list of maps, counting with a copy, or
+putting either where a number belongs, or by using something else where only
+one kind fits, as in `keys(s)` of a set, `rest(t)` of a tuple or `let (a, b) =
+l` for a list. Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
+- A `fold` over more than about 100 elements needs more memory for calls than
+  Java gives by default. TLC then stops with a `StackOverflowError`. Start it
+  with `java -Xss64m`.
 - TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. The same goes for a value that the step replaces later on, and for the

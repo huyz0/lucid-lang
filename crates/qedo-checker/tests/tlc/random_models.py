@@ -240,6 +240,10 @@ class Model:
             found = self.chosen(t, scope, d)
             if found:
                 return found
+        if self.often(5):
+            found = self.folded(t, scope, d)
+            if found:
+                return found
         if self.often(10):
             c = self.bool(scope, d)
             return f"({self.expr(t, scope, d)} if {c} else {self.expr(t, scope, d)})"
@@ -392,6 +396,21 @@ class Model:
         if self.often(10) and not self.unused:
             return f"({choice})"
         return f"(({choice}) if ({there}) else {self.literal(t)})"
+
+    def folded(self, t, scope, d):
+        """A value that is worked out from one element after the other."""
+        some = [(n, u.of[0]) for n, u in scope.reads if u.kind in ("list", "set")]
+        few = self.one([BOOL, between(0, 2), self.small()])
+        some.append((self.domain(few), few))
+        (s, u), x = self.one(some), self.local("x", scope)
+        first, r = self.expr(t, scope, d), self.local("r", scope.plus(x, u))
+        inner = scope.plus(x, u).plus(r, t).plus(r, t)
+        where = f" where {self.bool(inner, 0)}" if self.often(30) else ""
+        # The start and the element may go unused.
+        self.unused += 1
+        step = self.expr(t, inner, d)
+        self.unused -= 1
+        return f"(fold {r} from {first} for {x} in {s}{where}: {step})"
 
     def members(self, scope, d):
         """A new name, a set or list to take it from, and its type."""
