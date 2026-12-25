@@ -1,0 +1,187 @@
+---
+slug: /cases/nobody-left
+sidebar_label: Keep the last admin
+---
+
+# Keep the last admin
+
+**Use this when** a rule is about several rows together: at least one admin, no more than ten guests, never less than zero on two accounts together.
+
+**You get** a rule that stays true, also when two people change **different** rows at the same moment.
+
+## What happened
+
+A team needs at least one admin. Otherwise nobody can let new people in. So the program checks: is there another admin? Only then somebody may leave.
+
+Ana and Ben are the two admins. Both leave the team on the same afternoon, in the same second. Now there is no admin, and the program never broke its own check.
+
+## Make a model of it
+
+```qedo title="team.qed"
+model "The last admin"
+
+type Name = ana | ben
+
+var admins: set of Name = {ana, ben}
+
+actor Admin in Name:
+    var others: 0..1 = 0
+
+    process:
+        others = len(without(admins, me))
+        then leave
+        if others > 0:
+            admins = without(admins, me)
+
+expect "somebody is in charge": always len(admins) >= 1
+expect "somebody can leave": possible len(admins) == 1
+```
+
+- `without(admins, me)` is the set of all admins except me, and `len` counts them.
+- `actor Admin in Name` makes one for each name, and `me` is the one who takes the step.
+- The second rule makes sure that leaving works at all. Without it, a program that says no to everybody would look perfect.
+
+<div className="story">
+
+```text
+✗ "somebody is in charge" fails after 4 steps:
+  0. initial state: admins = {ana, ben}, Admin[ana].others = 0, Admin[ana] is at start, Admin[ben].others = 0, Admin[ben] is at start
+  1. Admin[ana] ran step start: Admin[ana].others = 1, Admin[ana] is at leave
+  2. Admin[ben] ran step start: Admin[ben].others = 1, Admin[ben] is at leave
+  3. Admin[ana] ran step leave: admins = {ben}, Admin[ana] is done
+  4. Admin[ben] ran step leave: admins = {}, Admin[ben] is done
+```
+
+</div>
+
+Both looked while the other one was still there. Then both left.
+
+## Lock the row that you change?
+
+“Before I change a row, I lock it.” That is a good habit, and here it isn’t enough:
+
+```qedo title="team.qed" {6,12-14,19}
+model "The last admin"
+
+type Name = ana | ben
+
+var admins: set of Name = {ana, ben}
+var locked: set of Name = {}
+
+actor Admin in Name:
+    var others: 0..1 = 0
+
+    process:
+        when me not in locked
+        locked = with(locked, me)
+        then count
+        others = len(without(admins, me))
+        then leave
+        if others > 0:
+            admins = without(admins, me)
+        locked = without(locked, me)
+
+expect "somebody is in charge": always len(admins) >= 1
+expect "somebody can leave": possible len(admins) == 1
+```
+
+<div className="story">
+
+```text
+✗ "somebody is in charge" fails after 6 steps:
+  0. initial state: admins = {ana, ben}, locked = {}, Admin[ana].others = 0, Admin[ana] is at start, Admin[ben].others = 0, Admin[ben] is at start
+  1. Admin[ana] ran step start: locked = {ana}, Admin[ana] is at count
+  2. Admin[ana] ran step count: Admin[ana].others = 1, Admin[ana] is at leave
+  3. Admin[ben] ran step start: locked = {ana, ben}, Admin[ben] is at count
+  4. Admin[ben] ran step count: Admin[ben].others = 1, Admin[ben] is at leave
+  5. Admin[ana] ran step leave: admins = {ben}, locked = {ben}, Admin[ana] is done
+  6. Admin[ben] ran step leave: admins = {}, locked = {}, Admin[ben] is done
+```
+
+</div>
+
+Ana locked Ana’s row, and Ben locked Ben’s row. The two never met! They change **different** rows, but each **looks at** the row of the other one. This is called **write skew**.
+
+## The fix: lock everything that you looked at
+
+```qedo title="team.qed" {12-13,19}
+model "The last admin"
+
+type Name = ana | ben
+
+var admins: set of Name = {ana, ben}
+var locked: set of Name = {}
+
+actor Admin in Name:
+    var others: 0..1 = 0
+
+    process:
+        when locked == {}
+        locked = {ana, ben}
+        then count
+        others = len(without(admins, me))
+        then leave
+        if others > 0:
+            admins = without(admins, me)
+        locked = {}
+
+expect "somebody is in charge": always len(admins) >= 1
+expect "somebody can leave": possible len(admins) == 1
+```
+
+<div className="story">
+
+```text
+✓ "somebody is in charge" holds
+```
+
+</div>
+
+Now the second one has to wait, and counts only after the first one has left.
+
+## In your code
+
+Lock all admins of the team first. Then count them in your program:
+
+```sql
+BEGIN;
+SELECT id FROM members
+WHERE team = 7 AND role = 'admin'
+ORDER BY id FOR UPDATE;
+-- Only if that found more than one row:
+UPDATE members SET role = 'guest' WHERE id = 42;
+COMMIT;
+```
+
+This is for PostgreSQL. Without `FOR UPDATE`, the same lines have the mistake in them.
+
+- **Keep the `ORDER BY`.** Everybody must lock in the same order, or they [get stuck](stuck.mdx).
+- **You can’t lock a row that isn’t there yet.** “No more than ten guests” breaks when two new guests come in. Then lock one row that everybody must pass, such as the row of the team.
+- **Or let the database look out for it.** With `ISOLATION LEVEL SERIALIZABLE`, PostgreSQL finds this mistake and stops one of the two with the error `40001`. Then do the whole transaction again, looking included. All programs that touch these rows have to use it. `REPEATABLE READ` is not enough.
+- **Some rules fit into the database itself,** such as “this room has only one guest at a time”. If you can write yours as a constraint, do that. Nobody can forget it.
+
+## Check your code
+
+You can see it with your own eyes. Open two windows with `psql`, and in both begin with `BEGIN;`.
+
+1. **Without the lock:** take `FOR UPDATE` out of the `SELECT` from above, and run it in both windows. Both show Ana and Ben. Now remove Ana in the first window and Ben in the second, and end both with `COMMIT;`. Both work, and nobody is left.
+2. **With the lock:** make both admins again, and do the same with `FOR UPDATE`. The second window waits at its `SELECT`. Remove Ana in the first window and end it with `COMMIT;`. Now the second window goes on, and it shows only Ben. Your program counts one admin and says no.
+
+In a test, let two threads do it at the same time, many times over. A test can be lucky, so keep the model beside it.
+
+## Try it yourself
+
+1. In the first model, do everything in one step: delete the line `then leave`. Does the first rule hold? What does that stand for?
+2. A page only shows how many admins the team has. Must it lock them too?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. If nobody can come in between looking and leaving, each one sees what is true. In a program, that is one big lock, or `SERIALIZABLE`.
+2. No. Who only looks can’t break the rule. But the number may be old a moment later, so nobody should decide anything with it.
+
+</details>
+
+## Next
+
+[Don’t miss a row](missed-row.mdx): what to do when rows show up in the wrong order.

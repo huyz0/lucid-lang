@@ -1,0 +1,190 @@
+---
+slug: /cases/just-saved
+sidebar_label: Find what you just saved
+---
+
+# Find what you just saved
+
+**Use this when** your database has copies, and your program reads from them to be faster. They are often called **read replicas**.
+
+**You get** a page on which people always find what they have just saved.
+
+## What happened
+
+Zoe chooses a new photo of herself, and presses **Save**. The page loads again, and shows the old one! She does it all again. A minute later, the new photo is there, and nobody can explain it.
+
+## Make a model of it
+
+All changes go to the main database. A copy gets them a little later:
+
+```qedo title="photo.qed"
+model "A new photo"
+
+var main: 0..1 = 0
+var copy: 0..1 = 0
+
+action CopyOver:
+    copy = main
+
+actor Zoe:
+    var saved: 0..1 = 0
+    var shown: 0..1 = 0
+
+    process:
+        main = 1
+        saved = 1
+        then look
+        shown = copy
+        then look_again
+        shown = copy
+        then close
+
+expect "Zoe sees her new photo": always (Zoe is at look_again or Zoe is at close implies Zoe.shown == Zoe.saved)
+```
+
+- We only number the photos: 0 is the old one, and 1 is the new one.
+- `CopyOver` brings the copy up to date. Nobody knows when.
+- `A implies B` means: if A is true, then B must be true too.
+- `Zoe is at look_again` means that `look_again` is her next step. She has looked once by then, so the rule checks what she saw. At `close` she has looked twice.
+
+<div className="story">
+
+```text
+✗ "Zoe sees her new photo" fails after 2 steps:
+  0. initial state: main = 0, copy = 0, Zoe.saved = 0, Zoe.shown = 0, Zoe is at start
+  1. Zoe ran step start: main = 1, Zoe.saved = 1, Zoe is at look
+  2. Zoe ran step look: Zoe is at look_again
+```
+
+</div>
+
+The photo was safe in the main database. But Zoe’s page asked the copy, and the copy hadn’t heard of it yet.
+
+## Read from the main one, once?
+
+The page that opens right after saving could ask the main database:
+
+```qedo title="photo.qed" {17}
+model "A new photo"
+
+var main: 0..1 = 0
+var copy: 0..1 = 0
+
+action CopyOver:
+    copy = main
+
+actor Zoe:
+    var saved: 0..1 = 0
+    var shown: 0..1 = 0
+
+    process:
+        main = 1
+        saved = 1
+        then look
+        shown = main
+        then look_again
+        shown = copy
+        then close
+
+expect "Zoe sees her new photo": always (Zoe is at look_again or Zoe is at close implies Zoe.shown == Zoe.saved)
+```
+
+<div className="story">
+
+```text
+✗ "Zoe sees her new photo" fails after 3 steps:
+  0. initial state: main = 0, copy = 0, Zoe.saved = 0, Zoe.shown = 0, Zoe is at start
+  1. Zoe ran step start: main = 1, Zoe.saved = 1, Zoe is at look
+  2. Zoe ran step look: Zoe.shown = 1, Zoe is at look_again
+  3. Zoe ran step look_again: Zoe.shown = 0, Zoe is at close
+```
+
+</div>
+
+It is even stranger now. The new photo is there, Zoe loads the page once more, and the old one is back!
+
+## The fix: remember how new it must be
+
+Remember the number of what you saved. Use a copy only if it already has that number, and ask the main database otherwise:
+
+```qedo title="photo.qed" {17,19}
+model "A new photo"
+
+var main: 0..1 = 0
+var copy: 0..1 = 0
+
+action CopyOver:
+    copy = main
+
+actor Zoe:
+    var saved: 0..1 = 0
+    var shown: 0..1 = 0
+
+    process:
+        main = 1
+        saved = 1
+        then look
+        shown = copy if copy >= saved else main
+        then look_again
+        shown = copy if copy >= saved else main
+        then close
+
+expect "Zoe sees her new photo": always (Zoe is at look_again or Zoe is at close implies Zoe.shown == Zoe.saved)
+```
+
+Read `copy if copy >= saved else main` like a sentence: the copy if it is new enough, and the main one if not.
+
+<div className="story">
+
+```text
+✓ "Zoe sees her new photo" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Most people never save anything. They read from the copies as before, so the main database has little more to do.
+
+## In your code
+
+- **The simple way:** after somebody has saved, let **this person** read from the main database for some time, for example a minute. Remember it in their session or in a cookie. That works as long as no copy is more than a minute behind. So watch how far behind they are, and don’t ask a copy that is too late.
+- **The exact way:** databases count their changes. In PostgreSQL, ask the main database for the number after you have saved, and ask the copy how far it is:
+
+  ```sql
+  -- On the main database, after the COMMIT:
+  SELECT pg_current_wal_lsn();
+  -- On the copy, with that number:
+  SELECT pg_last_wal_replay_lsn() >= '0/16B3748';
+  ```
+
+- **Several copies** can be differently far behind. If one load asks the first and the next load asks another, the page can jump back in time, also for people who saved nothing. Let each person stay with one copy.
+- **Never decide with a copy.** Is the seat still free? Is there enough money? Ask the main database.
+- **Other programs are too fast as well.** If you send a message such as “order 17 is ready”, whoever gets it may look into a copy, and find nothing.
+
+## Check your code
+
+On your own computer there is mostly just one database, and so the mistake never shows. Run your tests with a copy that is late on purpose. In PostgreSQL, this setting of the copy does it:
+
+```text
+recovery_min_apply_delay = '5s'
+```
+
+Then save something and load the page twice.
+
+## Try it yourself
+
+1. In the second model, let Zoe look at the main database both times. Does the rule hold? Why don’t we always do that?
+2. In the last model, can Zoe’s page ever show the old photo after the new one? Which part of the model makes sure of that?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. But then nobody uses the copies, and we made them so that the main database has less to do.
+2. No. `saved` doesn’t get smaller, and a copy with a smaller number is not asked. So whatever she sees is at least as new as her own photo.
+
+</details>
+
+## Next
+
+[Don’t show an old price](old-price.mdx): what to do when a copy is older than the real thing.

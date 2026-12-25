@@ -13,6 +13,10 @@ Some mistakes happen again and again, in every kind of program. Here you find th
 | I saved, and my colleague’s change is gone.              | Both opened the page before one of them saved.    | [Don’t lose a change](same-page.mdx)                                                                                              |
 | A message is missing until I load the page again.        | It came while the page was loading.               | [Don’t miss a message](missed-message.mdx)                                                                                        |
 | Everything stands still, and everybody waits.            | Two of them wait for each other.                  | [Don’t get stuck](stuck.mdx)                                                                                                      |
+| On a busy day, every request waits for a connection.     | Each holds one and wants a second.                | [Don’t run out of connections](no-connections.mdx)                                                                                |
+| A team has no admin any more.                            | Two left at the same moment.                      | [Keep the last admin](nobody-left.mdx)                                                                                            |
+| An order is in the table, but nobody worked on it.       | Its row showed up after a later one.              | [Don’t miss a row](missed-row.mdx)                                                                                                |
+| I saved, and I still see the old one.                    | The page read a copy that is behind.              | [Find what you just saved](just-saved.mdx)                                                                                        |
 | A customer paid twice.                                   | A request arrived again.                          | [Don’t charge twice](charge-twice.mdx)                                                                                            |
 | An old price comes back and stays.                       | A slow request filled the cache.                  | [Don’t show an old price](old-price.mdx)                                                                                          |
 | An email was never sent, or a bonus was given two times. | A worker stopped halfway.                         | [Don’t lose a job](lost-job.mdx)                                                                                                  |
@@ -30,7 +34,7 @@ Each case starts with a story, and then goes the same way:
 2. **What Qedo says:** a short story that goes wrong.
 3. **The fix,** often after a first try that isn’t good enough yet.
 4. **In your code:** what people really write, and what they forget.
-5. **Check your code:** how Qedo can look at your program too, or why the model is enough.
+5. **Check your code:** how Qedo can look at your program too, how you can see the mistake there yourself, or why the model is enough.
 
 You need to know what a model is, and what `then` and a channel do. If you don’t yet, begin with [Your first file](../learn/first-file.mdx) and the lessons after it, up to [Talking to each other](../learn/talk.mdx). Each case explains the new words that it uses. [The language on one page](../language.md) leads to all the others.
 
