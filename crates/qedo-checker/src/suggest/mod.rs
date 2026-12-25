@@ -249,7 +249,7 @@ fn learn(
     let mut found = Learned::Proof;
     for outcome in &report.rules {
         let at = names.iter().position(|name| *name == outcome.name);
-        let added = at.map(|at| rules[at]);
+        let added = at.and_then(|at| rules.get(at).copied());
         if added.is_none() && !search.wants(&outcome.name) {
             continue;
         }

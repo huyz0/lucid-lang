@@ -10,7 +10,7 @@ use qedo_core::ast::{
     Field, Handler, ItemKind, Model, Multiplicity, QuantKind, Stmt, StmtKind, TypeDef, TypeExpr,
     TypeKind, UnaryOp, VarDecl,
 };
-use qedo_core::lexer::{lex, TokenKind};
+use qedo_core::lexer::{lex, Token, TokenKind};
 use qedo_core::modules::FUNCTIONS;
 use qedo_core::Span;
 use std::collections::{BTreeSet, HashMap};
@@ -194,8 +194,10 @@ impl<'a> Conditioner<'a> {
     }
 
     /// The text of the model there. What comes from another file has none.
-    fn text(&self, span: Span) -> Option<&'a str> {
-        self.src.get(span.range())
+    fn text(&self, span: Span) -> Option<String> {
+        write(self.src.get(span.range())?, |_, _, word| {
+            Some(word.to_owned())
+        })
     }
 
     /// A new name, one of the letters if possible.
@@ -246,8 +248,8 @@ impl<'a> Conditioner<'a> {
             TypeKind::Named(name) => self.named(&name.name, depth),
             TypeKind::Range { hi, .. } => match self.text(hi.span) {
                 Some(hi) => {
-                    let of = self.text(ty.span).unwrap_or_default().to_owned();
-                    Shape::One(Kind::Number(hi.to_owned()), of)
+                    let of = self.text(ty.span).unwrap_or_default();
+                    Shape::One(Kind::Number(hi), of)
                 }
                 None => Shape::Other,
             },
@@ -313,7 +315,7 @@ impl<'a> Conditioner<'a> {
         let mut found = vec![];
         for (actor, copies) in &self.copies {
             let numbered = match &self.actors[actor].multiplicity {
-                Multiplicity::Count(n) => self.text(n.span).map(str::to_owned),
+                Multiplicity::Count(n) => self.text(n.span),
                 _ => None,
             };
             for &a in copies {
@@ -364,41 +366,46 @@ impl<'a> Conditioner<'a> {
     /// The part of the model there, said about these names instead of its own.
     /// Nothing if it has other names of its own.
     fn said(&self, span: Span, about: &Scope) -> Option<(String, BTreeSet<usize>)> {
-        let src = self.text(span)?;
-        let (tokens, _) = lex(src);
-        let (mut text, mut uses, mut end) = (String::new(), BTreeSet::new(), 0);
-        for (i, token) in tokens.iter().enumerate() {
-            let word = &src[token.span.range()];
-            if matches!(token.kind, TokenKind::Was | TokenKind::Enabled) {
+        let mut uses = BTreeSet::new();
+        let text = write(self.src.get(span.range())?, |tokens, i, word| {
+            let kind = &tokens[i].kind;
+            if matches!(kind, TokenKind::Was | TokenKind::Enabled) {
                 return None;
-            }
-            if token.kind != TokenKind::Ident {
-                continue;
             }
             let after = |kind| i.checked_sub(1).is_some_and(|j| tokens[j].kind == kind);
             let before = |kind| tokens.get(i + 1).is_some_and(|t| t.kind == kind);
             // A field, the name of an argument, or a step as in `a is at eat`.
-            let step = tokens[i.saturating_sub(2)..i].iter();
-            let step = step
-                .map(|token| &src[token.span.range()])
-                .any(|t| t == "is");
-            if after(TokenKind::Dot) || before(TokenKind::Colon) || step {
-                continue;
+            let step = tokens[i.saturating_sub(2)..i]
+                .iter()
+                .any(|token| token.kind == TokenKind::Is);
+            let other = after(TokenKind::Dot) || before(TokenKind::Colon) || step;
+            if *kind != TokenKind::Ident || other {
+                return Some(word.to_owned());
             }
-            let new = match about.names.get(word) {
-                Some(new) => new,
-                None if self.global(word) => continue,
-                None => return None,
-            };
-            text.push_str(&src[end..token.span.range().start]);
-            text.push_str(&new.0);
-            uses.extend(new.1);
-            end = token.span.range().end;
-        }
-        text.push_str(&src[end..]);
-        // A rule can go over several lines, and be in brackets.
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            match about.names.get(word) {
+                Some(new) => {
+                    uses.extend(new.1);
+                    Some(new.0.clone())
+                }
+                None => self.global(word).then(|| word.to_owned()),
+            }
+        })?;
         Some((bare(&text).to_owned(), uses))
+    }
+
+    /// The same as one side of `==`.
+    fn side(&self, e: &Expr, about: &Scope) -> Option<(String, BTreeSet<usize>)> {
+        let (text, uses) = self.said(e.span, about)?;
+        let open = match &e.kind {
+            X::Unary { .. } | X::Cond { .. } | X::Quantifier { .. } | X::Fold { .. } => true,
+            X::Binary { op, .. } => !matches!(
+                op,
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod
+            ),
+            _ => false,
+        };
+        let text = if open { format!("({text})") } else { text };
+        Some((text, uses))
     }
 
     /// Whether a name means the same everywhere in the model.
@@ -457,7 +464,7 @@ impl<'a> Conditioner<'a> {
 
     /// The keys that the model uses for its maps in this part.
     fn indexes(&mut self, span: Span, about: &Scope) {
-        let Some(src) = self.text(span) else {
+        let Some(src) = self.src.get(span.range()) else {
             return;
         };
         let (tokens, _) = lex(src);
@@ -566,7 +573,7 @@ impl<'a> Conditioner<'a> {
                 lhs,
                 rhs,
             } => {
-                let sides = (self.said(lhs.span, about), self.said(rhs.span, about));
+                let sides = (self.side(lhs, about), self.side(rhs, about));
                 if let (Some((lhs, one)), Some((rhs, other))) = sides {
                     self.add(format!("{lhs} == {rhs}"), join(&one, &other));
                 }
@@ -770,7 +777,7 @@ impl<'a> Conditioner<'a> {
                 Multiplicity::Count(n) => self.text(n.span),
                 _ => None,
             });
-            matches!(kind, Kind::Number(hi) if counts.any(|n| n == hi))
+            matches!(kind, Kind::Number(hi) if counts.any(|n| n == *hi))
         };
         let ordered: Vec<_> = terms
             .iter()
@@ -861,6 +868,30 @@ fn words(src: &str) -> impl Iterator<Item = &str> {
     tokens.into_iter().map(|token| &src[token.span.range()])
 }
 
+/// The text in one line and without comments, with another word for some of its
+/// tokens. Nothing if one of them has no word.
+fn write(
+    src: &str,
+    mut word: impl FnMut(&[Token], usize, &str) -> Option<String>,
+) -> Option<String> {
+    let (tokens, _) = lex(src);
+    let (mut text, mut end) = (String::new(), 0);
+    for (i, token) in tokens.iter().enumerate() {
+        let range = token.span.range();
+        let old = &src[range.clone()];
+        // The end of a line is a token too.
+        if old.trim().is_empty() {
+            continue;
+        }
+        if range.start > end && !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&word(&tokens, i, old)?);
+        end = range.end;
+    }
+    Some(text)
+}
+
 /// The text without brackets around all of it.
 fn bare(text: &str) -> &str {
     let inside = text
@@ -877,7 +908,7 @@ fn bare(text: &str) -> &str {
     };
     match inside {
         // A comma can be that of a tuple.
-        Some(inside) if !inside.contains(',') && inside.chars().all(whole) => bare(inside),
+        Some(inside) if !inside.contains(',') && inside.chars().all(whole) => bare(inside.trim()),
         _ => text,
     }
 }

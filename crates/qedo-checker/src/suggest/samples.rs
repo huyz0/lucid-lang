@@ -1,7 +1,7 @@
 //! States of a model at one size, and which conditions are true in them.
 
 use super::conditions::Conditions;
-use super::reads::reads;
+use super::reads::{reads, repeats};
 use crate::compile::compile;
 use crate::eval::{eval, Env};
 use crate::exec::{some_successors, Only, Outcome};
@@ -152,10 +152,11 @@ impl Sized {
             let body = &m.defs[def(&format!("qedo_values_{i}"))?];
             let env = Env::new(&m, &[]);
             let mut frame = vec![Value::None; body.frame];
-            let Ok(Value::Set(values)) = eval(&env, &body.body, &mut frame) else {
-                return None;
-            };
-            lists.push(values.iter().cloned().collect::<Vec<_>>());
+            // There is an error if the set is too large.
+            lists.push(match eval(&env, &body.body, &mut frame) {
+                Ok(Value::Set(values)) => values.iter().cloned().collect::<Vec<_>>(),
+                _ => vec![],
+            });
         }
         // Two names for copies of one actor are for different ones.
         let mut absent: Vec<bool> = vec![];
@@ -185,7 +186,7 @@ impl Sized {
         let mut groups: HashMap<Vec<usize>, Vec<Ask>> = HashMap::new();
         for (bit, condition) in of.all.iter().enumerate() {
             let def = def(&definition(bit))?;
-            if condition.uses.iter().any(|&at| absent[at]) {
+            if condition.uses.iter().any(|&at| absent[at]) || repeats(&m, def) {
                 lacks |= 1 << bit;
                 continue;
             }
@@ -908,6 +909,44 @@ mod tests {
         let fits = |uses: &std::collections::BTreeSet<usize>| uses.iter().all(|&at| at < 5);
         assert!(used.iter().all(|(_, c)| fits(&c.uses)), "{used:?}");
         assert!(left_out.iter().any(|&at| at >= 5));
+    }
+
+    /// Only the conditions about the name go if its values are too many to list.
+    #[test]
+    fn a_set_that_is_too_large() {
+        let src = format!("{VALUES}var big: set of 0..2000000 = {{}}\n");
+        let (of, sized) = all(&src);
+        let large = of.names.iter().position(|name| name.of == "0..2000000");
+        let large = large.unwrap();
+        for (i, c) in of.all.iter().enumerate() {
+            assert_eq!(sized[0].lacks >> i & 1 == 1, c.uses.contains(&large));
+        }
+    }
+
+    #[test]
+    fn a_condition_that_calls_itself() {
+        let src =
+            "const N = {a, b}\nvar next: map N to set of N = {a: {b}, b: {}}\nvar x: 0..1 = 0\n\
+                   def size(n: N) = 1 + (sum m in next[n]: size(m) + size(m))\n\
+                   action Go:\n    when x == 0 and size(a) == 3\n    x = 1\n\
+                   expect \"x\": always x < 2\n";
+        let (of, sized) = all(src);
+        let calls =
+            |(_, c): &(usize, &super::super::conditions::Condition)| c.text.contains("size");
+        let (calls, rest): (Vec<_>, Vec<_>) = of.all.iter().enumerate().partition(calls);
+        assert!(!calls.is_empty() && !rest.is_empty(), "{of:?}");
+        let without = |(i, _): &(usize, _)| sized[0].lacks >> i & 1 == 1;
+        assert!(calls.iter().all(without) && !rest.iter().any(without));
+        // Where all come after all, this call would not end.
+        let states = sized[0].occurring(9, &mut Rng::new(1), soon());
+        let mut state = states[0].to_vec();
+        let Value::Map(next) = &state[0] else {
+            panic!("{state:?}");
+        };
+        let all = Value::set(next.keys().cloned());
+        let next = next.keys().map(|name| (name.clone(), all.clone()));
+        state[0] = Value::Map(Arc::new(next.collect()));
+        assert_eq!(sized[0].rows(&state).1, 0);
     }
 
     #[test]

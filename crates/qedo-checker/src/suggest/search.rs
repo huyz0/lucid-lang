@@ -8,7 +8,7 @@ use super::conditions::{Condition, Conditions};
 use super::samples::{over, short, Row, Sized, State};
 use super::Task;
 use crate::explore::{holds, par_map, step_sensitive, Rng};
-use crate::ir::{Check, E};
+use crate::ir::{Check, Model, Property, E};
 use crate::value::{Names, Value};
 use crate::witness::{known, shown};
 use qedo_core::lexer::{lex, TokenKind};
@@ -37,8 +37,11 @@ const PART: u32 = 6;
 /// The most states that are kept.
 const MOST_KEPT: usize = 100_000;
 
-/// The most rows of all states that are kept.
+/// The most rows and values of all states that are kept.
 const MOST_ROWS: usize = 16_000_000;
+
+/// The most values in the states that occur at one size.
+const MOST_VALUES: usize = 16_000_000;
 
 /// The most rows of states that occur.
 const MOST_KNOWN: usize = 1 << 21;
@@ -186,8 +189,24 @@ impl Compared {
 #[derive(Clone, Copy)]
 struct Goal<'a> {
     bit: Row,
+    name: &'a str,
     rule: &'a E,
     frame: usize,
+}
+
+/// The parts of a rule that say something about each state, with the number of
+/// their names.
+fn about_states<'a>(m: &'a Model, rule: &'a Property) -> Vec<(&'a E, usize)> {
+    let rules = rule.instances.iter().filter_map(|one| match &one.check {
+        Check::Invariant(rule) if !step_sensitive(&m.defs, rule) => Some((rule, one.frame)),
+        _ => None,
+    });
+    rules.collect()
+}
+
+/// How many states of this size are kept, out of this many.
+fn fitting(states: usize, of: &Sized) -> usize {
+    states.min(MOST_VALUES / of.m.slots.len().max(1))
 }
 
 /// The states of a model at one size.
@@ -281,15 +300,23 @@ struct Seen {
 }
 
 impl Seen {
+    fn leave_out(&mut self, wrong: Row) {
+        let next = self.next.iter_mut().map(|next| &mut next.rows);
+        for rows in next.chain([&mut self.rows]) {
+            rows.iter_mut().for_each(|row| *row &= !wrong);
+            *rows = once(std::mem::take(rows));
+        }
+    }
+
     /// Whether a step from it breaks a rule of the model.
     fn breaks_goal(&self) -> bool {
         self.next.iter().any(|next| next.breaks != 0)
     }
 
-    /// About how much memory it takes, in rows.
+    /// About how much memory it takes, in rows or values.
     fn size(&self) -> usize {
         let next = self.next.iter().map(|next| 4 + next.rows.len());
-        8 + self.rows.len() + next.sum::<usize>()
+        8 + self.state.len() + self.rows.len() + next.sum::<usize>()
     }
 }
 
@@ -339,6 +366,14 @@ fn all(rows: impl Iterator<Item = Row>) -> Row {
     rows.fold(0, std::ops::BitOr::bitor)
 }
 
+/// The first of these bits, if there is any.
+fn lowest(bits: Row) -> Row {
+    match bits {
+        0 => 0,
+        _ => 1 << bits.trailing_zeros(),
+    }
+}
+
 /// Leaves no more than `most` of a list.
 fn some<T>(list: &mut Vec<T>, most: usize, rng: &mut Rng) {
     while list.len() > most {
@@ -359,8 +394,8 @@ fn once(mut rows: Vec<Row>) -> Vec<Row> {
 pub enum GivenUp {
     /// It is not true in a state that occurs.
     Broken,
-    /// No rule with these conditions excludes a state that comes before one
-    /// where it is not true.
+    /// The search found no rule that excludes a state before one where it is not
+    /// true.
     Hopeless,
 }
 
@@ -405,24 +440,36 @@ impl<'a> Search<'a> {
     /// the time is for the states that occur.
     pub fn new(sizes: &'a [Sized], of: &Conditions, task: &Task, effort: Effort) -> Search<'a> {
         let &Task { workers, end, .. } = task;
-        let least = sizes.iter().map(|of| of.lacks.count_ones()).min();
-        let (large, small): (Vec<_>, Vec<_>) = sizes
-            .iter()
-            .partition(|of| Some(of.lacks.count_ones()) == least);
+        let lacks = sizes.iter().map(|of| of.lacks);
+        let lacks = lacks.min_by_key(|lacks| lacks.count_ones()).unwrap_or(0);
+        let (large, small): (Vec<_>, Vec<_>) = sizes.iter().partition(|of| of.lacks == lacks);
         let large = large.into_iter().take(MOST_SIZES).map(|of| (of, true));
         let small = small.into_iter().take(MOST_SMALL).map(|of| (of, false));
         let all: Vec<(&Sized, bool)> = large.chain(small).collect();
-        let lacks = all.first().map_or(0, |(of, _)| of.lacks);
         let mut rng = Rng::new(task.seed);
         let visit = Instant::now();
         let visit = visit + end.saturating_duration_since(visit) / PART;
         let (mut known, mut smaller) = (HashSet::new(), vec![]);
         let mut wrong = 0;
         let mut worlds = vec![];
+        // The places of the rules that a proof is looked for. At some sizes, a rule
+        // says nothing.
+        let mut places = BTreeSet::new();
+        for (of, _) in &all {
+            let rules = (0..).zip(&of.m.properties);
+            let rules = rules.filter(|(_, rule)| !task.skip.contains(&rule.name));
+            let rules = rules.filter(|(_, rule)| !about_states(&of.m, rule).is_empty());
+            places.extend(rules.map(|(at, _): (usize, _)| at));
+        }
+        let mut left_out: Vec<String> = vec![];
+        if let Some((of, _)) = all.first() {
+            let rest = places.iter().skip(Row::BITS as usize);
+            left_out.extend(rest.map(|&at| of.m.properties[at].name.clone()));
+        }
         for (left, (of, large)) in (1..=all.len() as u32).rev().zip(all) {
             let now = Instant::now();
             let until = now + visit.saturating_duration_since(now) / left;
-            let mut occurring = of.occurring(effort.states, &mut rng, until);
+            let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, until);
             let mut rows = HashSet::new();
             let mut seen = 0;
             for states in occurring.chunks(TOGETHER) {
@@ -444,16 +491,15 @@ impl<'a> Search<'a> {
                     continue;
                 }
             }
-            let rules = of.m.properties.iter().enumerate().take(Row::BITS as usize);
-            let rules = rules.filter(|(_, p)| !task.skip.contains(&p.name));
-            let rules = rules.flat_map(|(i, p)| p.instances.iter().map(move |one| (i, one)));
-            let goals = rules.filter_map(|(i, one)| match &one.check {
-                Check::Invariant(rule) if !step_sensitive(&of.m.defs, rule) => Some(Goal {
-                    bit: 1 << i,
-                    rule,
-                    frame: one.frame,
-                }),
-                _ => None,
+            let goals = (0..Row::BITS).zip(&places).flat_map(|(bit, &at)| {
+                let rule = &of.m.properties[at];
+                let about = about_states(&of.m, rule).into_iter();
+                about.map(move |(e, frame)| Goal {
+                    bit: 1 << bit,
+                    name: &rule.name,
+                    rule: e,
+                    frame,
+                })
             });
             worlds.push(World {
                 of,
@@ -462,7 +508,8 @@ impl<'a> Search<'a> {
                 occurring,
             });
         }
-        worlds.retain(|world| !world.occurring.is_empty());
+        // Without variables there is only one state.
+        worlds.retain(|world| !world.occurring.is_empty() && !world.of.m.slots.is_empty());
         // One that is not true in all states that occur has no proof.
         let broken = |world: &World| {
             let states = &world.occurring;
@@ -490,7 +537,10 @@ impl<'a> Search<'a> {
             number: 0,
             dropped: HashSet::new(),
             unsure: HashSet::new(),
-            given_up: vec![],
+            given_up: left_out
+                .into_iter()
+                .map(|name| (name, GivenUp::Hopeless))
+                .collect(),
         };
         search.leave_out(wrong | lacks);
         search.give_up(broken, GivenUp::Broken);
@@ -527,9 +577,8 @@ impl<'a> Search<'a> {
             world.goals = left;
             let gone: Vec<Goal> = gone;
             for goal in gone {
-                let name = &world.of.m.properties[goal.bit.trailing_zeros() as usize].name;
-                if self.given_up.iter().all(|(other, _)| other != name) {
-                    self.given_up.push((name.clone(), why));
+                if self.given_up.iter().all(|(other, _)| other != goal.name) {
+                    self.given_up.push((goal.name.to_owned(), why));
                 }
             }
         }
@@ -537,10 +586,8 @@ impl<'a> Search<'a> {
 
     /// Whether a proof is still looked for a rule with this name.
     pub fn wants(&self, name: &str) -> bool {
-        self.worlds.iter().any(|world| {
-            let rule = |goal: &Goal| &world.of.m.properties[goal.bit.trailing_zeros() as usize];
-            world.goals.iter().any(|goal| rule(goal).name == name)
-        })
+        let mut goals = self.worlds.iter().flat_map(|world| &world.goals);
+        goals.any(|goal| goal.name == name)
     }
 
     /// No more use of conditions that have an error in some state.
@@ -555,41 +602,38 @@ impl<'a> Search<'a> {
         for rows in small.chain([&mut self.rows]) {
             *rows = rows.iter().map(|row| row & !wrong).collect();
         }
-        for seen in &mut self.states {
-            let next = seen.next.iter_mut().map(|next| &mut next.rows);
-            for rows in next.chain([&mut seen.rows]) {
-                rows.iter_mut().for_each(|row| *row &= !wrong);
-                *rows = once(std::mem::take(rows));
-            }
-        }
+        self.states
+            .iter_mut()
+            .for_each(|seen| seen.leave_out(wrong));
     }
 
     /// Remembers a state from the prover, if it is new and shows here too that a
     /// rule is missing.
     pub fn give(&mut self, example: &Example) -> bool {
-        let (bits, end): (Row, _) = (self.bits.iter().sum(), self.end);
-        for (i, world) in self.worlds.iter_mut().enumerate() {
-            let Some(state) = world.shown(example) else {
-                continue;
-            };
-            let kept = |seen: &&mut Seen| seen.world == i && seen.state == state;
-            let old = self.states.iter_mut().find(kept);
-            let looked = || look(world, i, &state, &[], bits, end).0;
-            let Some(mut seen) = old.is_none().then(looked).flatten() else {
-                return false;
-            };
-            let broken = |next: &After| self.rules.values().any(|rule| rule.broken_in(&next.rows));
-            let fails = |next: &After| next.breaks != 0 || broken(next);
-            let excluded = self.rules.values().any(|rule| rule.broken_in(&seen.rows));
-            if excluded || !seen.next.iter().any(fails) {
-                return false;
-            }
-            world.known.insert(short(&state));
-            seen.given = true;
-            self.states.push(seen);
-            return true;
+        let shown = self.worlds.iter().map(|world| world.shown(example));
+        let Some((at, state)) = (0..).zip(shown).find_map(|(at, state)| Some((at, state?))) else {
+            return false;
+        };
+        let mut old = self.states.iter();
+        if old.any(|seen| seen.world == at && seen.state == state) {
+            return false;
         }
-        false
+        let bits = self.bits.iter().sum();
+        let (seen, wrong) = look(&self.worlds[at], at, &state, &[], bits, self.end);
+        self.leave_out(wrong);
+        let Some(mut seen) = seen else {
+            return false;
+        };
+        seen.leave_out(wrong);
+        let broken = |rows: &[Row]| self.rules.values().any(|rule| rule.broken_in(rows));
+        let fails = |next: &After| next.breaks != 0 || broken(&next.rows);
+        if broken(&seen.rows) || !seen.next.iter().any(fails) {
+            return false;
+        }
+        self.worlds[at].known.insert(short(&state));
+        seen.given = true;
+        self.states.push(seen);
+        true
     }
 
     /// Takes out a rule that the solver had no answer for. It can come back
@@ -601,46 +645,54 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Finds more states that follow all rules, out of this many changed ones.
-    fn more(&mut self, n: usize) {
+    /// Finds more states that follow all rules, out of this many changed ones for
+    /// each size. Together they have no more than `room` rows and values.
+    fn more(&mut self, n: usize, mut room: usize) {
         self.make_room(MOST_KEPT, MOST_ROWS);
         self.compare();
         let rules = self.rules();
         let mut wrong = 0;
+        let mut new = vec![];
         let (bits, end): (Row, _) = (self.bits.iter().sum(), self.end);
-        for (at, world) in self.worlds.iter_mut().enumerate() {
+        'sizes: for (at, world) in self.worlds.iter_mut().enumerate() {
             let here = self.states.iter().filter(|seen| seen.world == at);
             let here: Vec<&Seen> = here.filter(|seen| seen.excluded.found.is_none()).collect();
             let given: Vec<&Seen> = here.iter().copied().filter(|seen| seen.given).collect();
-            // Changes add up when a changed state is changed again.
-            let mut states = vec![];
-            for i in 0..n {
-                let from = match i % 3 {
-                    0 if !given.is_empty() => &given[self.rng.below(given.len())].state,
-                    0 | 1 if !here.is_empty() => &here[self.rng.below(here.len())].state,
-                    _ => &world.occurring[self.rng.below(world.occurring.len())],
-                };
-                let state = world.of.changed(from, &world.occurring, &mut self.rng);
-                if !world.known.contains(&short(&state)) {
-                    states.push(state);
+            let all: Vec<usize> = (0..n).collect();
+            for some in all.chunks(TOGETHER) {
+                // Changes add up when a changed state is changed again.
+                let mut states = vec![];
+                for i in some {
+                    let from = match i % 3 {
+                        0 if !given.is_empty() => &given[self.rng.below(given.len())].state,
+                        0 | 1 if !here.is_empty() => &here[self.rng.below(here.len())].state,
+                        _ => &world.occurring[self.rng.below(world.occurring.len())],
+                    };
+                    let state = world.of.changed(from, &world.occurring, &mut self.rng);
+                    if !world.known.contains(&short(&state)) {
+                        states.push(state);
+                    }
                 }
-            }
-            for states in states.chunks(TOGETHER) {
                 let look = |i: usize| look(world, at, &states[i], &rules, bits, end);
                 let looked = par_map(self.workers, states.len(), 16, look);
                 for (seen, error) in looked {
                     wrong |= error;
-                    if let Some(seen) = seen {
-                        if world.known.insert(short(&seen.state)) {
-                            self.states.push(seen);
-                        }
-                    }
+                    let seen = seen.filter(|seen| world.known.insert(short(&seen.state)));
+                    let Some(seen) = seen else {
+                        continue;
+                    };
+                    let Some(left) = room.checked_sub(seen.size()) else {
+                        break 'sizes;
+                    };
+                    room = left;
+                    new.push(seen);
                 }
-                if over(self.end) {
-                    break;
+                if over(end) {
+                    break 'sizes;
                 }
             }
         }
+        self.states.extend(new);
         self.leave_out(wrong);
     }
 
@@ -839,9 +891,20 @@ impl<'a> Search<'a> {
         }
         if let Some(best) = best {
             self.rules.clear();
-            best.into_iter().for_each(|rule| self.add(rule));
+            // Some are known not to be good since then.
+            let rows = once(self.rows.iter().copied().collect());
+            let good = best.into_iter().filter(|rule| self.is_good(rule, &rows));
+            let good: Vec<Rule> = good.collect();
+            good.into_iter().for_each(|rule| self.add(rule));
         }
         self.go_on();
+    }
+
+    /// Whether nothing is known against a rule. These are all rows that no rule can
+    /// exclude.
+    fn is_good(&self, rule: &Rule, rows: &[Row]) -> bool {
+        let left_out = !self.bits.iter().sum::<Row>();
+        rule.of & left_out == 0 && !self.dropped.contains(rule) && !rule.broken_in(rows)
     }
 
     /// Whether the time for the search is over.
@@ -888,7 +951,10 @@ impl<'a> Search<'a> {
             let states = std::mem::take(&mut self.states);
             let left = states.iter().filter(|s| s.excluded.found.is_none());
             let left: Vec<&Seen> = left.collect();
-            let goal = |s: &&Seen| s.breaks_goal();
+            // One rule of the model at a time, since another can have no helpers.
+            let broken = left.iter().flat_map(|seen| &seen.next);
+            let broken = lowest(all(broken.map(|next| next.breaks)));
+            let goal = |s: &&Seen| s.next.iter().any(|next| next.breaks & broken != 0);
             let mut failing: Vec<&Seen> = left.iter().copied().filter(goal).collect();
             let mut target = None;
             if failing.is_empty() {
@@ -902,8 +968,6 @@ impl<'a> Search<'a> {
                 false => self.build(&failing, &left),
             };
             let none = failing.is_empty();
-            let next = failing.iter().flat_map(|seen| &seen.next);
-            let broken = all(next.map(|next| next.breaks));
             self.states = states;
             match (found, target) {
                 _ if none => {
@@ -911,7 +975,7 @@ impl<'a> Search<'a> {
                         return;
                     }
                     n = most.min(n * 2);
-                    self.more(n);
+                    self.more(n, MOST_ROWS);
                     quiet = n == most;
                     continue;
                 }
@@ -1135,7 +1199,37 @@ mod tests {
     fn formulas_say_what_the_rules_say() {
         let values = include_str!("models/values.qed");
         let keys = include_str!("models/keys.qed");
-        for src in [values, keys, LOCK] {
+        // Each of these is a side of `!=`, with a comment in between.
+        let sides = [
+            "p",
+            "x + y",
+            "(p or q)",
+            "(p and q)",
+            "(p implies q)",
+            "(not p)",
+            "(p if q else r)",
+            "(x < y)",
+            "(x in s)",
+            "(all i in 0..1: x != i)",
+            "(w is at go)",
+            "((p) or (q))",
+        ];
+        let mut sides_of = "var p: bool = false\nvar q: bool = false\nvar r: bool = false\n\
+             var x: 0..3 = 0\nvar y: 0..3 = 0\nvar s: set of 0..3 = {}\n\
+             actor w:\n    process:\n        x = 1\n        then go\n        x = 2\n\
+             expect \"r\": always x != 9\n"
+            .to_owned();
+        for (i, a) in sides.iter().enumerate() {
+            for b in sides.iter().skip(i % 3).step_by(3) {
+                if (*a == "x + y") == (*b == "x + y") {
+                    sides_of += &format!(
+                        "action A{i}_{}:\n    when ({a}  # one\n        != {b}) and p\n    q = p\n",
+                        sides.iter().position(|side| side == b).unwrap()
+                    );
+                }
+            }
+        }
+        for src in [values, keys, LOCK, &sides_of] {
             let (of, sized) = all(src);
             let one = sized.last().unwrap();
             let mut rng = Rng::new(11);
@@ -1190,6 +1284,108 @@ mod tests {
             }
             assert!(held > 500 && broken > 500, "{held} {broken}");
         }
+    }
+
+    #[test]
+    fn models_without_state_or_with_many_rules() {
+        let none = "const N = 3\naction Go:\n    when N > 2\nexpect \"a\": always N > 1\n";
+        with(none, 1, |_, mut search| {
+            assert!(search.is_empty());
+            search.choose();
+            assert!(search.rules().is_empty() && search.given_up.is_empty());
+        });
+        let mut many = "var x: 0..3 = 0\naction Go:\n    x = 1\n".to_owned();
+        for i in 0..130 {
+            many += &format!("expect \"r{i}\": always x < {}\n", 4 + i);
+            many += &format!("expect \"p{i}\": possible x == 0\n");
+        }
+        with(&many, 1, |_, search| {
+            assert!(search.wants("r127") && !search.wants("r128") && !search.wants("p1"));
+            let left_out = ["r128", "r129"].map(|name| (name.to_owned(), GivenUp::Hopeless));
+            assert_eq!(search.given_up, left_out);
+        });
+    }
+
+    /// Two sizes lack as many conditions, but not the same ones.
+    #[test]
+    fn sizes_without_different_names() {
+        let actor = |name: &str, n: &str| {
+            format!(
+                "actor {name} count {n}:\n    var idle: bool = true\n    action Go:\n        \
+                 when all p in {name}: p.idle\n        idle = false\n"
+            )
+        };
+        let src = format!(
+            "const N = 1\n{}{}expect \"one\": for each p, q in B where p != q: \
+             never (not p.idle and not q.idle)\ncheck:\n    N in {{1, 3}}\n",
+            actor("A", "N"),
+            actor("B", "4 - N")
+        );
+        with(&src, 1, |of, search| {
+            assert_eq!((search.worlds.len(), search.small.len()), (1, 1));
+            let lacks = search.worlds[0].of.lacks;
+            assert!(lacks != 0 && lacks != search.small[0].0, "{of:?}");
+            let left = search.bits.iter().all(|bit| bit & lacks == 0);
+            assert!(left && search.wants("one"));
+        });
+    }
+
+    /// At the first size, the first rule says nothing.
+    #[test]
+    fn rules_are_the_same_at_all_sizes() {
+        let src = "const N = 1\nvar x: 0..9 = 0\naction Go:\n    x = 1\n\
+                   expect \"some\": for each i in 2..N: always x < 5 + i\n\
+                   expect \"all\": always x < 9\ncheck:\n    N in {1, 3}\n";
+        with(src, 1, |_, search| {
+            let goals = search.worlds.iter().map(|world| {
+                let goals = world.goals.iter().map(|goal| (goal.name, goal.bit));
+                goals.collect::<Vec<_>>()
+            });
+            let goals: Vec<_> = goals.collect();
+            let first = ("some", 1);
+            assert_eq!(goals, [vec![("all", 2)], vec![first, first, ("all", 2)]]);
+        });
+    }
+
+    /// Nothing helps the first rule, and something helps the second one.
+    #[test]
+    fn a_rule_without_help_next_to_another() {
+        let src = LOCK.to_owned()
+            + "var log: list of 0..3 max 2 = []\nvar x: 0..9 = 0\n\
+               action Fill:\n    when log == []\n    log = [1, 2]\n\
+               action Odd:\n    when len(log) == 2\n    \
+               x = 9 if log[0] + log[1] == 6 else x\n\
+               expect \"nine\": always x != 9\n";
+        with(&src, 1, |_, mut search| {
+            search.choose();
+            assert_eq!(search.given_up, [("nine".to_owned(), GivenUp::Hopeless)]);
+            assert!(search.wants("one at a time") && !search.rules().is_empty());
+        });
+    }
+
+    #[test]
+    fn fewer_states_of_large_models() {
+        let (_, sized) = all(LOCK);
+        let slots = sized[0].m.slots.len();
+        assert_eq!(fitting(100, &sized[0]), 100);
+        assert_eq!(fitting(usize::MAX, &sized[0]), MOST_VALUES / slots);
+    }
+
+    #[test]
+    fn rules_with_something_against_them() {
+        with(LOCK, 1, |_, mut search| {
+            search.go_on();
+            let rule = search.rules()[0];
+            let rows: Vec<Row> = search.rows.iter().copied().collect();
+            assert!(search.is_good(&rule, &rows));
+            assert!(!search.is_good(&rule, &[rule.held]));
+            let bits = search.bits.clone();
+            search.bits.retain(|bit| rule.of & bit == 0);
+            assert!(!search.is_good(&rule, &rows));
+            search.bits = bits;
+            search.drop(rule);
+            assert!(!search.is_good(&rule, &rows));
+        });
     }
 
     #[test]
@@ -1408,14 +1604,18 @@ mod tests {
             assert!(search.rules().is_empty() && n > 100, "{n}");
             assert!(search.give(&code(123_456)) && !search.give(&code(123_456)));
             assert!(!search.give(&code(77)), "no step from it breaks a rule");
-            search.more(600);
+            let size = |search: &Search| search.states.iter().map(Seen::size).sum::<usize>();
+            let before = size(&search);
+            search.more(600, 200);
+            assert!(size(&search) > before && size(&search) <= before + 200);
+            search.states.truncate(n + 1);
+            search.more(600, MOST_ROWS);
             let same = |seen: &&Seen| seen.state[0] == Value::Int(123_456);
             let same = search.states[n..].iter().filter(same).count();
             assert!(same > 10, "{same}");
             let given = |search: &Search| search.states.iter().filter(|s| s.given).count();
             search.make_room(n, usize::MAX);
             assert_eq!((search.states.len(), given(&search)), (n, 1));
-            let size = |search: &Search| search.states.iter().map(Seen::size).sum::<usize>();
             let least = search.states.iter().map(Seen::size).max().unwrap();
             let most = size(&search) / 2;
             search.make_room(n, most);
@@ -1527,14 +1727,14 @@ mod tests {
         };
         let seen = Seen {
             world: 0,
-            state: vec![],
+            state: vec![Value::None; 7],
             given: false,
             rows: vec![1, 2],
             next: vec![next(3), next(1)],
             excluded: First::default(),
             fails: First::default(),
         };
-        assert_eq!(seen.size(), 8 + 2 + (4 + 3) + (4 + 1));
+        assert_eq!(seen.size(), 8 + 7 + 2 + (4 + 3) + (4 + 1));
     }
 
     /// A state that occurs at a small size is not excluded at the others.
@@ -1722,6 +1922,7 @@ mod tests {
         assert_eq!(rule.without(0b0010), rule);
         assert_eq!(once(vec![3, 1, 3, 2, 1]), [1, 2, 3]);
         assert_eq!(super::all([1, 3, 4, 4].into_iter()), 7);
+        assert_eq!([0, 1, 6, 1 << 127].map(lowest), [0, 1, 2, 1 << 127]);
         let mut list = vec![1, 2, 3, 4];
         some(&mut list, 4, &mut Rng::new(1));
         assert_eq!(list, [1, 2, 3, 4]);
