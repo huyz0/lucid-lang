@@ -1,0 +1,225 @@
+---
+slug: /cases/one-in-charge
+sidebar_label: Only one in charge
+---
+
+# Only one in charge
+
+**Use this when** several servers could do a job, but only one should: write the report of the day, tidy up, load data from another company. They use a lock that runs out by itself, often called a **lease**.
+
+**You get** a result that is never replaced by an older one.
+
+## What happened
+
+Every server may write the report of the day. To write it, a server takes a lock. If it crashes, nobody would give the lock back, so the lock runs out after 30 seconds.
+
+Server 1 takes the lock and starts. Then it stands still for a minute: the computer has too much to do. The lock runs out, server 2 takes it and writes a new report. Now server 1 wakes up. It doesn’t know that time has passed, and writes its old report over the new one.
+
+## Make a model of it
+
+```qedo title="report.qed"
+model "The report of the day"
+
+var turn: 0..2 = 0
+var free: bool = true
+var report: 0..2 = 0
+
+actor Server count 2:
+    var mine: 0..2 = 0
+
+    process:
+        when free
+        free = false
+        turn += 1
+        mine = turn
+        then write
+        report = mine
+        if turn == mine:
+            free = true
+
+action TimeIsUp:
+    when not free
+    free = true
+
+expect "the new report can be there": possible report == 2
+expect "no old report over a new one": always report >= was report
+
+check:
+    deadlock off
+```
+
+- `turn` counts how often the lock was taken. Each server keeps the number of its own turn in `mine`.
+- `report` is the number of the turn that wrote the report.
+- `TimeIsUp` can happen at any moment while the lock is taken. The server doesn’t notice it.
+- At the end, a server gives the lock back only if it is still its own. Otherwise it would open the lock of the next one.
+- `was report` is the report before a step. So the rule says: no step puts an older report in the place of a newer one.
+- `deadlock off` is there because everything may end when both servers are done.
+
+<div className="story">
+
+```text
+✗ "no old report over a new one" fails after 5 steps:
+  0. initial state: turn = 0, free = true, report = 0, Server[1].mine = 0, Server[1] is at start, Server[2].mine = 0, Server[2] is at start
+  1. Server[1] ran step start: turn = 1, free = false, Server[1].mine = 1, Server[1] is at write
+  2. TimeIsUp: free = true
+  3. Server[2] ran step start: turn = 2, free = false, Server[2].mine = 2, Server[2] is at write
+  4. Server[2] ran step write: free = true, report = 2, Server[2] is done
+  5. Server[1] ran step write: report = 1, Server[1] is done
+```
+
+</div>
+
+## Look again before you write?
+
+So the server looks whether it is still its turn, and only then writes. `stop` ends its process:
+
+```qedo title="report.qed" {15-17}
+model "The report of the day"
+
+var turn: 0..2 = 0
+var free: bool = true
+var report: 0..2 = 0
+
+actor Server count 2:
+    var mine: 0..2 = 0
+
+    process:
+        when free
+        free = false
+        turn += 1
+        mine = turn
+        then look
+        if turn != mine:
+            stop
+        then write
+        report = mine
+        if turn == mine:
+            free = true
+
+action TimeIsUp:
+    when not free
+    free = true
+
+expect "the new report can be there": possible report == 2
+expect "no old report over a new one": always report >= was report
+
+check:
+    deadlock off
+```
+
+<div className="story">
+
+```text
+✗ "no old report over a new one" fails after 7 steps:
+  0. initial state: turn = 0, free = true, report = 0, Server[1].mine = 0, Server[1] is at start, Server[2].mine = 0, Server[2] is at start
+  1. Server[1] ran step start: turn = 1, free = false, Server[1].mine = 1, Server[1] is at look
+  2. TimeIsUp: free = true
+  3. Server[1] ran step look: Server[1] is at write
+  4. Server[2] ran step start: turn = 2, free = false, Server[2].mine = 2, Server[2] is at look
+  5. Server[2] ran step look: Server[2] is at write
+  6. Server[2] ran step write: free = true, report = 2, Server[2] is done
+  7. Server[1] ran step write: report = 1, Server[1] is done
+```
+
+</div>
+
+When server 1 looked, nobody else had taken the lock yet, so it was still its turn. It fell asleep right after that. There is always a moment between the look and the write, and a computer can stand still in any moment.
+
+A longer time on the lock makes it rarer. So does a server that keeps asking for more time while it works. Neither makes it right.
+
+## The fix: show your number
+
+The server can’t know that it is too late. But the place where the report is saved can. The server sends its number along, and an older number than the last one is refused, in the same step as the write:
+
+```qedo title="report.qed" {16-17}
+model "The report of the day"
+
+var turn: 0..2 = 0
+var free: bool = true
+var report: 0..2 = 0
+
+actor Server count 2:
+    var mine: 0..2 = 0
+
+    process:
+        when free
+        free = false
+        turn += 1
+        mine = turn
+        then write
+        if mine >= report:
+            report = mine
+        if turn == mine:
+            free = true
+
+action TimeIsUp:
+    when not free
+    free = true
+
+expect "the new report can be there": possible report == 2
+expect "no old report over a new one": always report >= was report
+
+check:
+    deadlock off
+```
+
+<div className="story">
+
+```text
+✓ "no old report over a new one" holds
+```
+
+</div>
+
+Two servers may still work at the same time. That costs a bit of work, but it does no harm any more: an old report never wins.
+
+## In your code
+
+The number is often called a **fencing token**. The table `locks` has one row for each lock, and `reports` has one row for each day, which begins with turn 0. This is for PostgreSQL:
+
+```sql
+-- Take the lock. If it was free, this gives you your number, for example 34:
+UPDATE locks SET turn = turn + 1, free_at = now() + interval '30 seconds'
+WHERE name = 'report' AND free_at < now()
+RETURNING turn;
+
+-- Save the report:
+UPDATE reports SET text = '…', turn = 34
+WHERE day = '2026-12-25' AND turn <= 34;
+
+-- Give the lock back, but only your own:
+UPDATE locks SET free_at = now()
+WHERE name = 'report' AND turn = 34;
+```
+
+If the second one changes no row, somebody newer was there first. Throw your report away.
+
+- **The place where you save must compare.** If your program reads the number first and then writes, you are back at the second model.
+- **The number may only grow,** also when the lock service starts again or loses its data. If it begins at 1 again, new reports are refused, or a slow server with an old, high number wins.
+- **Does your lock give you a number?** etcd and ZooKeeper have one that grows. A simple lock in Redis (`SET … NX PX`) has none, so you need to get the number from somewhere else.
+- **Some things can’t compare numbers,** such as an email or another company’s server. There, two servers may both do the job. Send a key as in [Don’t charge twice](charge-twice.mdx#in-your-code), or live with it.
+
+This is a cousin of [Don’t lose a job](lost-job.mdx). There, one job must count only once. Here, the job is done again and again, and the newest result must win.
+
+## Check your code
+
+You don’t need a slow server for this. In a test, save a report with turn 2, and then another one with turn 1. The first one must still be there, and your method must say that the second one was refused.
+
+## Try it yourself
+
+1. In the first model, delete the action `TimeIsUp`. Does the rule hold? Why do we need `TimeIsUp` anyway?
+2. In the last model, the server may write if its number is greater than the last one **or the same**. When would the same number come twice?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes, it holds. But if a server crashes while it has the lock, nobody can ever write a report again.
+2. When one server writes twice in its turn: first half of the report, then all of it. Or when it doesn’t know whether its write has arrived, and sends it again.
+
+</details>
+
+## Next
+
+[Restart without losing requests](restart.mdx): what to do when a server has to stop.
+
+Qedo has this idea built in as a [pattern](../generated/patterns.md). It is called `patterns/lease`, and [Leader writes](../generated/pattern-examples.md#leader-writes) is an example.

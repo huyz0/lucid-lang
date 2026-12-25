@@ -298,7 +298,17 @@ export const menu: { label: string; items: (string | Group)[] }[] = [
           "cases/new-column",
         ],
       },
-      { label: "Between computers", items: ["cases/charge-twice", "cases/lost-job"] },
+      {
+        label: "Between computers",
+        items: [
+          "cases/charge-twice",
+          "cases/lost-job",
+          "cases/last-seat",
+          "cases/cancel-first",
+          "cases/one-in-charge",
+          "cases/restart",
+        ],
+      },
     ],
   },
   {
