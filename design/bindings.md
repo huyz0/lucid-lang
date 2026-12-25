@@ -96,7 +96,7 @@ This is how to say each thing:
 
 Each comment stands on a line of its own and starts with `//`. An action outside of actors has no prefix, as in
 `@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters in a
-comment or a mapping file: `@qedo.model Lemonade_stand Stand`.
+comment or a mapping file: `@qedo.model Lemonade_stand Stand`. Write one more in front if it starts with a digit: `_3_jars`.
 
 Most code needs neither `state` nor `reset` nor `observe` for generated tests: see [State](#state).
 
