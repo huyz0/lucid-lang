@@ -27,7 +27,11 @@ const anchor = (title: string) =>
     .trim()
     .replace(/\s/g, "-");
 
-const listed = new Set(menu.flatMap(({ items }) => items));
+const listed = new Set(
+  menu
+    .flatMap(({ items }) => items)
+    .flatMap((item) => (typeof item === "string" ? item : item.items)),
+);
 for (const { to } of [...pages.filter((page) => !page.hidden), ...examples, ...language.parts])
   if (!listed.has(`generated/${to}`)) throw Error(`The menu does not have ${to}`);
 

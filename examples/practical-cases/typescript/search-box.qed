@@ -1,0 +1,19 @@
+model "A search box"
+
+var latest: 0..2 = 0
+var shown: 0..2 = 0
+
+actor Search count 2:
+    var mine: 0..2 = 0
+
+    action ask:
+        when mine == 0
+        latest += 1
+        mine = latest
+
+    action show:
+        when mine > 0 and mine == latest
+        shown = mine
+
+expect "no older answer over a newer one": always shown >= was shown
+expect "the newest answer can be there": possible shown == 2

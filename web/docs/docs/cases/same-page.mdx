@@ -1,0 +1,209 @@
+---
+slug: /cases/same-page
+sidebar_label: Don’t lose a change
+---
+
+# Don’t lose a change
+
+**Use this when** two people can open the same thing, change it and save it: a wiki page, a customer’s address, the settings of a team.
+
+**You get** a save button that never wipes out somebody else’s work without a word.
+
+## What happened
+
+Ana and Ben plan a party, and both open the page with the guest list. Ana adds her friends and saves. Ben adds his friends and saves. Nobody sees an error. But Ana’s friends are gone, and nobody invites them.
+
+## Make a model of it
+
+We don’t need the text of the page. It is enough to know whose changes are in it.
+
+```qedo title="party.qed"
+model "Two people, one page"
+
+type Name = ana | ben
+
+var page: set of Name = {}
+
+actor Writer in Name:
+    var copy: set of Name = {}
+
+    process:
+        copy = page
+        then save
+        page = with(copy, me)
+
+expect "nothing gets lost": always (all w in Writer: w is done implies w.id in page)
+```
+
+- `actor Writer in Name` makes one writer for each name, and `me` is the one who takes the step.
+- `copy = page` opens the page. The text is now in the browser.
+- `with(copy, me)` is that text together with my own change. Saving puts all of it in place of the page.
+- `is done` means that the writer has finished all steps, and `w.id` is the writer’s name. So the rule says: if somebody has saved, their change is on the page.
+
+<div className="story">
+
+```text
+✗ "nothing gets lost" fails after 4 steps:
+  0. initial state: page = {}, Writer[ana].copy = {}, Writer[ana] is at start, Writer[ben].copy = {}, Writer[ben] is at start
+  1. Writer[ana] ran step start: Writer[ana] is at save
+  2. Writer[ben] ran step start: Writer[ben] is at save
+  3. Writer[ana] ran step save: page = {ana}, Writer[ana] is done
+  4. Writer[ben] ran step save: page = {ben}, Writer[ben] is done
+```
+
+</div>
+
+Ben’s browser still had the old text, without Ana’s friends. His save wrote all of it over the page.
+
+## Count the versions, but at the right moment
+
+Give the page a number that goes up with each save. Then the server can see whether somebody was faster. This is what many programs do:
+
+```qedo title="party.qed" {6,10,15-19}
+model "Two people, one page"
+
+type Name = ana | ben
+
+var page: set of Name = {}
+var version: 0..2 = 0
+
+actor Writer in Name:
+    var copy: set of Name = {}
+    var seen: 0..2 = 0
+
+    process:
+        copy = page
+        then save
+        seen = version
+        then write
+        if version == seen:
+            page = with(copy, me)
+            version += 1
+
+expect "nothing gets lost": always (all w in Writer: w is done implies w.id in page)
+```
+
+<div className="story">
+
+```text
+✗ "nothing gets lost" fails after 6 steps:
+  0. initial state: page = {}, version = 0, Writer[ana].copy = {}, Writer[ana].seen = 0, Writer[ana] is at start, Writer[ben].copy = {}, Writer[ben].seen = 0, Writer[ben] is at start
+  1. Writer[ana] ran step start: Writer[ana] is at save
+  2. Writer[ana] ran step save: Writer[ana] is at write
+  3. Writer[ben] ran step start: Writer[ben] is at save
+  4. Writer[ana] ran step write: page = {ana}, version = 1, Writer[ana] is done
+  5. Writer[ben] ran step save: Writer[ben].seen = 1, Writer[ben] is at write
+  6. Writer[ben] ran step write: page = {ben}, version = 2, Writer[ben] is done
+```
+
+</div>
+
+It has a version number, and it still loses Ana’s change! The server looked up the number when Ben pressed **Save**. By then, Ana’s version was already the newest one. So the server compared it with itself.
+
+The question isn’t “did somebody save in the last millisecond?”, but “did somebody save **since Ben opened the page**?”
+
+## The fix: remember the version that you opened
+
+The number belongs to the text. Take both when you open the page, and send both back when you save:
+
+```qedo title="party.qed" {11,15,20-21,23-24}
+model "Two people, one page"
+
+type Name = ana | ben
+
+var page: set of Name = {}
+var version: 0..2 = 0
+
+actor Writer in Name:
+    var copy: set of Name = {}
+    var seen: 0..2 = 0
+    var told: bool = false
+
+    process:
+        copy = page
+        seen = version
+        then save
+        if version == seen:
+            page = with(copy, me)
+            version += 1
+        else:
+            told = true
+
+expect "nothing gets lost in silence": always (all w in Writer: w is done implies (w.id in page or w.told))
+expect "both can get in": possible page == {ana, ben}
+```
+
+<div className="story">
+
+```text
+✓ "nothing gets lost in silence" holds
+```
+
+</div>
+
+The rule is a little different now. Not every change gets in. If somebody was faster, the program **tells** the writer, and doesn’t save. Then a person can look at both texts. That is why the rule says “in silence”.
+
+## In your code
+
+Compare and save in one step, and look whether a row changed:
+
+```sql
+UPDATE pages SET text = 'Ana, Ben and Zoe', version = version + 1
+WHERE id = 5 AND version = 3;
+```
+
+If no row changed, somebody was faster. (Or the page doesn’t exist any more.)
+
+- **The version travels with the page:** to the browser, and back with the save. Don’t look it up again when the save arrives.
+- **On the web there is a ready-made way.** The server sends the version as `ETag`. The browser sends it back as `If-Match`. If it doesn’t fit, the answer is `412 Precondition Failed`.
+- **Your database library may do it for you,** often under the name “optimistic locking”. Check that it compares with the version that the **browser** sent. If your code loads the page again before it saves, the library may compare with that new one, and you are back at the second model.
+- **Never throw the person’s text away.** Show it beside the new one, and let them choose.
+- **Every program that changes the page** must raise the version, also a script that runs at night.
+- **An answer can get lost.** If the browser then saves again, the version doesn’t fit, although nobody else was there. Look first whether the page already has your text.
+
+You could also lock the page while somebody edits it. But people go to lunch and leave the page open, so such a lock needs a time limit, and then you need the version again.
+
+## Check your code
+
+[Generated tests](../connect/generate-tests.mdx) can save with a wrong version. This small model says when saving is allowed:
+
+```qedo
+model "A page"
+
+var version: 0..2 = 0
+
+action save(seen: 0..2):
+    when seen == version and version < 2
+    version += 1
+```
+
+With `--negative`, Qedo also writes tests that save with each version that doesn’t fit. Your method must say no to them, and the page must stay as it is.
+
+## Try it yourself
+
+1. In the last model, let Ben’s program be clever: if the version doesn’t fit, it only takes the new number and tries again with the old text. Put this in place of everything after `then save`:
+
+   ```qedo
+   loop:
+       if version == seen:
+           page = with(copy, me)
+           version += 1
+           stop
+       seen = version
+   ```
+
+   Does the rule still hold? (`stop` ends the steps of this writer.)
+
+2. What does the program have to do before it tries again?
+
+<details>
+<summary>Answers</summary>
+
+1. No. A new number with an old text is a lie: it says “I have seen Ana’s change”, but the text doesn’t have it.
+2. It must open the page again and put the change into the **new** text. In the model, write `copy = page` above `seen = version` in the loop, and the rule holds. A program can do that for a change such as “add one guest”. For a whole text, ask the person.
+
+</details>
+
+## Next
+
+[Don’t miss a message](missed-message.mdx): what to do when something happens while your page is loading.

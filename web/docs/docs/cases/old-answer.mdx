@@ -1,0 +1,284 @@
+---
+slug: /cases/old-answer
+sidebar_label: Don’t show an old answer
+---
+
+# Don’t show an old answer
+
+**Use this when** your page asks a server while somebody types, clicks or changes a filter: a search box, tabs, a map that moves.
+
+**You get** a list that always fits the word in the box, however slow the server is.
+
+## What happened
+
+Zoe looks for her cat book. She types “ca”, and the page asks the shop. She goes on typing, “cat”, and the page asks again. The answer for “cat” comes at once. Then the slow answer for “ca” comes too. Now the box says “cat”, and the list below it shows cars, cakes and candles.
+
+## Make a model of it
+
+```qedo title="typing.qed"
+model "A search box"
+
+type Word = nothing | ca | cat
+type Letter = Found(word: Word)
+
+channel answers: Letter max 2 (reorder)
+
+var typed: Word = nothing
+var shown: Word = nothing
+
+actor Person:
+    process:
+        typed = ca
+        send Found(word: ca) on answers
+        then type_more
+        typed = cat
+        send Found(word: cat) on answers
+
+actor Page:
+    on Found(word: w) from answers:
+        shown = w
+
+done when Person is done and len(answers) == 0
+
+expect "the list fits the word": always (len(answers) == 0 implies shown == typed)
+```
+
+- `Found(word: ca)` is an answer on its way. It carries the word that it belongs to.
+- `reorder` means that the answers can arrive in any order.
+- `A implies B` means: if A is true, then B must be true too. So the rule says: when no answer is on its way any more, the list must fit the word. `len` counts the answers that are still on their way.
+
+<div className="story">
+
+```text
+✗ "the list fits the word" fails after 4 steps:
+  0. initial state: typed = nothing, shown = nothing, Person is at start, answers = []
+  1. Person ran step start, sent Found(word: ca): typed = ca, Person is at type_more, answers = [Found(word: ca)]
+  2. Person ran step type_more, sent Found(word: cat): typed = cat, Person is done, answers = [Found(word: ca), Found(word: cat)]
+  3. Page received Found(word: cat): shown = cat, answers = [Found(word: ca)]
+  4. Page received Found(word: ca): shown = ca, answers = []
+```
+
+</div>
+
+The page shows whatever comes last. But the last answer doesn’t have to be the answer to the last question.
+
+## The fix: look at the box again
+
+When an answer comes, compare its word with the word that is in the box **now**. If they are different, throw the answer away:
+
+```qedo title="typing.qed" {21-22}
+model "A search box"
+
+type Word = nothing | ca | cat
+type Letter = Found(word: Word)
+
+channel answers: Letter max 2 (reorder)
+
+var typed: Word = nothing
+var shown: Word = nothing
+
+actor Person:
+    process:
+        typed = ca
+        send Found(word: ca) on answers
+        then type_more
+        typed = cat
+        send Found(word: cat) on answers
+
+actor Page:
+    on Found(word: w) from answers:
+        if w == typed:
+            shown = w
+
+done when Person is done and len(answers) == 0
+
+expect "the list fits the word": always (len(answers) == 0 implies shown == typed)
+```
+
+<div className="story">
+
+```text
+✓ "the list fits the word" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Many pages wait a moment before they ask, until nobody types any more. That is good, because it saves questions. But a slow answer can take longer than that moment, so it makes the mistake rarer and doesn’t remove it.
+
+## And if the answer never comes?
+
+An answer can also get lost. Let the model lose some, with `(reorder, lossy)`:
+
+```qedo
+channel answers: Letter max 2 (reorder, lossy)
+```
+
+Now the rule fails again: the answer for “cat” is lost, and the list for “ca” stays below the word “cat”. So empty the list as soon as the word changes. The rule then says that the list fits the word **or** is empty:
+
+```qedo title="typing.qed" {6,17,27}
+model "A search box"
+
+type Word = nothing | ca | cat
+type Letter = Found(word: Word)
+
+channel answers: Letter max 2 (reorder, lossy)
+
+var typed: Word = nothing
+var shown: Word = nothing
+
+actor Person:
+    process:
+        typed = ca
+        send Found(word: ca) on answers
+        then type_more
+        typed = cat
+        shown = nothing
+        send Found(word: cat) on answers
+
+actor Page:
+    on Found(word: w) from answers:
+        if w == typed:
+            shown = w
+
+done when Person is done and len(answers) == 0
+
+expect "the list fits the word": always (len(answers) == 0 implies shown in {typed, nothing})
+```
+
+<div className="story">
+
+```text
+✓ "the list fits the word" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+## In your code
+
+Give each question a number, and keep the number of the newest one. This is JavaScript:
+
+```js
+let latest = 0;
+
+async function search(word) {
+  const mine = ++latest;
+  showWaiting();
+  try {
+    const answer = await fetch("/search?q=" + encodeURIComponent(word));
+    if (!answer.ok) throw new Error("The server said " + answer.status);
+    const found = await answer.json();
+    if (mine === latest) showList(found);
+  } catch (error) {
+    if (mine === latest) showError(error);
+  }
+}
+```
+
+- **A number is better than the word.** The list may also depend on a filter or on the page number. A new number for each question covers them all.
+- **Compare after the last `await`.** Time also passes between `fetch` and `json`.
+- **Old errors count too.** An old question that fails must not show its error, and must not stop the waiting sign of the new one.
+- **You can also stop the old question** with an `AbortController`. That saves work. Keep the comparing, and you are safe even where stopping comes too late.
+- **Libraries that load data** often do this for you. Tell them everything that the answer depends on, not only the word.
+
+## Check your code
+
+[Finding a race](../workflows/find-a-race.mdx) tries every order in which two answers can come. This is TypeScript, since the mistake lives mostly in the browser. The model counts the questions, like the code above:
+
+```qedo title="search-box.qed"
+model "A search box"
+
+var latest: 0..2 = 0
+var shown: 0..2 = 0
+
+actor Search count 2:
+    var mine: 0..2 = 0
+
+    action ask:
+        when mine == 0
+        latest += 1
+        mine = latest
+
+    action show:
+        when mine > 0 and mine == latest
+        shown = mine
+
+expect "no older answer over a newer one": always shown >= was shown
+expect "the newest answer can be there": possible shown == 2
+```
+
+```ts title="search.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+class SearchBox {
+  latest = 0;
+  shown = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  async search(id: number): Promise<number> {
+    const mine = ++this.latest;
+    this.log("ask", id);
+    await this.diary.checkpoint(id); // Here the page waits for the server.
+    if (mine !== this.latest) return 1;
+    this.shown = mine;
+    this.log("show", id);
+    return 2;
+  }
+
+  log(step: string, id: number) {
+    const { latest, shown } = this;
+    this.diary.step(step).actor("Search", id).set("latest", latest).set("shown", shown).emit();
+  }
+}
+
+it("never shows an older answer over a newer one", async () => {
+  await explore("search-box.qed", (diary) => {
+    const box = new SearchBox(diary);
+    return {
+      calls: { "Search 1": () => box.search(1), "Search 2": () => box.search(2) },
+      state: () => ({ latest: box.latest, shown: box.shown }),
+    };
+  });
+});
+```
+
+- The `checkpoint` stands for `fetch`. While one search waits there, the other one can go on.
+- Each search returns how many steps it took: 2, or only 1 if its answer was too old.
+
+You find both files in the folder `examples/practical-cases/typescript`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need. Choose TypeScript there, and write `practical-cases` wherever it says `cookie-jar`. Then run:
+
+```sh
+npx vitest run search.test.ts
+```
+
+It passes. Now delete the line that begins with `if (mine`, and run it again:
+
+```text
+explore: 4 of 6 orders fail.
+```
+
+## Try it yourself
+
+1. In the first model, take away `(reorder)`. Does the rule hold now? Why doesn’t that help your page?
+2. In the second model, Zoe changes her mind and types “ca” again, as a third step. Is it bad if the first answer for “ca” arrives now?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. Without `reorder`, the answers arrive in the order in which they were sent. But a browser asks over several roads at once, and the server needs more time for some words than for others. Nobody promises you the order.
+2. For this list it isn’t bad, because it is the right answer to the right word. (Make room for it with `max 3`.) It can be a little older, though. If that matters, use numbers, as in the code above.
+
+</details>
+
+## Next
+
+[Don’t lose a change](same-page.mdx): what to do when two people edit the same page.

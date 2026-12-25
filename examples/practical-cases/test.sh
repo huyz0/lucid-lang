@@ -56,7 +56,8 @@ price() {
 for language in ${*:-go rust typescript java kotlin}; do
     cd "$here/$language"
     for model in *.qed; do
-        cmp "$model" "../go/$model"
+        # Some models are only for one language.
+        [ ! -f "../go/$model" ] || cmp "$model" "../go/$model"
         "$QEDO" check "$model" >"$work/out" || { cat "$work/out"; exit 1; }
     done
     case $language in
@@ -73,6 +74,7 @@ for language in ${*:-go rust typescript java kotlin}; do
         [ -d node_modules ] || npm install --no-package-lock
         click click.test.ts 'const seen = this.paid;' npx vitest run click.test.ts
         price price.test.ts npx vitest run price.test.ts
+        try search.test.ts '/if (mine /d' "4 of 6 orders fail" npx vitest run search.test.ts
         ;;
     java)
         click src/test/java/ClickTest.java 'boolean seen = paid;' gradle test --tests ClickTest

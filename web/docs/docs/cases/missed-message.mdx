@@ -1,0 +1,245 @@
+---
+slug: /cases/missed-message
+sidebar_label: Don’t miss a message
+---
+
+# Don’t miss a message
+
+**Use this when** your page first loads what is there and then gets news as they happen: a chat, a list of orders, the score of a game.
+
+**You get** a page on which nothing is missing, also after the connection was gone for a moment.
+
+## What happened
+
+Zoe opens the chat. Her app loads the old messages, and then it says to the server: “Tell me when there is a new one.” Everything works. But sometimes a message is missing. When Zoe opens the chat again, it is there.
+
+## Make a model of it
+
+```qedo title="chat.qed"
+model "A chat"
+
+var sent: 0..2 = 0
+
+channel news: 1..2 max 2
+
+action Write:
+    when sent < 2
+    sent += 1
+    if App.listens:
+        send sent on news
+
+actor App:
+    var listens: bool = false
+    var shown: set of 1..2 = {}
+
+    process:
+        shown = {n for n in 1..2 if n <= sent}
+        then listen
+        listens = true
+
+    on n from news:
+        shown = with(shown, n)
+
+done when sent == 2 and App is done and len(news) == 0
+
+expect "every message shows up": eventually always App.shown == {1, 2}
+```
+
+- `sent` counts the messages. They have the numbers 1 and 2.
+- `{n for n in 1..2 if n <= sent}` is the set of all messages so far. The app loads them.
+- Only when the app `listens`, the server sends it each new message, through the channel `news`.
+- `eventually always` means: at some moment both messages are on the screen, and then they stay.
+
+<div className="story">
+
+```text
+✗ "every message shows up" fails after 5 steps (a run that repeats forever):
+  0. initial state: sent = 0, App.listens = false, App.shown = {}, App is at start, news = []
+  1. Write: sent = 1
+  2. App ran step start: App.shown = {1}, App is at listen
+  3. Write: sent = 2
+  4. App ran step listen: App.listens = true, App is done
+  5. nothing more happens (the run stays here) (back to step 4; repeats forever)
+```
+
+</div>
+
+The second message came after the app had loaded, and before it listened. It is too new for the first and too old for the second.
+
+## Listen first?
+
+So turn it around: listen first, and then load. Loading takes time. The app asks, and the answer comes a little later:
+
+```qedo title="chat.qed" {15,20-23}
+model "A chat"
+
+var sent: 0..2 = 0
+
+channel news: 1..2 max 2
+
+action Write:
+    when sent < 2
+    sent += 1
+    if App.listens:
+        send sent on news
+
+actor App:
+    var listens: bool = false
+    var answer: set of 1..2 = {}
+    var shown: set of 1..2 = {}
+
+    process:
+        listens = true
+        then load
+        answer = {n for n in 1..2 if n <= sent}
+        then show
+        shown = answer
+
+    on n from news:
+        shown = with(shown, n)
+
+done when sent == 2 and App is done and len(news) == 0
+
+expect "every message shows up": eventually always App.shown == {1, 2}
+```
+
+<div className="story">
+
+```text
+✗ "every message shows up" fails after 7 steps (a run that repeats forever):
+  0. initial state: sent = 0, App.listens = false, App.answer = {}, App.shown = {}, App is at start, news = []
+  1. Write: sent = 1
+  2. App ran step start: App.listens = true, App is at load
+  3. App ran step load: App.answer = {1}, App is at show
+  4. Write, sent 2: sent = 2, news = [2]
+  5. App received 2: App.shown = {2}, news = []
+  6. App ran step show: App.shown = {1}, App is done
+  7. nothing more happens (the run stays here) (back to step 6; repeats forever)
+```
+
+</div>
+
+Message 2 arrived while the app was loading, and it was on the screen. Then the answer came. It was a little older, and the app put it **in place of** everything that was there.
+
+## The fix: put both together
+
+Listen first. When the loaded messages come, **add** them to those that are already there:
+
+```qedo title="chat.qed" {23}
+model "A chat"
+
+var sent: 0..2 = 0
+
+channel news: 1..2 max 2
+
+action Write:
+    when sent < 2
+    sent += 1
+    if App.listens:
+        send sent on news
+
+actor App:
+    var listens: bool = false
+    var answer: set of 1..2 = {}
+    var shown: set of 1..2 = {}
+
+    process:
+        listens = true
+        then load
+        answer = {n for n in 1..2 if n <= sent}
+        then show
+        shown = shown | answer
+
+    on n from news:
+        shown = with(shown, n)
+
+done when sent == 2 and App is done and len(news) == 0
+
+expect "every message shows up": eventually always App.shown == {1, 2}
+```
+
+<div className="story">
+
+```text
+✓ "every message shows up" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Nothing can fall into the gap now, because there is none: whatever comes too late for loading comes as news.
+
+Some messages come both ways. Here this does no harm, because a set has each number only once.
+
+## In your code
+
+Give each message a number, and let the page keep them by that number. This is JavaScript:
+
+```js
+const messages = new Map();
+
+function add(list) {
+  for (const message of list) messages.set(message.id, message);
+  show([...messages.values()].sort((a, b) => a.id - b.id));
+}
+
+async function start() {
+  const socket = new WebSocket("wss://example.com/chat");
+  socket.onmessage = (event) => add([JSON.parse(event.data)]);
+  await new Promise((open) => (socket.onopen = open));
+  const answer = await fetch("/messages");
+  add(await answer.json());
+}
+```
+
+- **Listening must have begun** before you load. Here the server listens for the page as soon as the socket is open. If your server needs a message such as “subscribe” first, wait until it has said yes.
+- **Never replace the list** with what you loaded, and never add a message without looking at its number. Otherwise some show up twice.
+- **Load again after every new connection.** While the connection was gone, nobody told you anything.
+- **Can messages change or be deleted?** Then “which one is newer?” matters too. Give each message a version, and keep the higher one, as in [Don’t show an old price](old-price.mdx).
+- **On the server,** save the message first and tell the others after that. Then whoever hears of it can also load it.
+
+## Check your code
+
+A test needs to stop your page at the bad moment. [Finding a race](../workflows/find-a-race.mdx) can do that: put one checkpoint before the page asks for the old messages, and one before it uses the answer. The model for it needs an `action` for each step in place of the `process`.
+
+By hand it works too: let the server wait five seconds before it answers `/messages`, and write a message in that time.
+
+## Try it yourself
+
+1. In the last model, the connection can break. Add this action. What happens?
+
+   ```qedo
+   action LoseConnection (unfair):
+       when App.listens
+       App.listens = false
+   ```
+
+   (`unfair` means that it can happen, but doesn’t have to.)
+
+2. How can the app get everything back?
+
+<details>
+<summary>Answers</summary>
+
+1. The rule fails. A message that is sent while nobody listens never reaches the app.
+2. It must do all its steps again: listen, load, add. In the model, put them into a loop:
+
+   ```qedo
+   process:
+       loop:
+           when not listens
+           listens = true
+           then load
+           answer = {n for n in 1..2 if n <= sent}
+           then show
+           shown = shown | answer
+   ```
+
+   The process never ends now, so write `done when sent == 2`. The connection can break again and again, so ask for less: with `always eventually` in place of `eventually always`, the rule holds.
+
+</details>
+
+## Next
+
+[Don’t get stuck](stuck.mdx): what to do when everybody waits for each other.
