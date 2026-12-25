@@ -59,6 +59,7 @@ If you used the repository before this release, these names, results and rules c
 - `qedo tests` gives variables under `ignore` the values that the steps of the test lead to. A test could mix the values of different runs, so correct code failed it. A test ends where the next step is not possible with the real values, and another one covers that step.
 - A definition can be called `next` in the file that declares it. `next(x)` was always read as a rule about the next step.
 - `qedo check model.qed | head` no longer ends with an error of its own when `head` stops reading.
+- `qedo verify` finds an event after other text in brackets, as in `12:00 [main] INFO {"qedo": …}`, and after color codes. It used to skip the rest of such a line without a word, so a mistake in it went unseen.
 
 ### Mistakes that are now errors
 
