@@ -155,7 +155,7 @@ var jar: 0..3 = 2
 | `1 if jar > 0 else 0`       | `1`     |
 | `(1 if jar > 5 else 0) + 5` | `5`     |
 
-There is always an `else`, because the expression needs a value in both cases. To _do_ one thing or another, use [the statement `if`](../generated/language/actions.md#statements-in-an-action-handler-or-process-step).
+There is always an `else`, because the expression needs a value in both cases. To _do_ one thing or another, use [the statement `if`](actions.md#statements-in-an-action-handler-or-process-step).
 
 ## Look inside a value {#inside}
 
@@ -305,7 +305,7 @@ action TakeSeat:
 done when len(taken) == 3
 ```
 
-**Watch out:** `choose` always gives the same answer. If anybody could take any free seat, use [`pick`](../generated/language/actions.md#statements-in-an-action-handler-or-process-step), because then Qedo tries all of them.
+**Watch out:** `choose` always gives the same answer. If anybody could take any free seat, use [`pick`](actions.md#statements-in-an-action-handler-or-process-step), because then Qedo tries all of them.
 
 ## Build a set, list or map {#comprehensions}
 
@@ -427,7 +427,7 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 
 If you have to think about it, add parentheses. The next reader has to think too.
 
-`was` is explained in [Properties](../generated/properties.md#safety-invariants-and-steps), and `is at` and `is done` in [Actors and processes](../generated/language/actors.md#processes).
+`was` is explained in [Properties](../generated/properties.md#safety-invariants-and-steps), and `is at` and `is done` in [Actors and processes](actors.md#processes).
 
 ## Built-in functions {#built-ins}
 

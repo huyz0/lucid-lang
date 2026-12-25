@@ -1,0 +1,394 @@
+---
+slug: /language/actions
+sidebar_label: Actions and statements
+---
+
+# Actions and statements
+
+An **action** is something that can happen: a kid takes a cookie, a message arrives, a day begins. A **statement** is one line of what the action does, such as `jar -= 1`.
+
+You don’t call an action, and there is no order in which actions happen. Qedo looks at every action that is possible at the moment, and tries them all.
+
+## What an action is {#actions}
+
+```qedo
+model "Cookie jar"
+
+var jar: 0..3 = 3
+
+action Eat:
+    when jar > 0
+    jar -= 1
+
+action Bake:
+    when jar == 0
+    jar = 3
+```
+
+- `Eat` is the name. Choose a word that says what happens.
+- `when jar > 0` says at which moments it can happen. This is called a **guard**. Without a `when`, it can always happen.
+- `jar -= 1` says what changes.
+
+One action is one **step**. It happens all at once: nobody sees a half-finished step, and nobody can get in between. If something in the real world takes several steps, write [a process](actors.md#processes) or several actions.
+
+**Can happen** is not **must happen**. In this model `Eat` is possible with 1 cookie, but nothing says when. For rules such as “the jar gets empty some day”, Qedo assumes that an action which stays possible also happens at some time. [Fairness](../generated/properties.md#fairness-what-liveness-assumes) explains this.
+
+### Actions with parameters {#parameters}
+
+With a **parameter**, one action stands for many. Write a name and a type in parentheses:
+
+```qedo
+const Names = {ana, ben}
+var jar: 0..3 = 3
+var eaten: map Names to 0..3 = {ana: 0, ben: 0}
+
+action Eat(who: Names, n: 1..2):
+    when jar >= n
+    jar -= n
+    eaten[who] += n
+
+done when jar == 0
+```
+
+You never say who eats, or how many. Qedo tries every kid with every number, so this action stands for four: Ana takes 1, Ana takes 2, Ben takes 1, Ben takes 2.
+
+It is a short way to write [`pick who from Names`](#pick) at the top of the action.
+
+### Options {#options}
+
+An option in parentheses says how much you can rely on an action. It comes after the name and the parameters:
+
+```qedo
+var jar: 0..1 = 1
+
+action Eat:
+    when jar > 0
+    jar -= 1
+
+action Bake (unfair):
+    when jar == 0
+    jar = 1
+
+expect "it gets empty": eventually jar == 0
+```
+
+| Option            | What it says                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| none              | If it stays possible, it happens some day.                                                            |
+| `(unfair)`        | It may happen, but nobody promises it. Use this for people, and for anything that can stay away.      |
+| `(strongly fair)` | It happens some day, even if it is possible only now and then, as long as that comes again and again. |
+| `(progress)`      | This is the useful work. Qedo then reports a run that goes round for ever without it.                 |
+
+You can write two of them with a comma: `(unfair, progress)`. They only matter for rules about what must happen in the end. [Fairness](../generated/properties.md#fairness-what-liveness-assumes) and [Livelock](../generated/properties.md#livelock) have the details.
+
+## All statements {#statements-in-an-action-handler-or-process-step}
+
+You can use these in an action, in a step of a process and when a message arrives.
+
+| I want to…                                    | Write                     |
+| --------------------------------------------- | ------------------------- |
+| [change a variable](#assign)                  | `jar -= 1`                |
+| [allow the step only sometimes](#when)        | `when jar > 0`            |
+| [let Qedo try every choice](#pick)            | `pick f from Flavour`     |
+| [remember something for a moment](#let)       | `let left = jar - 1`      |
+| [do one thing or another](#if)                | `if jar == 0:`            |
+| [do something for each kind of value](#match) | `match light:`            |
+| [do something for each one in a group](#for)  | `for n in Names:`         |
+| [say what must be true here](#assert)         | `assert jar > 0, "empty"` |
+| [say that nobody may ever get here](#fail)    | `fail "no such order"`    |
+
+These work only in certain places, and have pages of their own:
+
+| Statement                      | Where                     | Read more                                                                |
+| ------------------------------ | ------------------------- | ------------------------------------------------------------------------ |
+| `then`, `loop`, `stop`         | in a process              | [Processes](actors.md#processes)                                         |
+| `send`, `broadcast`, `receive` | with a channel            | [Sending and receiving](../generated/messaging.md#sending-and-receiving) |
+| `spawn`                        | with a pool of actors     | [Actors that come and go](actors.md#pool)                                |
+| `start retry for 2`            | with a timer, in an actor | [Discrete time](../generated/messaging.md#discrete-time)                 |
+
+The lines run from top to bottom. Each one sees what the lines above it did:
+
+```qedo
+var jar: 0..3 = 3
+var note: 0..3 = 3
+
+action Eat:
+    when jar > 0
+    jar -= 1
+    note = jar
+
+done when jar == 0
+
+expect "the note is right": always note == jar
+```
+
+`note` gets the new number, not the old one.
+
+## Change a variable: `=`, `+=`, `-=` {#assign}
+
+`=` stores a new value. `+=` and `-=` add to a number or take away from it.
+
+```qedo
+const Names = {ana, ben}
+type Cookie = { size: 1..3, bites: 0..3 }
+
+var jar: 0..9 = 3
+var eaten: map Names to 0..3 = {ana: 0, ben: 0}
+var mine: Cookie = Cookie { size: 2, bites: 0 }
+
+actor Kid count 2:
+    var happy: bool = false
+
+action Party:
+    when jar == 3
+    jar += 2
+    eaten[ana] = 1
+    mine.bites += 1
+    Kid[1].happy = true
+
+done when jar == 5
+```
+
+On the left stands what you want to change: a variable, one key of a map, one place of a list, one field of a record, or a variable of a copy.
+
+**Watch out:** `+=` and `-=` are for numbers. For a set, write `tried = with(tried, lemon)`. There is no `*=` and no `++`.
+
+## Allow it only sometimes: `when` {#when}
+
+If the condition after `when` is false, the step can’t happen. Nothing in it is done, also not the lines above.
+
+```qedo
+var jar: 0..3 = 3
+var open: bool = true
+
+action Eat:
+    when open
+    when jar > 0
+    jar -= 1
+
+done when jar == 0
+```
+
+Two `when` lines mean that both must be true, just like `when open and jar > 0`.
+
+All `when` lines come before the first change. If you write one below, Qedo says `` `when` must come before any change in a step ``.
+
+**Watch out:** `when` and `if` are different. With `when jar > 0`, the action **can’t happen** if the jar is empty. With `if jar > 0:`, it **does happen**, but skips the lines below the `if`.
+
+## Try every choice: `pick` {#pick}
+
+`pick f from Flavour` takes one value and calls it `f`. Which one? Every one: Qedo goes on once with each of them. Use it for what somebody decides, or for what you can’t know.
+
+```qedo
+type Flavour = chocolate | lemon
+
+var jar: map Flavour to 0..2 = {chocolate: 1, lemon: 2}
+var last: Flavour or none = none
+
+action Eat:
+    pick f from Flavour
+    when jar[f] > 0
+    jar[f] -= 1
+    last = f
+
+done when all f in Flavour: jar[f] == 0
+
+expect "somebody can like lemon best": possible last == lemon and jar[chocolate] == 1
+```
+
+You can pick from a set, a list, a range, a type with a small number of values, an actor, or a set that you build: `pick f from {f for f in Flavour if jar[f] > 0}`.
+
+The name `f` lasts until the end of the step. You can’t change it.
+
+**Watch out:** if there is nothing to pick from, the step can’t happen. And `pick` is not luck: Qedo doesn’t throw a die, it looks at all the sides.
+
+You may meet `pick f from Flavour weighted {chocolate: 9, lemon: 1}`. Qedo accepts it, but for now it tries every value just as if the weights were not there.
+
+## Remember for a moment: `let` {#let}
+
+`let` gives a name to a value, only until the end of the step. It is not part of the state.
+
+```qedo
+var spot: (0..3, 0..3) = (0, 2)
+
+action Jump:
+    let (row, column) = spot
+    let next = row + 1
+    when next <= column
+    spot = (next, column)
+
+done when spot == (2, 2)
+```
+
+The first `let` takes [a tuple](types.md#tuple) apart and gives each part a name. The second one names a calculation.
+
+It keeps the old value. After `let before = jar` and `jar -= 1`, `before` is still what the jar had at first.
+
+## One thing or another: `if`, `elif`, `else` {#if}
+
+```qedo
+var jar: 0..5 = 5
+var mood: 0..2 = 2
+
+action Eat:
+    when jar > 0
+    jar -= 1
+    if jar > 3:
+        mood = 2
+    elif jar > 0:
+        mood = 1
+    else:
+        mood = 0
+
+done when jar == 0
+
+expect "sad at the end": always (jar == 0 implies mood == 0)
+```
+
+Qedo goes from the top and takes the first part whose condition is true. `elif` is short for “else, if”. `else` is for everything that is left. You can leave out both.
+
+If one line is enough, it can stand beside the condition: `if jar == 0: mood = 0`.
+
+To choose between two values, there is [a shorter way](expressions.md#if-else): `mood = 1 if jar > 0 else 0`.
+
+## One part for each kind of value: `match` {#match}
+
+`match` compares a value with several patterns, from the top, and takes the first one that fits. It is good for [choices](types.md#enum) and for [choices with details](types.md#union).
+
+```qedo
+type Msg = Order(cookies: 1..3, gift: bool) | Refill | Bye
+
+var msg: Msg = Order(cookies: 2, gift: true)
+var jar: 0..3 = 3
+var presents: 0..1 = 0
+
+action Read:
+    match msg:
+        case Order(gift: true, cookies: n):
+            when jar >= n
+            jar -= n
+            presents = 1
+            msg = Refill
+        case Order(cookies: n):
+            when jar >= n
+            jar -= n
+            msg = Refill
+        case Refill:
+            jar = 3
+            msg = Bye
+        case _:
+            jar = 0
+
+done when jar == 0
+```
+
+What can stand after `case`:
+
+| Pattern             | Fits                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `Refill`            | this choice                                                                          |
+| `Order(gift: true)` | an order that is a gift. You can leave out the other fields.                         |
+| `Order(cookies: n)` | every order. `n` is a new name for the number of cookies, to use in the lines below. |
+| `none`              | nothing, for a type with [`or none`](types.md#optional)                              |
+| `n`                 | everything. `n` is a new name for the value.                                         |
+| `_`                 | everything, if you don’t need the value                                              |
+
+If no pattern fits, the step still happens, and `match` does nothing.
+
+**Watch out:** a word that is not one of the choices is a new name, and it fits everything. After a typo such as `case Refil:`, the cases below it are never used.
+
+## Something for each: `for` {#for}
+
+`for` does the lines below it once for each thing in a set, a list, a range or the keys of a map:
+
+```qedo
+const Names = {ana, ben}
+var jar: 0..4 = 4
+var eaten: map Names to 0..2 = {ana: 0, ben: 0}
+
+action ShareOut:
+    when jar >= 2
+    for n in Names:
+        eaten[n] += 1
+        jar -= 1
+
+done when jar == 0
+```
+
+All of it is still one step: Ana and Ben get their cookies at the same moment. A list goes from its first to its last place, a set from the smallest to the largest.
+
+With two names, `for` takes a pair apart:
+
+```qedo
+const Friends = [(1, 2), (2, 3)]
+var letters: map 1..3 to 0..3 = {1: 0, 2: 0, 3: 0}
+
+action WriteToFriends:
+    when letters[2] == 0
+    for a, b in Friends:
+        letters[b] += 1
+
+done when letters[2] > 0
+```
+
+**Watch out:** this is the one place where two names take a pair apart. After `all`, `some`, `sum` and in `{… for a, b in …}` they mean [every pair of two things](expressions.md#several-names).
+
+To pick only one of them, use [`pick`](#pick).
+
+## This must be true here: `assert` {#assert}
+
+`assert` is a rule in the middle of a step. If its condition is false, Qedo reports an error with your message and shows how it came to that.
+
+```qedo
+var jar: 0..3 = 1
+
+action Eat:
+    assert jar > 0, "somebody grabs into an empty jar"
+    jar -= 1
+```
+
+```text
+Eat tried a step and hit an error: somebody grabs into an empty jar
+```
+
+You can leave out the message. Then Qedo names the line.
+
+**Watch out:** `when` prevents a step, `assert` complains about it. Use `when jar > 0` if nobody reaches into an empty jar. Use `assert` if it should never come to that, and you want to be told if it does.
+
+## Nobody may get here: `fail` {#fail}
+
+`fail` is an error as soon as a step reaches it. Use it for a case that should be impossible:
+
+```qedo
+type Flavour = chocolate | lemon | broccoli
+
+var order: Flavour = any
+
+action Bake:
+    match order:
+        case chocolate:
+            order = lemon
+        case lemon:
+            order = chocolate
+        case _:
+            fail "nobody bakes that"
+```
+
+```text
+Bake tried a step and hit an error: nobody bakes that
+```
+
+## What counts as an error {#errors}
+
+Some mistakes stop a step in the middle. Qedo then shows the way there under `no runtime errors`. You don’t have to write a rule for them:
+
+- a variable would get a value [outside its type](types.md#range)
+- `assert` is false, or a step reaches `fail`
+- a list has no such place, a map has no such key, or a message has no such field
+- `first`, `last`, `rest`, `min` or `max` of something empty
+- a division by zero
+- `choose` finds nothing that fits
+
+## Next {#next}
+
+So far, nobody in particular does these things. [Actors and processes](actors.md) say who does them, and what each one does after another.

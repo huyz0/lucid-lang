@@ -578,7 +578,7 @@ var turn: Kid = Kid[1]
 | `Kid`            | `{Kid[1], Kid[2]}` | without a number: all the kids |
 | `len(Kid)`       | `2`                | how many kids are there?       |
 
-If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with nothing but a name, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](../generated/language/actors.md) has more.
+If the copies have names, as in `actor Kid in Names`, then `id` is the name, and you write `Kid[ana]`. An actor with nothing but a name, such as `actor Grandma:`, is only one. Then its name alone is the value, without a number. [Actors and processes](actors.md) has more.
 
 **Watch out:** the number is not the kid. `turn == 1` is an error here. Write `turn == Kid[1]` or `turn.id == 1`.
 
@@ -593,7 +593,7 @@ var jar: Amount = 3
 var bowl: Amount = 0
 ```
 
-It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](../generated/language/modules.md#modules) has the name of the module in front, as in `Lock.Owners`.
+It is the same type as before, with a shorter name. You can also give a name to a longer one, such as `type Shelf = map 1..3 to Amount`. A type from [a module](modules.md#modules) has the name of the module in front, as in `Lock.Owners`.
 
 ## Names that you list in a constant {#constant-set}
 

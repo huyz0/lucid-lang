@@ -38,7 +38,7 @@ const cells = (line: string) =>
 
 type Block =
   | { kind: "heading"; id: string }
-  | { kind: "code"; language: string; body: string }
+  | { kind: "code"; language: string; title: string; body: string }
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "prose" };
 
@@ -48,12 +48,12 @@ function blocks(page: string, text: string): Block[] {
   const lines = text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
-    const fence = /^```(\w*)/.exec(line);
+    const fence = /^```(\w*)(?: title="([\w-]+\.qed)")?/.exec(line);
     if (fence) {
       const end = lines.indexOf("```", i + 1);
       assert.ok(end > 0, `${page}: a code block does not end`);
       const body = lines.slice(i + 1, end).join("\n") + "\n";
-      found.push({ kind: "code", language: fence[1] ?? "", body });
+      found.push({ kind: "code", language: fence[1] ?? "", title: fence[2] ?? "", body });
       i = end;
     } else if (/^##+ /.test(line)) {
       const id = /\{#([\w-]+)\}$/.exec(line)?.[1] ?? "";
@@ -93,7 +93,10 @@ function complaints(printed: string) {
   return errors.length ? errors : all;
 }
 
-/** Headings with prose and a tested example before the next heading. */
+/** The list of words that cannot be names, as a page shows it. */
+const reserved = Object.keys(keywords).sort().join();
+
+/** Headings with prose and a tested example before the next heading, in any order. */
 const explained = new Set<string>();
 const places = new Set<string>();
 const count = { examples: 0, printed: 0, rows: 0 };
@@ -102,10 +105,15 @@ for (const page of reference) {
     fragment = "",
     place = "",
     prose = false,
+    tested = false,
     // What Qedo complains about in the example, until the page shows it.
     open: string[] = [];
   const source = () => `${model || 'model "Example"\n'}\n${fragment}`;
-  const tried = () => prose && explained.add(place);
+  const note = () => prose && tested && explained.add(place);
+  const tried = () => {
+    tested = true;
+    note();
+  };
 
   /** What Qedo prints for the example. Without a step in it, a deadlock is no news. */
   const example = () => {
@@ -159,11 +167,13 @@ for (const page of reference) {
     }
     if (block?.kind === "heading") {
       // Each section stands on its own, also for its examples.
-      [model, fragment, prose] = ["", "", false];
+      [model, fragment, prose, tested] = ["", "", false, false];
       place = `${page.replace(/\.mdx?$/, "")}#${block.id}`;
       places.add(place);
-    } else if (block?.kind === "prose") prose = true;
-    else if (block?.kind === "table") {
+    } else if (block?.kind === "prose") {
+      prose = true;
+      note();
+    } else if (block?.kind === "table") {
       const { head, rows } = block;
       if (head[0] === "Write" && head[1] === "You get") values(rows);
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
@@ -172,6 +182,8 @@ for (const page of reference) {
         continue;
       }
       count.rows += rows.length;
+      tried();
+    } else if (answer && block.body.trim().split(/\s+/).join() === reserved) {
       tried();
     } else if (answer) {
       const { printed } = example();
@@ -184,9 +196,11 @@ for (const page of reference) {
       expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);
       if (/^model "/m.test(block.body)) [model, fragment] = [block.body, ""];
       else fragment = block.body;
+      // Later examples can use it by its name.
+      if (block.title) writeFileSync(join(folder, block.title), block.body);
       const { compiles, printed } = example();
-      expect(compiles, `${place}:\n${block.body}${printed}`);
-      open = complaints(printed);
+      // A mistake that Qedo finds before it checks also needs a block that shows it.
+      open = compiles ? complaints(printed) : [printed.slice(printed.indexOf("error:"))];
       count.examples++;
       tried();
     }

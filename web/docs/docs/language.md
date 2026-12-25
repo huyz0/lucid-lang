@@ -55,14 +55,14 @@ These are all the parts that a file can have:
 | what kinds of values there are  | `type`                          | [Types and values](language/types.md)                        |
 | what it remembers               | `var`                           | [Variables and constants](language/variables.md)             |
 | a name for a calculation        | `def`                           | [Helpers](language/expressions.md#helpers)                   |
-| what can happen                 | `action`                        | [Actions and statements](generated/language/actions.md)      |
-| who does it                     | `actor`                         | [Actors and processes](generated/language/actors.md)         |
+| what can happen                 | `action`                        | [Actions and statements](language/actions.md)                |
+| who does it                     | `actor`                         | [Actors and processes](language/actors.md)                   |
 | how they send messages          | `channel`                       | [Messages, faults and time](generated/messaging.md)          |
 | what must be true               | `expect`, `scenario`, `monitor` | [Properties](generated/properties.md)                        |
 | where it may end                | `done when`                     | [Deadlock](generated/properties.md#deadlock-and-termination) |
 | what to try                     | `check`                         | [The check block](generated/checking.md#the-check-block)     |
 | how to draw it                  | `view`                          | [Views and colours](generated/views.md)                      |
-| that it uses another file       | `use`                           | [Modules](generated/language/modules.md#modules)             |
+| that it uses another file       | `use`                           | [Modules](language/modules.md#modules)                       |
 | that it follows a simpler model | `refines`                       | [Refinement](generated/refinement.md)                        |
 | where the real code is          | `@location`, `@bind` and others | [Annotations](generated/native-annotations.md)               |
 
@@ -128,7 +128,7 @@ action Refill:
     jar = Size
 ```
 
-[All about actions](generated/language/actions.md)
+[All about actions](language/actions.md)
 
 ### What you can write in one {#statements-in-an-action-handler-or-process-step}
 
@@ -141,7 +141,7 @@ action Refill:
 | `pick`        | let Qedo try every choice           |
 | `assert`      | say what must be true at this place |
 
-[All statements](generated/language/actions.md#statements-in-an-action-handler-or-process-step)
+[All statements](language/actions.md#statements-in-an-action-handler-or-process-step)
 
 ## Actors: who does it? {#actors}
 
@@ -153,7 +153,7 @@ actor Kid in Names:
     var eaten: 0..3 = 0
 ```
 
-[All about actors](generated/language/actors.md)
+[All about actors](language/actors.md)
 
 ### Processes: one thing after another {#processes}
 
@@ -168,19 +168,19 @@ actor Kid count 2:
         jar = seen - 1
 ```
 
-[All about processes](generated/language/actors.md#processes)
+[All about processes](language/actors.md#processes)
 
 ## Use another file {#modules}
 
-`use "lock.qed" as Lock` brings the parts of another model into yours. [Modules](generated/language/modules.md#modules)
+`use "lock.qed" as Lock` brings the parts of another model into yours. [Modules](language/modules.md#modules)
 
 ## Words you can’t use as names {#reserved-words}
 
-Words such as `action` and `when` already mean something. [The list](generated/language/modules.md#reserved-words)
+Words such as `action` and `when` already mean something. [The list](language/modules.md#reserved-words)
 
 ## What doesn’t work yet {#not-supported-yet}
 
-Some parts of the language are planned, but the checker can’t run them. [The list](generated/language/modules.md#not-supported-yet)
+Some parts of the language are planned, but the checker can’t run them. [The list](language/modules.md#not-supported-yet)
 
 ## See it all at once {#example}
 

@@ -238,4 +238,4 @@ You can use such a constant in `assume` too. It then leaves out sizes that donâ€
 
 ## Next {#next}
 
-[Actions and statements](../generated/language/actions.md) change the variables. [Expressions](expressions.md) are the calculations that you can write after `=`.
+[Actions and statements](actions.md) change the variables. [Expressions](expressions.md) are the calculations that you can write after `=`.
