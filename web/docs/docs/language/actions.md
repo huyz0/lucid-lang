@@ -9,6 +9,8 @@ An **action** is something that can happen: a kid takes a cookie, a message arri
 
 You don’t call an action, and there is no order in which actions happen. Qedo looks at every action that is possible at the moment, and tries them all.
 
+New to words such as `var` and `expect`? See [Words in the examples](types.md#words). It also says how to try an example. Words such as `always` and `eventually` are explained in [Rules](../properties.md).
+
 ## What an action is {#actions}
 
 ```qedo
@@ -79,9 +81,9 @@ expect "it gets empty": eventually jar == 0
 | `(strongly fair)` | It happens some day, even if it is possible only now and then, as long as that comes again and again. |
 | `(progress)`      | This is the useful work. Qedo then reports a run that goes round for ever without it.                 |
 
-You can write two of them with a comma: `(unfair, progress)`. They only matter for rules about what must happen in the end. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
+You can write two of them with a comma: `(unfair, progress)`. The first two matter only for rules about what must happen in the end. `(progress)` adds a check of its own. [Fairness](../properties.md#fairness-what-liveness-assumes) and [Livelock](../properties.md#livelock) have the details.
 
-**Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own.
+**Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own. If they can take the chance away from each other, as with one jar for all, also write `(strongly fair)`.
 
 ## All statements {#statements-in-an-action-handler-or-process-step}
 
@@ -99,14 +101,15 @@ You can use these in an action, in a step of a process and when a message arrive
 | [say what must be true here](#assert)         | `assert jar > 0, "empty"` |
 | [say that nobody may ever get here](#fail)    | `fail "no such order"`    |
 
-These work only in certain places, and have pages of their own:
+These have pages of their own. Most of them work only in certain places:
 
-| Statement                      | Where                     | Read more                                                                |
-| ------------------------------ | ------------------------- | ------------------------------------------------------------------------ |
-| `then`, `loop`, `stop`         | in a process              | [Processes](actors.md#processes)                                         |
-| `send`, `broadcast`, `receive` | with a channel            | [Sending and receiving](../generated/messaging.md#sending-and-receiving) |
-| `spawn`                        | with a pool of actors     | [Actors that come and go](actors.md#pool)                                |
-| `start retry for 2`            | with a timer, in an actor | [Discrete time](../generated/messaging.md#discrete-time)                 |
+| Statement                      | Where, or what it does                                     | Read more                                                                |
+| ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `then`, `loop`                 | in a process                                               | [Processes](actors.md#processes)                                         |
+| `stop`                         | ends a process. In an action, it skips the lines below it. | [Stop early](actors.md#stop)                                             |
+| `send`, `broadcast`, `receive` | with a channel                                             | [Sending and receiving](../generated/messaging.md#sending-and-receiving) |
+| `spawn`                        | with a pool of actors                                      | [Actors that come and go](actors.md#pool)                                |
+| `start retry for 2`            | with a timer, in an actor                                  | [Discrete time](../generated/messaging.md#discrete-time)                 |
 
 The lines run from top to bottom. Each one sees what the lines above it did:
 
@@ -320,7 +323,7 @@ action ShareOut:
 done when jar == 0
 ```
 
-All of it is still one step: Ana and Ben get their cookies at the same moment. A list goes from its first to its last place, a set from the smallest to the largest.
+All of it is still one step: Ana and Ben get their cookies at the same moment. A list goes from its first to its last place, a set of numbers from the smallest to the largest, and names in the order in which you first wrote them.
 
 With two names, `for` takes a pair apart:
 

@@ -9,6 +9,8 @@ An **actor** is somebody or something that takes steps: a kid, a server, a progr
 
 There can be many **copies** of one actor. They all do the same things, and each has variables of its own. Qedo tries every order in which their steps can happen.
 
+New to words such as `var` and `expect`? See [Words in the examples](types.md#words). It also says how to try an example. Words such as `always` and `eventually` are explained in [Rules](../properties.md).
+
 ## Actors {#actors}
 
 ```qedo
@@ -197,7 +199,7 @@ actor Kid count 2:
 expect "two kids, two cookies": always ((all k in Kid: k is done) implies label == 0)
 ```
 
-`then take` ends a step and gives the next one the name `take`. The first step is always called `start`. So a kid first reads the label, and later writes one less.
+`then take` ends a step and gives the next one the name `take`. The first step is called `start`. So a kid first reads the label, and later writes one less.
 
 ```text
 ✗ "two kids, two cookies" fails after 4 steps:
@@ -283,7 +285,7 @@ expect "the first kid can eat twice": possible Kid[1].meals == 2
 
 Each round ends a step, just as if there were a `then` at the bottom. `loop` works only in a process.
 
-You can also use [`for`](actions.md#for) with a `then` inside. Then each round is a step of its own:
+You can also use [`for`](actions.md#for) with a `then` inside. Then each round is a step of its own. In the rule, [`was plates`](../properties.md#was) is the number before the step:
 
 ```qedo
 var plates: 0..3 = 0
@@ -342,7 +344,7 @@ actor Kid count 2:
 
 When every process is done and nothing else can happen, that is a good ending. You need no `done when` for it.
 
-**Watch out:** if two ways lead to the same step under different names, the copy is at the name by which it came.
+**Watch out:** a step can have two names, if two ways lead to it. That happens after an `if` with a `then` in each part, or when a `loop` goes back to `start`. If you ask with `is at`, give every `then` before the same step the same name, and don’t name the last `then` of a loop.
 
 ### Options {#process-options}
 

@@ -5,6 +5,8 @@ sidebar_label: Modules and reserved words
 
 # Modules and reserved words
 
+New to words such as `var` and `expect`? See [Words in the examples](types.md#words). It also says how to try an example. Words such as `always` and `eventually` are explained in [Rules](../properties.md).
+
 ## Use another model: modules {#modules}
 
 A **module** is a model that another model uses. If you have described a lock once, you don’t have to write it again: take the file and give it a name.
@@ -55,17 +57,19 @@ expect "only with a spoon": always (last step is Kid[1].Eat implies Spoon.held =
 
 A kid and an owner can’t both have a variable or an action with the same name. Qedo tells you if they do.
 
+The rule uses [`last step is`](../properties.md#last-step) to ask who has just done what.
+
 There is no special kind of file for modules. Every model can be one.
 
 ### What you get from the file {#module-parts}
 
-| In the other file                                             | In your model                                                       |
-| ------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `const`, `type`, `var`, `def`, `channel`                      | yours to use, with the name in front                                |
-| `action`, `actor`                                             | they take steps in your model too                                   |
-| `assume`                                                      | leaves out beginnings in your model too                             |
-| `expect`, `monitor`                                           | checked again, as `rule (Spoon)`, because your model may break them |
-| `expect … possible`, `scenario`, `done when`, `check`, `view` | left out, because they are about that file alone                    |
+| In the other file                                                                                                                       | In your model                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `const`, `type`, `var`, `def`, `channel`                                                                                                | yours to use, with the name in front                                |
+| `action`, `actor`                                                                                                                       | they take steps in your model too                                   |
+| `assume`                                                                                                                                | leaves out beginnings in your model too                             |
+| `expect`, [`monitor`](../events.md#monitors)                                                                                            | checked again, as `rule (Spoon)`, because your model may break them |
+| `expect` with `possible` as its first word, [`scenario`](../events.md#scenarios), `done when`, `check`, [`view`](../generated/views.md) | left out, because they are about that file alone                    |
 
 You can use one file twice, with two names. Then you have two spoons.
 
@@ -172,11 +176,11 @@ action Next:
     count = min(count + 1, 3)
 ```
 
-If you write a `def next(…)`, then `next(x)` calls it. With a space, `next (x == 1)` is about [the next step](../properties.md#temporal-liveness-over-fair-runs).
+If you write a `def next(…)`, then `next(x)` calls it. With a space, `next (x == 1)` is about [the next step](../properties.md#next-step).
 
 ## What doesn’t work yet {#not-supported-yet}
 
-Some words are planned, but the checker can’t run them. It tells you so if you use one:
+Some words are planned, but Qedo doesn’t know them yet, and gives an error if you use one:
 
 | Not yet        | What it is meant for                             | What you can do now                                                                  |
 | -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -186,4 +190,4 @@ Some words are planned, but the checker can’t run them. It tells you so if you
 | `state` blocks | group what an actor does by the state it is in   | a variable with [a few choices](types.md#enum), and `when` lines                     |
 | `pause when`   | stop a simulation at a certain moment            | a rule such as `never jar == 1`. Qedo shows how it comes to that.                    |
 
-Three things are accepted, but do not change a check for now: `weighted` after [`pick`](actions.md#pick), and `memory` and `strategy` in [the check block](../generated/checking.md#the-check-block). Qedo prints a note if you choose something with the last two that it doesn’t have.
+These are accepted, but do not change a check for now: `weighted` after [`pick`](actions.md#pick), and `memory`, `strategy` and `engine explicit` in [the check block](../generated/checking.md#the-check-block). For the settings, Qedo prints a note.

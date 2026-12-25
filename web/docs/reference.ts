@@ -213,7 +213,6 @@ export const words = [
   "In the module",
   "Part",
   "Not yet",
-  "Event",
   "Qedo",
 ];
 

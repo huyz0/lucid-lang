@@ -9,7 +9,39 @@ Some [rules](properties.md) are not about how things are, but about what happens
 
 ## What is an event? {#events}
 
-An **event** is something that happens in one step. Here are two kids, a baker and a channel for messages, so that every kind of event can happen:
+An **event** is something that happens in one step. Here two kids eat, and somebody bakes when the jar is empty. `actor Kid count 2` makes [two copies](language/actors.md#copies), `Kid[1]` and `Kid[2]`:
+
+```qedo
+model "Two kids"
+
+var jar: 0..2 = 2
+
+actor Kid count 2:
+    action Eat:
+        when jar > 0
+        jar -= 1
+
+action Bake:
+    when jar == 0
+    jar = 2
+```
+
+| Event        | When it happens                                                          |
+| ------------ | ------------------------------------------------------------------------ |
+| `Bake`       | this action happens                                                      |
+| `Kid[1].Eat` | this copy does it                                                        |
+| `Kid.Eat`    | any of the copies does it                                                |
+| `[jar == 0]` | not a step, but a condition in square brackets: a moment when it is true |
+
+In a rule for each kid, write the name that you gave it, as in [the same one twice](#same-twice).
+
+**Watch out:** an action stands there without its parameters. Write `Eat`, not `Eat(n: 2)`. To ask for a number, use a condition: `[was jar == 2 and jar == 0]`.
+
+For one event alone, there is `last step is`: `never last step is Bake` says that nobody ever bakes. After [`last step is`](properties.md#last-step) you can write every kind of event from this table.
+
+### Messages and steps of a process {#message-events}
+
+In a model where actors [send each other messages](learn/talk.mdx), or do [one thing after another](language/actors.md#processes), those are events too. Here, a kid sends an order for one or two cookies, and says goodbye:
 
 ```qedo
 model "Order cookies"
@@ -27,37 +59,27 @@ actor Kid count 2:
 
 actor Baker:
     var baked: 0..2 = 0
-    action Rest:
-        when baked > 0
-        baked = 0
+
     on Order(n: k) from post:
         baked = k
+
     on Bye from post:
         baked = 0
-
-scenario "a kid orders two, and gets them": Kid[1] sends Order(n: 2) then Baker receives Order(n: 2) then Baker.Rest
 ```
 
-| Event                        | When it happens                                                                                     |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| `Bake`                       | an action that belongs to no actor                                                                  |
-| `Baker.Rest`, `Kid[1].Eat`   | an action of this actor, or of this copy                                                            |
-| `Kid.Eat`                    | an action of any copy                                                                               |
-| `Kid[1].leave`               | a step of [a process](language/actors.md#processes), by its name. The first step is called `start`. |
-| `Kid[1] sends Order`         | a message goes out                                                                                  |
-| `Baker receives Order(n: 2)` | a message arrives. You can name fields that it must have.                                           |
-| `Kid[1] sends _`             | any message at all                                                                                  |
-| `[baked == 2]`               | not a step, but a condition in square brackets: a moment when it is true                            |
+| Event                        | When it happens                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `Kid[1].leave`               | a step of a process, by the name behind its `then`. The first step is called `start`. |
+| `Kid[1] sends Order`         | a message goes out                                                                    |
+| `Kid[1] sends _`             | any message goes out                                                                  |
+| `Baker receives Order(n: 2)` | a message arrives. You can name what must be in it.                                   |
+| `Baker receives Order(n: k)` | a message arrives, and `k` is the number in it, for use in the same event             |
 
-In a rule for each kid, write the name that you gave it: `for each k in Kid: never (k.leave then k.start)`.
-
-**Watch out:** an action stands there without its parameters. Write `Eat`, not `Eat(n: 2)`. To ask for a number, use a condition: `[was jar == 2 and jar == 0]`.
-
-For one event alone, there is `last step is`: `never last step is Bake` says that nobody ever bakes. After [`last step is`](properties.md#last-step) you can write every kind of event from this table.
+**Watch out:** `then` has two meanings. In a process, it ends a step. Between two events, it means “some time later”.
 
 ## Events in order {#patterns}
 
-You join events with `then`. All examples from here on use this jar with two cookies, if they show no other model:
+You join events with `then`. The examples below use this jar with two cookies, if they show no other model:
 
 ```qedo
 model "Cookie jar"
@@ -83,6 +105,8 @@ action Bake:
 | `never (Bake then [jar == 1])` | ✗ fails | after baking, one is left at some moment       |
 
 You can go on: `Eat then Eat then Bake`.
+
+**Watch out:** each event needs a step of its own. `Bake then [jar == 2]` doesn’t look at the jar right after that `Bake`, but only after a later step. To say what a step leaves behind, write `always (last step is Bake implies jar == 2)`.
 
 ### Right after: `then immediately` {#immediately}
 
@@ -249,9 +273,12 @@ monitor "share the batch":
 
 - `var eaters` is a variable of the monitor. The model can’t see it.
 - `on Kid[k].Eat:` says what to do when a kid eats. `k` is the number of that kid. This happens in the same step, and the monitor sees the model as it is after the step.
-- `assert` is a rule with a message.
+- `assert` says what must be true at that moment, with a message for you.
+- `{}` is an empty set, and [`with`](language/functions.md#with-without) puts one more thing into it.
 
-A monitor can use all [statements](language/actions.md#statements-in-an-action-handler-or-process-step) that work with its own variables, such as `if`. It can read the variables of the model, but it can’t change them, send a message or stop a step. So it never changes what can happen in the model. A `when` in a monitor only says when it takes the note: if it is false, the monitor does nothing.
+A monitor can use all [statements](language/actions.md#statements-in-an-action-handler-or-process-step) that work with its own variables, such as `if`. It can read the variables of the model, but it can’t change them or send a message. A `when` in a monitor only says when it takes the note: if it is false, the monitor does nothing.
+
+**Watch out:** if an `assert` below an `on` is false, or a note doesn’t fit its type, that is an error, and Qedo doesn’t go on from there. So let a counter stop at its end: `n = min(n + 1, 3)`.
 
 ### What a monitor can say {#monitor-parts}
 

@@ -148,12 +148,18 @@ for (const page of reference) {
   };
 
   /** Each row is a rule about the model of the section, or else the shared one. */
-  const rules = (rows: string[][]) => {
+  const rules = (rows: (string | undefined)[][], compile = false) => {
     const text = model || fragment ? source() : shared;
     const end = /^(done|check)\b/m.test(text) ? "" : quiet;
     const all = rows.map(([rule], i) => `expect "r${i}": ${code(rule)}`);
     const { printed } = check(`${text}\n${all.join("\n")}\n${end}`);
+    // A rule about something that never happens shows nothing.
+    expect(compile || !printed.includes("holds only because"), `${place}:\n${printed}`);
     rows.forEach(([rule, result], i) => {
+      if (compile) {
+        expect(printed.includes(` "r${i}" `), `${place}: ${rule}\n${printed}`);
+        return;
+      }
       const [mark, word] = result?.split(" ") ?? [];
       const good = new RegExp(`\n${mark} "r${i}" (\\(for .*\\) )?${word}\\b`);
       expect(
@@ -198,6 +204,17 @@ for (const page of reference) {
       const { head, rows } = block;
       if (head[0] === "Write" && head[1] === "You get") values(rows);
       else if (head[0] === "Rule" && head[1] === "Result") rules(rows);
+      // Tables that show how to write something: each has to compile.
+      else if (head[0] === "I want to say…" && head[1] === "Rule")
+        rules(
+          rows.filter(([, rule]) => rule?.startsWith("`")).map(([, rule]) => [rule]),
+          true,
+        );
+      else if (head[0] === "Event")
+        rules(
+          rows.map(([event]) => [`\`never last step is ${code(event)}\``]),
+          true,
+        );
       else if (head.includes("Type") && head.includes("A value")) types(head, rows);
       else {
         expect(words.includes(head[0] ?? ""), `${place}: no test for a table with ${head}`);
@@ -212,7 +229,9 @@ for (const page of reference) {
       const shown = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
       expect(printed.includes(shown), `${place}:${shown}Qedo prints:\n${printed}`);
       const lines = shown.trim().split("\n");
-      open = open.filter((part) => !part.split("\n").some((line) => lines.includes(line)));
+      // The start and the steps can be the same for two of them.
+      const own = (part: string) => part.split("\n").filter((line) => !/^(\d+\. .*)?$/.test(line));
+      open = open.filter((part) => !own(part).some((line) => lines.includes(line)));
       count.printed++;
     } else if (block?.kind === "code") {
       expect(block.language === "qedo", `${place}: no test for a block of ${block.language}`);

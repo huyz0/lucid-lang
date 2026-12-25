@@ -44,25 +44,28 @@ The examples on this page use this cookie jar if they show no other model.
 
 ## Which rule do I need? {#overview}
 
-| I want to say…                                      | Write                                     |
-| --------------------------------------------------- | ----------------------------------------- |
-| [this is true all the time](#always)                | `always jar <= 2`                         |
-| [this never happens](#never)                        | `never jar == 0`                          |
-| [this is true at the start](#start)                 | `jar == 2`                                |
-| [a step changes things only in this way](#was)      | `always (jar == 2 or jar == was jar - 1)` |
-| [this step leads to that](#last-step)               | `always (last step is Bake implies …)`    |
-| [no step changes this amount](#conserved)           | `conserved mine + yours`                  |
-| [this can happen](#possible)                        | `possible jar == 0`                       |
-| [there is always a way back](#always-possible)      | `always possible jar == 2`                |
-| [this happens some day](#eventually)                | `eventually jar == 0`                     |
-| [this happens again and again](#always-eventually)  | `always eventually jar == 2`              |
-| [from some day on, it stays so](#eventually-always) | `eventually always jar == 0`              |
-| [after this, that must come](#leads-to)             | `jar == 0 leads to jar == 2`              |
-| [this stays true until that happens](#until)        | `jar > 0 until jar == 0`                  |
-| [this is true after the next step](#next-step)      | `next jar == 1`                           |
-| [the same for each of them](#for-each)              | `for each n in 0..2: possible jar == n`   |
-| [this never comes after that](events.md#never)      | `never (Bake then immediately Bake)`      |
-| [nobody gets stuck](#deadlock-and-termination)      | nothing, Qedo always looks for this       |
+| I want to say…                                             | Rule                                          |
+| ---------------------------------------------------------- | --------------------------------------------- |
+| [this is true all the time](#always)                       | `always jar <= 2`                             |
+| [this never happens](#never)                               | `never jar == 0`                              |
+| [this is true at the start](#start)                        | `jar == 2`                                    |
+| [a step changes things only in this way](#was)             | `always (jar == 2 or jar == was jar - 1)`     |
+| [this step leads to that](#last-step)                      | `always (last step is Bake implies jar == 2)` |
+| [no step changes this amount](#conserved)                  | `conserved jar`                               |
+| [this can happen](#possible)                               | `possible jar == 0`                           |
+| [there is always a way back](#always-possible)             | `always possible jar == 2`                    |
+| [this happens some day](#eventually)                       | `eventually jar == 0`                         |
+| [this happens again and again](#always-eventually)         | `always eventually jar == 2`                  |
+| [from some day on, it stays so](#eventually-always)        | `eventually always jar == 0`                  |
+| [after this, that must come](#leads-to)                    | `jar == 0 leads to jar == 2`                  |
+| [this stays true until that happens](#until)               | `jar > 0 until jar == 0`                      |
+| [this is true after the next step](#next-step)             | `next jar == 1`                               |
+| [the same for each of them](#for-each)                     | `for each n in 0..2: possible jar == n`       |
+| [this never comes later than that](events.md#then)         | `never (Bake then Bake)`                      |
+| [this never comes right after that](events.md#immediately) | `never (Bake then immediately Bake)`          |
+| [nobody gets stuck](#deadlock-and-termination)             | nothing, Qedo always looks for this           |
+
+This table shows how to write them. Not all of these rules hold for our jar.
 
 You don’t need a rule for a number that gets too big, or for a cookie taken out of an empty list. Qedo [finds such errors](language/actions.md#errors) without one.
 
@@ -80,7 +83,7 @@ These rules say that something bad never happens. Such rules are called **safety
 | `always jar > 0`                         | ✗ fails | after two bites, it is empty                 |
 | `always (jar == 0 implies enabled Bake)` | ✓ holds | whenever the jar is empty, somebody can bake |
 
-A rule that is always true has the name **invariant**.
+`P implies Q` is short for “if `P`, then `Q`”. If `P` is false, [it asks for nothing](language/expressions.md#implies). A rule that is always true has the name **invariant**.
 
 **Watch out:** `always` is about everything behind it. `always jar > 0 or jar == 0` means `always (jar > 0 or jar == 0)`. If a rule has two parts, write parentheses, so that nobody has to guess.
 
@@ -132,13 +135,15 @@ At the start, no step was the last one, so `last step is …` is false there. [E
 
 ### Can it happen now? `enabled` {#enabled}
 
-`enabled Eat` is true if the action can happen at this moment, which means that its `when` is true.
+`enabled Eat` is true if the action can happen at this moment. Its `when` is true, and nothing else holds it up, such as a full channel.
 
 | Rule                                   | Result  | In words                              |
 | -------------------------------------- | ------- | ------------------------------------- |
 | `never (enabled Eat and jar == 0)`     | ✓ holds | nobody can eat from an empty jar      |
 | `always (enabled Eat or enabled Bake)` | ✓ holds | there is always something to do       |
 | `always enabled Eat`                   | ✗ fails | there are moments when nobody can eat |
+
+You can also ask about a step of a process, `enabled Kid[1].leave`, or about a message, in parentheses: `enabled (Kid[1] sends _)`.
 
 An action can’t ask `last step is` or `enabled`. They are only for rules.
 
@@ -213,7 +218,7 @@ Write one `possible` for every good thing in your model. If nobody can ever eat,
 | `possible jar == 1`                  | ✓ holds | there is a moment with one cookie    |
 | `possible jar == 2 and enabled Bake` | ✗ fails | nobody can bake when the jar is full |
 
-**Watch out:** `possible` must be the first word of the rule. For “it can, and it also can …”, write two rules.
+**Watch out:** a rule with `possible` stands alone. You can’t join two of them with `and`, so write two rules. Only [`always possible`](#always-possible) and [`for each …: possible`](#for-each) go together.
 
 ### There is always a way back: `always possible` {#always-possible}
 
@@ -269,7 +274,7 @@ Once is enough. It also counts if it is true at the start.
 | ---------------------------- | ------- | -------------------------------------------- |
 | `always eventually jar == 2` | ✓ holds | wherever we are, a full jar is still to come |
 
-After each full jar, there is another one. It never stops.
+After each full jar, there is another one. The rule would also hold if the jar got full some day and then stayed full for ever.
 
 ### From some day on: `eventually always` {#eventually-always}
 
@@ -343,7 +348,7 @@ It is about the way from the start to the first such moment. What comes later do
 
 ### After the next step: `next` {#next-step}
 
-`next P` says that `P` is true after the next step, whichever step that is.
+`next P` says that `P` is true after the next step, whichever step that is. If nothing more happens, everything stays as it is, so then `P` has to be true now.
 
 | Rule                                      | Result  | In words                                  |
 | ----------------------------------------- | ------- | ----------------------------------------- |
@@ -351,22 +356,24 @@ It is about the way from the start to the first such moment. What comes later do
 | `always (jar == 0 implies next jar == 2)` | ✓ holds | an empty jar is full one step later       |
 | `always next jar < 2`                     | ✗ fails | `Bake` makes it full                      |
 
-**Watch out:** if you add another action to the model, it can be the next step too, and the rule breaks. Most of the time, `leads to` says better what you mean.
+**Watch out:** if you add another action to the model, it can be the next step too, and the rule breaks. It also breaks if the next step [may stay away](#fairness-what-liveness-assumes). Most of the time, `leads to` says better what you mean.
 
 ### Put them together {#combine}
 
 You can join these rules with `and`, `or`, `not` and `implies`, and put one into another:
 
-| Rule                                                     | Result  | In words                                      |
-| -------------------------------------------------------- | ------- | --------------------------------------------- |
-| `(eventually jar == 0) and (always eventually jar == 2)` | ✓ holds | both of them                                  |
-| `always (jar == 0 implies next eventually jar == 0)`     | ✓ holds | after an empty jar, there will be another one |
+| Rule                                                     | Result  | In words                                          |
+| -------------------------------------------------------- | ------- | ------------------------------------------------- |
+| `(eventually jar == 0) and (always eventually jar == 2)` | ✓ holds | both of them                                      |
+| `always (jar == 0 implies next eventually jar == 0)`     | ✓ holds | in this model, the jar gets empty again and again |
 
-`possible` and `conserved` can’t be a part of another rule.
+`possible`, `conserved` and a story such as `never (Eat then Bake)` can’t be joined like that. Write a rule for each.
 
 ## The same rule for each one: `for each` {#for-each}
 
-`for each` makes one rule for each thing in a group. You can use it with a set, a list, a range, the keys of a map, a type that you named or an actor.
+`for each` makes one rule for each thing in a group. The group can be a set, a list, a range, the keys of a map, a type that you named or an actor. It must be the same all the time, so it can’t be a variable.
+
+Here are two kids. `actor Kid count 2` makes [two copies](language/actors.md#copies), `Kid[1]` and `Kid[2]`, and both can eat:
 
 ```qedo
 model "Two kids"
@@ -392,17 +399,17 @@ action Bake:
 
 If it fails, Qedo names the one for which it does, such as `(for k = Kid[1])`.
 
-For things from two groups, write two of them: `for each k in Kid: for each n in 0..1: …`.
+`for each` stands at the beginning of the rule. For things from two groups, write two of them: `for each k in Kid: for each n in 0..1: …`.
 
 **Watch out:** `all` and `for each` are different. `always all k in Kid: …` is one condition about all kids at the same moment. `for each k in Kid: always …` is a rule for the first kid and a rule for the second one. Around words such as `possible` and `eventually`, only `for each` works.
 
 ## Who must do something? Fairness {#fairness-what-liveness-assumes}
 
-Can Ana be sure of a cookie, if Grandma can sit down and never bake again? Qedo assumes that she doesn’t. This assumption is called **fairness**:
+Can Ana be sure of a new cookie? Grandma, who bakes them, could sit down and never bake again. Qedo assumes that she doesn’t. This assumption is called **fairness**:
 
 > An action that stays possible happens some day.
 
-That is right for a program that runs. It is wrong for a person who can go away. Then write `(unfair)`:
+That is right for a program that runs. It is wrong for a person who can go away. Then write `(unfair)` after the name of the action, or after the word `process`:
 
 ```qedo
 model "Grandma may rest"
@@ -427,13 +434,13 @@ expect "there are new cookies": jar == 0 leads to jar == 1
   2. nothing more happens (the run stays here) (back to step 1; repeats forever)
 ```
 
-Without `(unfair)`, the rule holds.
+“Nothing more happens” means that Grandma stays away. Nothing else is possible, so everything stays like this for ever. Without `(unfair)`, the rule holds.
 
 ### How to read a story without an end {#lasso}
 
-A rule such as `eventually` can’t break at one moment, because the good thing could still come. It breaks if the story goes on for ever without it. A model has only a certain number of states, so such a story comes back to a state where it was before, and goes round. Qedo shows the way to it, and marks where it goes round with `back to step …; repeats forever`.
+Qedo calls a story a **run**. A rule such as `eventually` can’t break at one moment, because the good thing could still come. It breaks if the story goes on for ever without it. A model has only a certain number of states, so such a story comes back to a state where it was before, and goes round. Qedo shows the way to it, and marks where it goes round with `back to step …; repeats forever`.
 
-This is also called a **lasso**: first a line, then a loop.
+This is also called a **lasso**: first a line, then a loop. A story that stops counts as one that goes on for ever too. It stays in its last state, as in the example with Grandma.
 
 ```qedo
 model "Out to play"
@@ -510,7 +517,7 @@ Each of these has a promise of its own:
 - the process of each copy
 - each kind of message that a copy waits for with `on`
 
-A value of a parameter or a `pick` has none. `Eat(who: Names)` happens some day, but it may be Ana every time.
+A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter or a `pick` has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
 
 If such a rule fails, ask: is there somebody in the loop who could do something, and never does? If the real one would do it, change the option. If the rule holds, also ask whether the promises are true.
 
@@ -544,7 +551,7 @@ action Read (progress):
 
 You don’t write a rule for it. In a process, `then store (progress)` marks a step.
 
-A story that just stops is not a livelock. For that, there is the next section.
+A story that stops is not a livelock. If it stops because nobody can do anything, that is a deadlock, which comes next. If somebody could go on but is `(unfair)` and stays away, neither of the two checks tells you. For that, write a rule with `leads to` or `eventually`.
 
 ## Everybody is stuck: deadlock {#deadlock-and-termination}
 
@@ -586,6 +593,7 @@ done when jar == 0
 
 - `done when jar == 0` says that it is fine to stop when the jar is empty. It doesn’t stop anything: if a step is still possible, it can happen.
 - If a model has [processes](language/actors.md#processes), it is also a good ending when all of them are done. You don’t have to write that.
+- A usual reason for a deadlock is a message that nobody takes. [Messages](generated/messaging.md#sending-and-receiving) says what to do.
 - With `deadlock off` below `check:`, Qedo doesn’t look for deadlocks at all. Use it only if stopping is always fine.
 
 **Watch out:** an action with `(unfair)` counts as possible here. It is only a deadlock if nobody **can** do anything.
@@ -616,7 +624,7 @@ expect "a full jar gets empty": full leads to jar == 0
 Note: "a full jar gets empty" holds only because its condition, the part before `implies` or `leads to`, is never true in the states explored.
 ```
 
-The jar is full with 2 cookies, so the rule talks about a moment that never comes.
+`def full` gives a condition [a name](language/expressions.md#helpers). It has a mistake: the jar is full with 2 cookies, not 3. So the rule talks about a moment that never comes.
 
 Qedo prints this note for `P leads to Q`, for `always (P implies Q)`, and for a `for each` with nothing to go through. It doesn’t see it in every rule. So for each `P`, also write `possible P`.
 

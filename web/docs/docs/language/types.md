@@ -31,6 +31,11 @@ The examples on this page are small pieces of a model. If you have never written
 | `pick f from …`          | takes one of several values and calls it `f`. Qedo tries each of them.                                                                              |
 | `done when`              | says what a good ending looks like. If nothing more can happen anywhere else, Qedo reports a [deadlock](../properties.md#deadlock-and-termination). |
 | `expect "a name":`       | a rule. Like this, it is only about the start. With `always` before the condition, it must be [true all the time](../properties.md).                |
+| `possible`               | the rule holds if there is a way to such a moment                                                                                                   |
+| `eventually`             | the rule holds if such a moment always comes, sooner or later                                                                                       |
+| `P implies Q`            | if `P` is true, `Q` must be true as well                                                                                                            |
+| `actor Kid count 2`      | two kids who take steps, `Kid[1]` and `Kid[2]`                                                                                                      |
+| `0..3`                   | the whole numbers from 0 to 3                                                                                                                       |
 | `check:`                 | settings for the check                                                                                                                              |
 
 To try an example, write `model "Try it"` above it. If it has no action, Qedo reports a deadlock, because nothing can happen. That says nothing about the type.
