@@ -1,6 +1,6 @@
 //! States of a model at one size, and which conditions are true in them.
 
-use super::conditions::Conditions;
+use super::conditions::{Condition, Conditions};
 use super::reads::{reads, repeats};
 use crate::compile::compile;
 use crate::eval::{eval, Env};
@@ -94,7 +94,13 @@ const MOST_STARTS: usize = 1 << 17;
 const MOST_NEXT: usize = 1 << 12;
 
 /// About how many bytes of answers are kept for one size.
-const MOST_KNOWN: usize = 1 << 27;
+const MOST_ANSWERS: usize = 1 << 27;
+
+/// The most sizes to look for failing states at.
+pub const MOST_SIZES: usize = 3;
+
+/// The most sizes to look at where some names have no value.
+const MOST_SMALL: usize = 2;
 
 fn definition(i: usize) -> String {
     format!("qedo_condition_{i}")
@@ -103,8 +109,69 @@ fn definition(i: usize) -> String {
 /// Reads the text of a model.
 pub type Parse<'a> = &'a dyn Fn(&str) -> ParseResult;
 
+/// The names in the conditions at one size.
+struct Named {
+    /// All ways to give values to the names.
+    values: Vec<Vec<Value>>,
+    /// The names that have no value here.
+    absent: Vec<bool>,
+}
+
+impl Named {
+    fn all(m: &Model, of: &Conditions) -> Named {
+        let mut lists = vec![];
+        for i in 0..of.names.len() {
+            let of = format!("qedo_values_{i}");
+            let values = m.defs.iter().find(|def| def.name == of).map(|def| {
+                let mut frame = vec![Value::None; def.frame];
+                eval(&Env::new(m, &[]), &def.body, &mut frame)
+            });
+            // There is an error if the set is too large.
+            lists.push(match values {
+                Some(Ok(Value::Set(values))) => values.iter().cloned().collect::<Vec<_>>(),
+                _ => vec![],
+            });
+        }
+        // Two names for copies of one actor are for different ones.
+        let mut absent: Vec<bool> = vec![];
+        let mut named = vec![vec![]];
+        for (name, list) in of.names.iter().zip(&lists) {
+            let few = list.len() < 1 + usize::from(name.not.is_some());
+            let first = name.not.is_some_and(|first| absent[first]);
+            let many = named.len().saturating_mul(list.len()) > MOST_NAMED;
+            absent.push(few || first || many);
+            if few || first || many {
+                named.iter_mut().for_each(|values| values.push(Value::None));
+                continue;
+            }
+            let mut longer = vec![];
+            for values in &named {
+                for value in list {
+                    if name.not.is_none_or(|other| values[other] != *value) {
+                        let mut values: Vec<Value> = values.clone();
+                        values.push(value.clone());
+                        longer.push(values);
+                    }
+                }
+            }
+            named = longer;
+        }
+        Named {
+            values: named,
+            absent,
+        }
+    }
+
+    /// The conditions about names without a value.
+    fn lacks(&self, of: &Conditions) -> Row {
+        let lacks = |c: &Condition| c.uses.iter().any(|&at| self.absent[at]);
+        let lacking = (0..of.all.len()).filter(|&i| lacks(&of.all[i]));
+        lacking.map(|i| 1 << i).sum()
+    }
+}
+
 impl Sized {
-    /// The model at each size of its check, the smallest ones first. Conditions
+    /// The model at some sizes of its check, the smallest ones first. Conditions
     /// that the compiler does not accept are taken out.
     pub fn all(src: &str, of: &mut Conditions, parse: Parse) -> Vec<Sized> {
         let mut models = loop {
@@ -141,55 +208,40 @@ impl Sized {
                 .retain(|_| line.next().is_some_and(|i| !wrong.contains(&i)));
         };
         models.sort_by_key(|m| m.slots.len());
-        let sized = models.into_iter().filter_map(|m| Sized::with(m, of));
-        sized.collect()
+        // What calls itself does so at each size.
+        let again = models.first().map_or(0, |m| {
+            let def = |i| m.defs.iter().position(|def| def.name == definition(i));
+            let all = (0..of.all.len()).filter(|&i| def(i).is_some_and(|def| repeats(m, def)));
+            all.map(|i| 1 << i).sum()
+        });
+        // There can be a thousand sizes, and each one that is used takes memory.
+        let lacks = models.iter().map(|m| Named::all(m, of).lacks(of) | again);
+        let mut sizes: Vec<(Row, Model)> =
+            lacks.collect::<Vec<_>>().into_iter().zip(models).collect();
+        let least = sizes.iter().map(|(lacks, _)| *lacks);
+        let least = least.min_by_key(|lacks| lacks.count_ones());
+        let (mut large, mut small) = (MOST_SIZES, MOST_SMALL);
+        sizes.retain(|(lacks, _)| {
+            let left = match Some(*lacks) == least {
+                true => &mut large,
+                false => &mut small,
+            };
+            let fits = *left > 0;
+            *left -= usize::from(fits);
+            fits
+        });
+        let sized = sizes.into_iter();
+        sized.map(|(lacks, m)| Sized::with(m, lacks, of)).collect()
     }
 
-    fn with(m: Model, of: &Conditions) -> Option<Sized> {
-        let def = |name: &str| m.defs.iter().position(|def| def.name == name);
-        let mut lists = vec![];
-        for i in 0..of.names.len() {
-            let body = &m.defs[def(&format!("qedo_values_{i}"))?];
-            let env = Env::new(&m, &[]);
-            let mut frame = vec![Value::None; body.frame];
-            // There is an error if the set is too large.
-            lists.push(match eval(&env, &body.body, &mut frame) {
-                Ok(Value::Set(values)) => values.iter().cloned().collect::<Vec<_>>(),
-                _ => vec![],
-            });
-        }
-        // Two names for copies of one actor are for different ones.
-        let mut absent: Vec<bool> = vec![];
-        let mut named = vec![vec![]];
-        for (name, list) in of.names.iter().zip(&lists) {
-            let few = list.len() < 1 + usize::from(name.not.is_some());
-            let first = name.not.is_some_and(|first| absent[first]);
-            let many = named.len().saturating_mul(list.len()) > MOST_NAMED;
-            absent.push(few || first || many);
-            if few || first || many {
-                named.iter_mut().for_each(|values| values.push(Value::None));
-                continue;
-            }
-            let mut longer = vec![];
-            for values in &named {
-                for value in list {
-                    if name.not.is_none_or(|other| values[other] != *value) {
-                        let mut values: Vec<Value> = values.clone();
-                        values.push(value.clone());
-                        longer.push(values);
-                    }
-                }
-            }
-            named = longer;
-        }
-        let mut lacks = 0;
+    fn with(m: Model, lacks: Row, of: &Conditions) -> Sized {
+        let named = Named::all(&m, of).values;
         let mut groups: HashMap<Vec<usize>, Vec<Ask>> = HashMap::new();
         for (bit, condition) in of.all.iter().enumerate() {
-            let def = def(&definition(bit))?;
-            if condition.uses.iter().any(|&at| absent[at]) || repeats(&m, def) {
-                lacks |= 1 << bit;
+            let def = m.defs.iter().position(|def| def.name == definition(bit));
+            let Some(def) = def.filter(|_| lacks >> bit & 1 == 0) else {
                 continue;
-            }
+            };
             let mut asks: Vec<Ask> = vec![];
             let mut places: HashMap<Vec<Value>, usize> = HashMap::new();
             for (row, values) in (0..).zip(&named) {
@@ -222,13 +274,13 @@ impl Sized {
             asks,
             known: RwLock::default(),
         });
-        Some(Sized {
+        Sized {
             groups: groups.collect(),
             named: named.len(),
             lacks,
-            room: AtomicUsize::new(MOST_KNOWN),
+            room: AtomicUsize::new(MOST_ANSWERS),
             m,
-        })
+        }
     }
 
     /// For all values of the names, which conditions are true in a state, and
@@ -592,7 +644,7 @@ mod tests {
                         rows.iter().map(|row| row & !1).collect();
                     assert_eq!(some, want.into_iter().collect::<Vec<_>>());
                 }
-                assert!(one.room.load(Relaxed) < MOST_KNOWN);
+                assert!(one.room.load(Relaxed) < MOST_ANSWERS);
             }
         }
     }
@@ -611,7 +663,7 @@ mod tests {
             let sizes = known.values().map(|answers| 128 + 4 * answers.held.len());
             sizes.sum::<usize>()
         });
-        assert_eq!(one.room.load(Relaxed), MOST_KNOWN - sizes.sum::<usize>());
+        assert_eq!(one.room.load(Relaxed), MOST_ANSWERS - sizes.sum::<usize>());
         // Without room, the answers are the same.
         let state = &one.starts(1, &mut rng, soon())[0];
         let want = one.rows(state);
@@ -852,9 +904,7 @@ mod tests {
         let sizes: Vec<_> = sized.iter().map(|one| one.sizes()["N"]).collect();
         assert_eq!(sizes, [1, 2, 3]);
         // With one copy, nothing can be said about a second one.
-        let second = |c: &super::super::conditions::Condition| {
-            c.uses.iter().any(|&at| of.names[at].not.is_some())
-        };
+        let second = |c: &Condition| c.uses.iter().any(|&at| of.names[at].not.is_some());
         let bits = (0..).zip(&of.all).filter(|(_, c)| second(c));
         let bits: Row = bits.map(|(i, _): (u32, _)| 1 << i).sum();
         assert!(bits != 0);
@@ -869,6 +919,22 @@ mod tests {
         let (_, sized) = all(one);
         assert!(sized[0].lacks != 0);
         assert_eq!(sized[0].rows(&[Value::Int(0)]).0.len(), 1);
+    }
+
+    /// With one copy there is no second one.
+    #[test]
+    fn a_few_of_many_sizes() {
+        let src = "const N = 1\nconst M = 1\nactor P count N:\n    var n: 0..M = 0\n    \
+                   action Go:\n        n = 1\n\
+                   expect \"r\": for each p, q in P where p != q: never (p.n == 1 and q.n == 1)\n\
+                   check:\n    N in 1..9\n    M in 1..9\n";
+        let (_, sized) = all(src);
+        let sizes = sized.iter().map(|one| (one.sizes()["N"], one.lacks == 0));
+        let sizes: Vec<_> = sizes.collect();
+        assert_eq!(
+            sizes,
+            [(1, false), (1, false), (2, true), (2, true), (2, true)]
+        );
     }
 
     /// As many values as there may be, and one more.
@@ -929,14 +995,21 @@ mod tests {
             "const N = {a, b}\nvar next: map N to set of N = {a: {b}, b: {}}\nvar x: 0..1 = 0\n\
                    def size(n: N) = 1 + (sum m in next[n]: size(m) + size(m))\n\
                    action Go:\n    when x == 0 and size(a) == 3\n    x = 1\n\
-                   expect \"x\": always x < 2\n";
+                   expect \"x\": always x < 2\n\
+                   actor P count 1:\n    var n: 0..3 = 0\n    action Two:\n        n = 1\n\
+                   def size_of(n: 0..3) = 0 if n == 0 else size_of(n - 1)\n\
+                   expect \"no second one\": for each p, q in P where p != q: \
+                   never (p.n == 1 and size_of(q.n) == 1)\n";
         let (of, sized) = all(src);
-        let calls =
-            |(_, c): &(usize, &super::super::conditions::Condition)| c.text.contains("size");
+        let calls = |(_, c): &(usize, &Condition)| c.text.contains("size");
         let (calls, rest): (Vec<_>, Vec<_>) = of.all.iter().enumerate().partition(calls);
         assert!(!calls.is_empty() && !rest.is_empty(), "{of:?}");
         let without = |(i, _): &(usize, _)| sized[0].lacks >> i & 1 == 1;
-        assert!(calls.iter().all(without) && !rest.iter().any(without));
+        assert!(calls.iter().all(without));
+        let second =
+            |(_, c): &&(usize, &Condition)| c.uses.iter().any(|&at| of.names[at].not.is_some());
+        assert!(calls.iter().any(|one| second(&one)));
+        assert!(rest.iter().all(|one| without(one) == second(&one)));
         // Where all come after all, this call would not end.
         let states = sized[0].occurring(9, &mut Rng::new(1), soon());
         let mut state = states[0].to_vec();

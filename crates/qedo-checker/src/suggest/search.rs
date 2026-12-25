@@ -5,7 +5,7 @@
 //! step breaks another rule.
 
 use super::conditions::{Condition, Conditions};
-use super::samples::{over, short, Row, Sized, State};
+use super::samples::{over, short, Row, Sized, State, MOST_SIZES};
 use super::Task;
 use crate::explore::{holds, par_map, step_sensitive, Rng};
 use crate::ir::{Check, Model, Property, E};
@@ -45,12 +45,6 @@ const MOST_VALUES: usize = 16_000_000;
 
 /// The most rows of states that occur.
 const MOST_KNOWN: usize = 1 << 21;
-
-/// The most sizes to look for failing states at.
-const MOST_SIZES: usize = 3;
-
-/// The most sizes to look at where some names have no value.
-const MOST_SMALL: usize = 2;
 
 /// How many changed states to look at together.
 const TOGETHER: usize = 256;
@@ -443,14 +437,14 @@ impl<'a> Search<'a> {
         let lacks = sizes.iter().map(|of| of.lacks);
         let lacks = lacks.min_by_key(|lacks| lacks.count_ones()).unwrap_or(0);
         let (large, small): (Vec<_>, Vec<_>) = sizes.iter().partition(|of| of.lacks == lacks);
-        let large = large.into_iter().take(MOST_SIZES).map(|of| (of, true));
-        let small = small.into_iter().take(MOST_SMALL).map(|of| (of, false));
+        let large = large.into_iter().map(|of| (of, true));
+        let small = small.into_iter().map(|of| (of, false));
         let all: Vec<(&Sized, bool)> = large.chain(small).collect();
         let mut rng = Rng::new(task.seed);
         let visit = Instant::now();
         let visit = visit + end.saturating_duration_since(visit) / PART;
         let (mut known, mut smaller) = (HashSet::new(), vec![]);
-        let mut wrong = 0;
+        let (mut wrong, mut broken) = (0, 0);
         let mut worlds = vec![];
         // The places of the rules that a proof is looked for. At some sizes, a rule
         // says nothing.
@@ -468,29 +462,9 @@ impl<'a> Search<'a> {
         }
         for (left, (of, large)) in (1..=all.len() as u32).rev().zip(all) {
             let now = Instant::now();
-            let until = now + visit.saturating_duration_since(now) / left;
-            let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, until);
-            let mut rows = HashSet::new();
-            let mut seen = 0;
-            for states in occurring.chunks(TOGETHER) {
-                let look = |i: usize| of.some_rows(&states[i], 0);
-                for (some, error) in par_map(workers, states.len(), 16, look) {
-                    wrong |= error;
-                    rows.extend(some);
-                }
-                seen += states.len();
-                if rows.len() > MOST_KNOWN / MOST_SIZES {
-                    break;
-                }
-            }
-            occurring.truncate(seen);
-            match large {
-                true => known.extend(rows),
-                false => {
-                    smaller.push((of.lacks, rows));
-                    continue;
-                }
-            }
+            let share = visit.saturating_duration_since(now) / left;
+            // Half of it is for the visit, and half for what is true in the states.
+            let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, now + share / 2);
             let goals = (0..Row::BITS).zip(&places).flat_map(|(bit, &at)| {
                 let rule = &of.m.properties[at];
                 let about = about_states(&of.m, rule).into_iter();
@@ -501,21 +475,39 @@ impl<'a> Search<'a> {
                     frame,
                 })
             });
-            worlds.push(World {
+            let mut world = World {
                 of,
                 goals: goals.collect(),
-                known: occurring.iter().map(|state| short(state)).collect(),
-                occurring,
-            });
+                known: HashSet::new(),
+                occurring: vec![],
+            };
+            let mut rows = HashSet::new();
+            let mut seen = 0;
+            for states in occurring.chunks(TOGETHER) {
+                let look = |i: usize| (of.some_rows(&states[i], 0), world.broken(&states[i]));
+                for ((some, error), goals) in par_map(workers, states.len(), 16, look) {
+                    wrong |= error;
+                    // One that is not true in all states that occur has no proof.
+                    broken |= goals;
+                    rows.extend(some);
+                }
+                seen += states.len();
+                if rows.len() > MOST_KNOWN / MOST_SIZES || over(now + share) {
+                    break;
+                }
+            }
+            if !large {
+                smaller.push((of.lacks, rows));
+                continue;
+            }
+            known.extend(rows);
+            occurring.truncate(seen);
+            world.known = occurring.iter().map(|state| short(state)).collect();
+            world.occurring = occurring;
+            worlds.push(world);
         }
         // Without variables there is only one state.
         worlds.retain(|world| !world.occurring.is_empty() && !world.of.m.slots.is_empty());
-        // One that is not true in all states that occur has no proof.
-        let broken = |world: &World| {
-            let states = &world.occurring;
-            par_map(workers, states.len(), 64, |i| world.broken(&states[i]))
-        };
-        let broken = worlds.iter().flat_map(broken).fold(0, |all, one| all | one);
         let mut search = Search {
             worlds,
             bits: (0..of.all.len()).map(|i| 1 << i).collect(),
@@ -1328,6 +1320,30 @@ mod tests {
             let left = search.bits.iter().all(|bit| bit & lacks == 0);
             assert!(left && search.wants("one"));
         });
+    }
+
+    /// The time also counts while the rules of the model are worked out.
+    #[test]
+    fn a_rule_that_takes_long() {
+        let names = "a, b, c, d, e, f";
+        let src = format!(
+            "const N = {{1, 2, 3, 4, 5}}\nvar x: 0..999 = 0\nvar y: 0..999 = 0\n\
+             action Go:\n    x = (x + 1) mod 1000\n\
+             action Up:\n    y = (y + 1) mod 1000\n\
+             expect \"all\": always all {names} in N: x + y + a + b + c + d + e + f > 0\n"
+        );
+        let (of, sized) = all(&src);
+        let task = Task {
+            src: &src,
+            parse: &qedo_core::parse,
+            workers: 1,
+            seed: 1,
+            skip: &BTreeSet::new(),
+            end: Instant::now() + Duration::from_millis(1200),
+        };
+        let search = Search::new(&sized, &of, &task, super::super::EFFORT);
+        let states = search.worlds[0].occurring.len();
+        assert!(states > 0 && states <= TOGETHER, "{states}");
     }
 
     /// At the first size, the first rule says nothing.

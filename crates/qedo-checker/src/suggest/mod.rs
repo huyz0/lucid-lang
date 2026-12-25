@@ -42,7 +42,9 @@ pub struct Task<'a> {
     pub workers: usize,
     /// Another number gives other states and rules.
     pub seed: u64,
-    /// Rules of the model that the prover does not cover.
+    /// Rules of the model that the prover does not cover. Those that call
+    /// themselves have to be here: in states that never occur, they can take almost
+    /// forever.
     pub skip: &'a BTreeSet<String>,
     /// No search for rules after this.
     pub end: Instant,
