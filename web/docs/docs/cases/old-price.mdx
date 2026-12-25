@@ -1,0 +1,239 @@
+---
+slug: /cases/old-price
+sidebar_label: 3. Don’t show an old price
+---
+
+# Don’t show an old price
+
+**Use this when** you keep a copy to be faster: a cache in front of a database, a page that is saved for later, a list in memory.
+
+**You get** a copy that can’t stay wrong for ever, and you choose how long a tag may last.
+
+## What happened
+
+The toy shop has a big book with all prices. Looking into the book is slow, so there is a price tag on the shelf. If the tag is missing, the next visitor looks into the book and writes a new tag.
+
+When the owner changes a price in the book, they take the old tag away. That sounds right. But some days the old price is on the shelf again, and it stays.
+
+## Make a model of it
+
+We don’t need the prices themselves. We only number them: 1 is the old price, and 2 is the new one. A tag with 0 is missing.
+
+```qedo title="price-tag.qed"
+model "The price tag"
+
+var book: 1..2 = 1
+var tag: 0..2 = 0
+
+actor Visitor:
+    var seen: 0..2 = 0
+
+    process:
+        loop:
+            when tag == 0
+            seen = book
+            then write_tag
+            tag = seen
+
+actor Owner:
+    process:
+        book = 2
+        then change_tag
+        tag = 0
+
+done when Owner is done
+
+expect "the old price does not stay": always eventually tag != 1
+```
+
+`always eventually tag != 1` means: whenever the old price is on the shelf, it goes away again sooner or later. `done when Owner is done` says that the story may end when the owner has finished.
+
+<div className="story">
+
+```text
+✗ "the old price does not stay" fails after 5 steps (a run that repeats forever):
+  0. initial state: book = 1, tag = 0, Visitor.seen = 0, Visitor is at start, Owner is at start
+  1. Visitor ran step start: Visitor.seen = 1, Visitor is at write_tag
+  2. Owner ran step start: book = 2, Owner is at change_tag
+  3. Owner ran step change_tag: Owner is done
+  4. Visitor ran step write_tag: tag = 1, Visitor is at start
+  5. nothing more happens (the run stays here) (back to step 4; repeats forever)
+```
+
+</div>
+
+The visitor looked into the book **before** the change, and wrote the tag **after** the owner took the old one away. Nobody will change it now, because the tag isn’t missing.
+
+This is a [race](../learn/many.mdx), and a very common one. In your program, the visitor is a request that is a little slow.
+
+## Never write an older one over a newer one
+
+Put the number of the price on the tag too, and let everybody compare before they write. The owner now writes the new tag instead of only taking the old one away:
+
+```qedo title="price-tag.qed" {14,15,21,22}
+model "The price tag"
+
+var book: 1..2 = 1
+var tag: 0..2 = 0
+
+actor Visitor:
+    var seen: 0..2 = 0
+
+    process:
+        loop:
+            when tag == 0
+            seen = book
+            then write_tag
+            if tag < seen:
+                tag = seen
+
+actor Owner:
+    process:
+        book = 2
+        then change_tag
+        if tag < 2:
+            tag = 2
+
+done when Owner is done
+
+expect "the old price does not stay": always eventually tag != 1
+```
+
+<div className="story">
+
+```text
+✓ "the old price does not stay" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+The slow visitor comes with number 1, sees number 2 on the shelf, and keeps their old tag.
+
+## But a cache can forget
+
+A real cache throws things away when it is full or when it starts again. Then there is nothing left to compare with. Add that to the model:
+
+```qedo
+action Forget (unfair):
+    tag = 0
+```
+
+`unfair` means that it can happen, but doesn’t have to.
+
+<div className="story">
+
+```text
+✗ "the old price does not stay" fails after 6 steps (a run that repeats forever):
+  0. initial state: book = 1, tag = 0, Visitor.seen = 0, Visitor is at start, Owner is at start
+  1. Visitor ran step start: Visitor.seen = 1, Visitor is at write_tag
+  2. Owner ran step start: book = 2, Owner is at change_tag
+  3. Owner ran step change_tag: tag = 2, Owner is done
+  4. Forget: tag = 0
+  5. Visitor ran step write_tag: tag = 1, Visitor is at start
+  6. nothing more happens (the run stays here) (back to step 5; repeats forever)
+```
+
+</div>
+
+The tag fell off the shelf, just before the slow visitor came.
+
+## The fix: a tag that doesn’t last
+
+Give each tag a time limit. When the time is over, it goes away, right or wrong:
+
+```qedo title="price-tag.qed" {24-26}
+model "The price tag"
+
+var book: 1..2 = 1
+var tag: 0..2 = 0
+
+actor Visitor:
+    var seen: 0..2 = 0
+
+    process:
+        loop:
+            when tag == 0
+            seen = book
+            then write_tag
+            if tag < seen:
+                tag = seen
+
+actor Owner:
+    process:
+        book = 2
+        then change_tag
+        if tag < 2:
+            tag = 2
+
+action Expire:
+    when tag != 0
+    tag = 0
+
+done when Owner is done
+
+expect "the old price does not stay": always eventually tag != 1
+```
+
+<div className="story">
+
+```text
+✓ "the old price does not stay" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+`Expire` stands for that time limit. It isn’t `unfair`, so it does happen again and again. It takes away tags at any time, just like `Forget` did.
+
+Be honest about what you get. The old price can still show up for a short time. But it can’t stay.
+
+## In your code
+
+Count the changes in the database, in a column `version`:
+
+```sql
+UPDATE products SET price = 8, version = version + 1 WHERE id = 7
+  RETURNING price, version;
+```
+
+Then compare and write in **one step** inside the cache. In Redis, a small script does that:
+
+```lua
+local old = redis.call("HGET", KEYS[1], "version")
+if not old or tonumber(old) < tonumber(ARGV[1]) then
+  redis.call("HSET", KEYS[1], "version", ARGV[1], "price", ARGV[2])
+  redis.call("EXPIRE", KEYS[1], 60)
+end
+```
+
+- **Compare the version, not the price.** Prices also go down.
+- **Everybody uses the script,** the owner too. Two owners can also be slow.
+- **The time limit is your promise.** With 60 seconds, a tag is gone a minute after somebody wrote it. A very slow visitor can still write an old one late, so limit how long a request may take, too.
+- **Don’t trust the tag when it counts.** At the till, look into the book.
+- **Read from the main database** when you fill the cache. A copy of the database may itself be behind.
+
+If you only delete the tag, a time limit still helps: the old price then shows up more often, but it doesn’t stay either.
+
+## Check your code
+
+This is a case for [finding a race](../workflows/find-a-race.mdx): put a checkpoint between reading the book and writing the tag. A test can’t wait for “sooner or later”, so its model needs a rule for one step: a newer tag is never replaced by an older one.
+
+## Try it yourself
+
+1. In the last model, let the owner only take the tag away again, and let the visitor write without comparing. Does the rule still hold? So what is the comparing good for?
+2. In the last model, write `action Expire (unfair):`. What does that say, and what happens?
+
+<details>
+<summary>Answers</summary>
+
+1. It holds, because every tag goes away in the end. With the comparing, the old price can come back only if the cache forgot the newer one. Without it, each slow visitor can bring it back.
+2. It says that the time limit may never come, as if somebody forgot to set it. The rule fails.
+
+</details>
+
+## Next
+
+[Don’t lose a job](lost-job.mdx): what to do when a worker stops halfway.

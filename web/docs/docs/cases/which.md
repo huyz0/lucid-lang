@@ -1,0 +1,46 @@
+---
+slug: /cases
+sidebar_label: Which problem do you have?
+---
+
+# Which problem do you have?
+
+Some mistakes happen again and again, in every kind of program. Here you find them by what you see.
+
+| What you see                                             | What it often is                                  | Look here                                                                                                                         |
+| -------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Everything stands still, and everybody waits.            | Two of them wait for each other.                  | [Don’t get stuck](stuck.mdx)                                                                                                      |
+| A customer paid twice.                                   | A request arrived again.                          | [Don’t charge twice](charge-twice.mdx)                                                                                            |
+| An old price comes back and stays.                       | A slow request filled the cache.                  | [Don’t show an old price](old-price.mdx)                                                                                          |
+| An email was never sent, or a bonus was given two times. | A worker stopped halfway.                         | [Don’t lose a job](lost-job.mdx)                                                                                                  |
+| After an update, some changes are gone.                  | Old and new servers ran side by side.             | [Change a database while it runs](new-column.mdx)                                                                                 |
+| The last seat was sold twice. A counter is wrong.        | Two looked at the same time, and then both wrote. | [Find a race in your code](../workflows/find-a-race.mdx)                                                                          |
+| Two servers both think that they are in charge.          | A lock ran out while its owner was slow.          | The pattern [`lease`](../generated/patterns.md), with the example [Leader writes](../generated/pattern-examples.md#leader-writes) |
+| An order was cancelled, but the money was not paid back. | A job of several steps stopped halfway.           | The pattern [`saga`](../generated/patterns.md), with the example [Order](../generated/pattern-examples.md#order)                  |
+| Somebody still sees a page that they may not see.        | A right was taken away while it was in use.       | The pattern [`permission`](../generated/patterns.md), with the example [Documents](../generated/pattern-examples.md#documents)    |
+
+## How each case works
+
+Each case starts with a story, and then goes the same way:
+
+1. **A small model with the mistake in it.** Press **Open in Studio** below it to try it in your browser.
+2. **What Qedo says:** a short story that goes wrong.
+3. **The fix,** often after a first try that isn’t good enough yet.
+4. **In your code:** what people really write, and what they forget.
+5. **Check your code:** how Qedo can look at your program too, or why the model is enough.
+
+You need to know what a model is, and what `then` and a channel do. If you don’t yet, begin with [Your first file](../learn/first-file.mdx) and the lessons after it, up to [Talking to each other](../learn/talk.mdx). Each case explains the new words that it uses. [The language on one page](../language.md) leads to all the others.
+
+## Your problem isn’t here?
+
+Then make a model of it yourself:
+
+1. Write down what went wrong, as a story in steps. “First … then … and suddenly …”
+2. Ask who takes these steps. They become [actors](../learn/many.mdx).
+3. Ask what they share. It becomes a [variable](../learn/remember.mdx) or a [channel](../learn/talk.mdx).
+4. Ask what must never happen, and what must still be possible. These are your [rules](../learn/true.mdx).
+5. Put a `then` wherever somebody else can come in between, and add `may crash` if a computer can stop.
+
+Does Qedo find your story? Then the model is good, and you can try your fix on it. If it doesn’t, something is still missing: often a `then`, or a crash.
+
+An AI assistant can write the first model for you. [Use Qedo with AI](../ai.md) shows how.

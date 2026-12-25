@@ -1,0 +1,137 @@
+---
+slug: /cases/stuck
+sidebar_label: 1. Don’t get stuck
+---
+
+# Don’t get stuck
+
+**Use this when** your program sometimes just stops, and everybody waits: a request that never ends, or a database that says “deadlock detected”.
+
+**You get** a small model that shows who waits for whom, and one simple rule that ends it.
+
+## What happened
+
+Ana pays Ben, and at the same moment Ben pays Ana. Nobody else may touch an account while money moves, so each payment first **locks** both accounts. It starts with the account of the person who pays.
+
+It worked for a year. Then one day both payments stood still, and they still stand there.
+
+## Make a model of it
+
+```qedo title="two-transfers.qed"
+model "Two transfers"
+
+type Account = ana | ben
+
+var locked: map Account to bool = {ana: false, ben: false}
+
+def other(a: Account) = ben if a == ana else ana
+
+actor Payment in Account:
+    process:
+        when not locked[me]
+        locked[me] = true
+        then lock_other
+        when not locked[other(me)]
+        locked[other(me)] = true
+        then move_money
+        locked = {ana: false, ben: false}
+
+expect "both payments get done": eventually (all p in Payment: p is done)
+```
+
+- `def` gives a name to a calculation: `other(ana)` is `ben`, and `other(ben)` is `ana`.
+- `actor Payment in Account` makes one payment for each account. `Payment[ana]` is Ana’s, and `me` is the account of the one who pays. Both do the same steps, like two requests that run the same code.
+- `when not locked[me]` waits until the account is free.
+- `eventually (all p in Payment: p is done)` means that sooner or later, every payment has finished its steps.
+- Between two steps, marked by `then`, the other payment can do something.
+
+<div className="story">
+
+```text
+✗ no deadlock fails after 2 steps:
+  0. initial state: locked = {ana: false, ben: false}, Payment[ana] is at start, Payment[ben] is at start
+  1. Payment[ana] ran step start: locked = {ana: true, ben: false}, Payment[ana] is at lock_other
+  2. Payment[ben] ran step start: locked = {ana: true, ben: true}, Payment[ben] is at lock_other
+  no step is possible here, and this is not a finished state
+```
+
+</div>
+
+Ana’s payment has Ana’s account and waits for Ben’s. Ben’s payment has Ben’s account and waits for Ana’s. Each has what the other needs, and nobody lets go. This is a **deadlock**.
+
+Qedo finds it in two steps. In a real program, both payments must start within the same blink of an eye, and that is why it took a year.
+
+## The fix: everybody in the same order
+
+Lock Ana’s account first, always, no matter who pays:
+
+```qedo title="two-transfers.qed" {9,10,12,13}
+model "Two transfers"
+
+type Account = ana | ben
+
+var locked: map Account to bool = {ana: false, ben: false}
+
+actor Payment in Account:
+    process:
+        when not locked[ana]
+        locked[ana] = true
+        then lock_other
+        when not locked[ben]
+        locked[ben] = true
+        then move_money
+        locked = {ana: false, ben: false}
+
+expect "both payments get done": eventually (all p in Payment: p is done)
+```
+
+<div className="story">
+
+```text
+✓ "both payments get done" holds
+✓ no runtime errors
+✓ no deadlock
+```
+
+</div>
+
+Now the second payment has to wait before it holds anything. So the first one always gets both accounts, finishes and lets go.
+
+## In your code
+
+Accounts have numbers, so take the smallest number first. Sort by the number of the account, never by “who pays, who gets”:
+
+```sql
+BEGIN;
+SELECT id FROM accounts WHERE id IN (42, 17) ORDER BY id FOR UPDATE;
+UPDATE accounts SET balance = balance - 10 WHERE id = 42;
+UPDATE accounts SET balance = balance + 10 WHERE id = 17;
+COMMIT;
+```
+
+This is for PostgreSQL. With locks in memory it is the same: sort first, then lock.
+
+- **Everybody must do it.** One forgotten piece of code that locks the other way round brings the problem back. Put the locking into one function that all of them call.
+- **Still be ready to try again.** A database takes some locks by itself. When it finds a deadlock, it stops one of the two, and your code should repeat that one.
+- **A program can stop while it holds a lock.** A database then lets go. A lock that you made yourself may stay shut for ever, so give it a time limit. But then somebody slow can lose the lock without noticing. For that, there is the pattern [`lease`](../generated/patterns.md).
+
+## Check your code
+
+The model tells you which order is safe. A test can’t easily do that here, because it would have to hit that blink of an eye. So keep the model beside the code, let [CI check it](../workflows/ci.md), and change it first when somebody adds a third lock.
+
+## Try it yourself
+
+1. In the first model, let a payment take both locks in one step. Is it still stuck?
+2. Add a third account, `cas`, to the second model. Everybody still locks `ana` and then `ben`. Does Qedo find a problem?
+
+<details>
+<summary>Answers</summary>
+
+1. No, it isn’t stuck. The step begins with `when not locked[me] and not locked[other(me)]`, and then locks both. If nobody can hold one lock without the other, nobody waits with a lock in the hand. Some programs do it like this, with one big lock for all accounts. It is safe but slow, because then all payments wait for each other.
+2. No. Three can wait in the same queue as well as two. Remember to change `locked` in both places, so that it has a value for `cas` too.
+
+</details>
+
+## Next
+
+[Don’t charge twice](charge-twice.mdx): what to do when an answer gets lost on the way.

@@ -97,6 +97,7 @@ npx skills add huyz0/qedo
 - [Properties](generated/properties.md) shows how to say "always", "eventually" and "leads to".
 - [Views and colours](generated/views.md) makes large state graphs easier to read in Studio.
 - [Bind your code](connect/bind.mdx) connects a model to your program, and lets Qedo write tests for it.
+- [Which problem do you have?](cases/which.md) shows mistakes that many programs make, such as charging a customer twice, and how to fix them.
 - [Use Qedo with AI](ai.md) teaches your coding agent to write and check models.
 
 Qedo is at version 0.0.1. The language and the command line may still change.
