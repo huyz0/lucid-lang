@@ -66,13 +66,8 @@ pub fn scan(file: usize, text: &str) -> Result<Vec<Event>, EventError> {
                     line += text[i..i + len].matches('\n').count();
                     i += len;
                 }
-                Err(_) => {
-                    // Not a JSON record: skip the rest of the line.
-                    match text[i..].find('\n') {
-                        Some(n) => i += n,
-                        None => break,
-                    }
-                }
+                // Not a record, like `[main]` or a color code: one can follow.
+                Err(_) => i += 1,
             },
             _ => i += 1,
         }
@@ -341,6 +336,31 @@ mod tests {
         assert_eq!(v[0].seq, Some(3));
         assert_eq!(v[1].kind, Kind::Init);
         assert_eq!(v[1].line, 4);
+    }
+
+    #[test]
+    fn a_record_can_follow_other_text() {
+        let event = r#"{"qedo":{"step":"s"}}"#;
+        for before in [
+            "12:00 ",
+            "[main] ",
+            "[2025-01-02 12:00:00,123] [INFO] ",
+            "[7] [\"a\"] {} ",
+            "\u{1b}[32mINFO\u{1b}[0m ",
+            "{main} [x {\"a\" ",
+            "\"[\" é [é ",
+            "[",
+            "{\"deep\": nothing, \"in\": ",
+            &"[".repeat(1000),
+        ] {
+            let log = format!("[a]\n{before}{event}{event} [b]\n[c] {event}");
+            let lines: Vec<usize> = scan(0, &log).unwrap().iter().map(|e| e.line).collect();
+            assert_eq!(lines, [2, 2, 3], "{before}");
+        }
+        // The rest of a record that was cut off is still read.
+        assert_eq!(one(&format!("[\n1,\n{event},\n{{\"a\"")).line, 3);
+        // A mistake after such text is reported, too.
+        assert_eq!(scan(0, "\n[main] {\"qedo\": 3}").unwrap_err().line, 2);
     }
 
     #[test]

@@ -9,7 +9,7 @@ Both use the model's first sweep combination.
 
 ## Step events
 
-A step event is a JSON object under the key `qedo` anywhere in a JSON log line. Other lines, and JSON without `qedo`, are skipped, so normal application logs work.
+A step event is a JSON object under the key `qedo` anywhere in a JSON log line. Other text, also before the JSON as in `12:00 [main] INFO {…}`, and JSON without `qedo` are skipped, so normal application logs work.
 
 ```json
 {"level":"INFO","msg":"qedo step","qedo":{"init":true,"state":{"alice":30,"bob":0}}}
