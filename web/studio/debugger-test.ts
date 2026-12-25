@@ -46,11 +46,23 @@ export async function testDebugger(page: Page) {
     page.waitForFunction(
       () => document.querySelector("#badge")?.textContent !== "",
     );
-  const gutter = (line: number) =>
-    page
+  const gutter = async (line: number) => {
+    // After another file is opened, the gutter stays beside other lines until
+    // the next frame. A click before that would hit one of them.
+    await page.waitForFunction((at) => {
+      const [row, code] = [".cm-breakpoints .cm-gutterElement", ".cm-line"].map(
+        (all) =>
+          document
+            .querySelectorAll("#editor " + all)
+            [at]?.getBoundingClientRect().top,
+      );
+      return row != null && code != null && Math.abs(row - code) < 1;
+    }, line - 1);
+    await page
       .locator("#editor .cm-breakpoints .cm-gutterElement")
       .nth(line - 1)
-      .click({ force: true });
+      .click();
+  };
   const value = (name: string) =>
     section("Values")
       .locator("p, summary")
@@ -236,6 +248,7 @@ export async function testDebugger(page: Page) {
     node.scrollTop = node.scrollHeight;
   });
   await press("stepBack");
+  await at("0. initial state");
   await press("next");
   await at("1. Transfer[1] ran step start");
   const [code, line] = [
