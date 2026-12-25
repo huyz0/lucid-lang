@@ -927,7 +927,10 @@ class Model:
             scope = scope.plus("K", INT)
         for _ in range(self.one([0, 0, 1])):
             name, t = self.fresh("def"), self.one([BOOL, INT, self.small()])
+            # Whoever calls it may not use the value.
+            self.unused += 1
             self.line(0, f"def {name} = {self.expr(t, scope, 2)}")
+            self.unused -= 1
             scope = Scope(scope.reads + [(name, t)], scope.writes)
         for _ in range(self.one([2, 3, 3, 4]) if not self.actors or self.often(60) else 0):
             self.action(0, scope)
