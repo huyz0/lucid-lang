@@ -839,11 +839,8 @@ input {
   }
 }
 @media (max-width: 730px) {
-  header kbd,
-  #docs,
   #help,
   .divider,
-  strong span,
   footer span:nth-last-child(2),
   footer span:nth-last-child(3) {
     display: none;
@@ -1479,7 +1476,7 @@ dialog:has(#library) {
 #dropFiles span {
   color: var(--muted);
 }
-@media (max-width: 550px) {
+@media (max-width: 580px) {
   #openFile,
   #save {
     font-size: 0;
@@ -1496,14 +1493,19 @@ dialog:has(#library) {
     margin: 0;
   }
 }
+@media (max-width: 380px) {
+  header strong {
+    display: none;
+  }
+}
 @media (max-width: 350px) {
+  #docs {
+    display: none;
+  }
   #validate {
     gap: 0;
   }
   #validate .icon {
-    display: none;
-  }
-  header strong {
     display: none;
   }
 }
@@ -1580,14 +1582,15 @@ dialog:has(#repo) {
   }
 }
 @media (max-width: 850px) {
-  #docs {
+  header kbd,
+  header strong span {
     display: none;
   }
   header {
     padding: 0 4px;
   }
 }
-@media (max-width: 460px) {
+@media (max-width: 500px) {
   header strong {
     font-size: 0;
     gap: 0;
