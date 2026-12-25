@@ -115,8 +115,8 @@ with one queue for each copy needs the copy, as in `back[c]`.
 | Line | Meaning |
 |---|---|
 | `PROVED` | True in every state that any run can reach, for every size. |
-| `BROKEN` | False in the initial state that is shown, or has an error there. The checker confirms each of these, also where a value is `(not shown)`. That takes long if the checker needs long for one state, for example for an `assume` about many copies. It looks at that state only, so `qedo check` can still stop before it, at an error in `assume` for another state or at too many initial states. |
-| `NOT PROVED` | A step from the state that is shown breaks the rule. That state follows the proved rules but may never occur. Use `qedo check` to look for a run that breaks the rule, or add a rule that excludes the state. |
+| `BROKEN` | False in the initial state that is shown, or has an error there. With `--suggest` it can also be false in a state that a run gets to, and the line says so. The checker confirms each of these, also where a value is `(not shown)`. That takes long if the checker needs long for one state, for example for an `assume` about many copies. It looks at that state only, so `qedo check` can still stop before it, at an error in `assume` for another state or at too many initial states. |
+| `NOT PROVED` | A step from the state that is shown breaks the rule. That state follows the proved rules but may never occur. Use `qedo check` to look for a run that breaks the rule, or add a rule that excludes the state. [`--suggest`](#helper-rules) looks for one. |
 | `UNKNOWN` | No answer in time, or a possible failure without an example at a small size. The line says which. Try `--timeout-ms` or `--max-size`. The line can also say that the checker does not confirm the example. Either the checker refuses that size or stops at an error in an initial value there, such as a number outside of `int`, or values that are not shown leave too many states to try or are too large to list. Then run `qedo check`, at a smaller size if needed. |
 | `not covered` | The proof leaves the rule out, with the reason. |
 
@@ -133,6 +133,7 @@ Summary
 Next steps
   - `qedo check lock.qed` tries the model for N in 1..3 and shows a run that goes wrong, if it finds one. It has not seen every state if it says `Incomplete`. For more sizes, make the range under `check:` larger.
   - The state that is shown under `NOT PROVED` may never occur in a run. If so, add a rule that excludes it, and run this command again.
+  - `qedo induct --suggest lock.qed` looks for rules that a proof may need.
   - If only a size that does not matter has the problem, such as 0, exclude that size with an `assume` right after the constants.
 ```
 
@@ -156,6 +157,56 @@ long together. The solver is never asked for an example or a start with a
 question of more than 16 MB, because it has no time limit while it reads. With `--max-size`,
 examples come from sizes up to that number only. The exit code is 0 when every
 covered rule is proved, 1 when an initial state breaks a rule, and 2 otherwise.
+
+## Helper rules
+
+A true rule can still be `NOT PROVED`, because the proof lacks a rule that
+excludes states which never occur. `--suggest` looks for such helper rules:
+
+```sh
+qedo induct --suggest lock.qed
+```
+
+It first asks for the usual proof, with less time for each question and at most
+half of all the time. If a rule about single states has none, it visits states
+that occur, changes them at random, and builds rules that exclude those from
+which a step breaks something. The solver then has to prove these rules too,
+together with those of the model. Its examples lead to more rules. If the first
+proof had no answer for a rule and something is still not proved, the usual
+proof is asked for once more, with the time that is left. At the end the
+command prints each helper rule that is proved as a line for the model:
+
+```text
+Helper rules, each of them proved:
+expect "helper 1": always (all a in Worker: not (holder == none and a is at critical))
+```
+
+Add these lines to the model. Then `qedo induct` proves the rules without a new
+search, and you see what your design depends on. If a rule still has no proof,
+run `--suggest` again: it goes on from the rules that it found before.
+
+The proofs are as good as any other: they come from the solver, for every value
+of the constants that `check:` sweeps. The search itself is a guess, so it can
+miss:
+
+- It stops after 10 minutes. `--time-limit 30m` changes that. If the time is up,
+  the summary says so. That says nothing against a rule.
+- It knows the kinds of conditions that the model itself uses, and others that
+  follow from the types. If a proof needs something else, such as a sum, it finds
+  nothing.
+- It looks for help for rules about single states. It does not look for help
+  for `conserved` rules, rules with `was`, `no step fails` or `a step is always
+  possible`. They can still profit from what it finds.
+
+If the search comes to a state that occurs and breaks a rule, the rule is
+`BROKEN`. `qedo check` looks for a run that shows it. The search goes on for the
+other rules.
+
+When there is no proof, a check of a range of sizes is often enough. The summary
+names the command. `--timeout-ms` is the time for one question, 20 seconds
+unless you change it. The exit codes are those of a proof, and 1 also when the
+search finds a rule to be broken. `--suggest` does not go together with
+`--steps` or `--max-size`.
 
 ## Runs that break a rule
 

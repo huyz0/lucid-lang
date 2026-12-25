@@ -73,13 +73,21 @@ Run `qedo check` first. Then read the answer of `induct` like this:
 | ------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `PROVED`      | True for every size.                                                                          | Nothing. You are done with this rule.                                        |
 | `NOT PROVED`  | It found a step that breaks the rule, from a state that may never occur.                      | If `check` passes, add a rule that says why that state cannot occur.         |
-| `BROKEN`      | False from the start.                                                                         | Fix the model or the rule.                                                   |
+| `BROKEN`      | False from the start, or in a run that `--suggest` came to.                                   | Fix the model or the rule.                                                   |
 | `UNKNOWN`     | No answer.                                                                                    | Give it more time with `--timeout-ms`, or larger examples with `--max-size`. |
 | `not covered` | This kind of rule cannot be proved this way, for example one with `possible` or `eventually`. | Rely on `check`.                                                             |
 
 The answer ends with a summary: what was checked, which rules it is not sure about, and which command to try next. “Not sure” does not mean that a rule is wrong.
 
 [Proofs for every size](generated/induction.md) explains how it works and what it covers.
+
+**A rule that is true but not proved** often needs another rule that says why some state cannot occur. `induct` can look for it:
+
+```sh
+qedo induct --suggest any-jar.qed
+```
+
+This can take up to 10 minutes. It prints the rules that it found and proved, ready to copy into your model. If it runs out of time or finds nothing, that says nothing against your rule. [Helper rules](generated/induction.md#helper-rules) has the details.
 
 **Large numbers,** such as amounts of money, can be too much for `check`. Then try this:
 
@@ -136,11 +144,11 @@ These commands help you connect a model to code:
 
 A script can tell from the exit code how it went:
 
-| Code | `qedo check`                                                                                    | `qedo induct`                                   |
-| ---- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| 0    | Every rule holds.                                                                               | Every rule that it covers is proved.            |
-| 1    | A rule fails, or the model cannot start, for example because a first value is outside its type. | A rule is false from the start.                 |
-| 2    | There is a mistake in the model or the command.                                                 | Something is not proved, or there is a mistake. |
-| 3    | Nothing failed, but the check did not finish. Not a proof.                                      |                                                 |
+| Code | `qedo check`                                                                                    | `qedo induct`                                                           |
+| ---- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 0    | Every rule holds.                                                                               | Every rule that it covers is proved.                                    |
+| 1    | A rule fails, or the model cannot start, for example because a first value is outside its type. | A rule is false from the start, or `--suggest` finds it false in a run. |
+| 2    | There is a mistake in the model or the command.                                                 | Something is not proved, or there is a mistake.                         |
+| 3    | Nothing failed, but the check did not finish. Not a proof.                                      |                                                                         |
 
 A `0` from `check` is not a proof if the result says `Incomplete`, for example with `--max-depth` or `--simulate`. Run `qedo --help` to see every command with all its options.
