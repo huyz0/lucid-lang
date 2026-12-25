@@ -19,7 +19,7 @@ struct Theatre {
 }
 
 impl Theatre {
-    /// Returns false if somebody else has the seat.
+    /// Returns whether the guest got the seat. They may still lose it again.
     fn buy(&self, guest: u32) -> bool {
         self.diary.checkpoint(guest); // The others may come in here.
         if !self.take_seat(guest) {

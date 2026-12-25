@@ -17,7 +17,7 @@ type Theatre struct {
 	diary      *qedo.Tracer
 }
 
-// Buy returns false if somebody else has the seat.
+// Buy returns whether the guest got the seat. They may still lose it again.
 func (t *Theatre) Buy(guest int) bool {
 	t.diary.Checkpoint(guest) // The others may come in here.
 	if !t.takeSeat(guest) {

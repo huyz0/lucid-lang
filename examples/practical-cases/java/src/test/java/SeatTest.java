@@ -18,7 +18,7 @@ class SeatTest {
       this.diary = diary;
     }
 
-    /** Returns false if somebody else has the seat. */
+    /** Returns whether the guest got the seat. They may still lose it again. */
     boolean buy(int guest) {
       diary.checkpoint(guest); // The others may come in here.
       if (!takeSeat(guest)) return false;

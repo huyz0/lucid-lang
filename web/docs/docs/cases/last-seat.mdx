@@ -290,7 +290,7 @@ type Theatre struct {
 	diary      *qedo.Tracer
 }
 
-// Buy returns false if somebody else has the seat.
+// Buy returns whether the guest got the seat. They may still lose it again.
 func (t *Theatre) Buy(guest int) bool {
 	t.diary.Checkpoint(guest) // The others may come in here.
 	if !t.takeSeat(guest) {
@@ -409,7 +409,7 @@ struct Theatre {
 }
 
 impl Theatre {
-    /// Returns false if somebody else has the seat.
+    /// Returns whether the guest got the seat. They may still lose it again.
     fn buy(&self, guest: u32) -> bool {
         self.diary.checkpoint(guest); // The others may come in here.
         if !self.take_seat(guest) {
@@ -507,7 +507,7 @@ class Theatre {
     this.diary = diary;
   }
 
-  /** Returns false if somebody else has the seat. */
+  /** Returns whether the guest got the seat. They may still lose it again. */
   async buy(guest: number): Promise<boolean> {
     await this.diary.checkpoint(guest); // The others may come in here.
     if (this.seat !== 0) return false;
@@ -589,7 +589,7 @@ class SeatTest {
       this.diary = diary;
     }
 
-    /** Returns false if somebody else has the seat. */
+    /** Returns whether the guest got the seat. They may still lose it again. */
     boolean buy(int guest) {
       diary.checkpoint(guest); // The others may come in here.
       if (!takeSeat(guest)) return false;
@@ -670,7 +670,7 @@ class SeatTest {
         val held = mutableSetOf<Int>()
         val paid = mutableSetOf<Int>()
 
-        /** Returns false if somebody else has the seat. */
+        /** Returns whether the guest got the seat. They may still lose it again. */
         fun buy(guest: Int): Boolean {
             diary.checkpoint(guest) // The others may come in here.
             if (!takeSeat(guest)) return false

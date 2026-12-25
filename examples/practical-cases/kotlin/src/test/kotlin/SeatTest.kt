@@ -10,7 +10,7 @@ class SeatTest {
         val held = mutableSetOf<Int>()
         val paid = mutableSetOf<Int>()
 
-        /** Returns false if somebody else has the seat. */
+        /** Returns whether the guest got the seat. They may still lose it again. */
         fun buy(guest: Int): Boolean {
             diary.checkpoint(guest) // The others may come in here.
             if (!takeSeat(guest)) return false

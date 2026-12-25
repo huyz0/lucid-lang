@@ -14,7 +14,7 @@ class Theatre {
     this.diary = diary;
   }
 
-  /** Returns false if somebody else has the seat. */
+  /** Returns whether the guest got the seat. They may still lose it again. */
   async buy(guest: number): Promise<boolean> {
     await this.diary.checkpoint(guest); // The others may come in here.
     if (this.seat !== 0) return false;
