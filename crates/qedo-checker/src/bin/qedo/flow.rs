@@ -85,20 +85,20 @@ fn unpack(name: &str, files: &[(&str, &str)], with: &str) -> Result<PathBuf, Str
 }
 
 /// Build a helper in its own directory unless that was done before. `build`
-/// gets the place for the result, which appears there only once complete. It is
-/// built anew when `with` changes.
+/// gets that directory, where it runs, and the place for the result, which
+/// appears there only once complete. It is built anew when `with` changes.
 fn install(
     language: &str,
     files: &[(&str, &str)],
     with: &str,
-    build: impl Fn(&Path) -> Command,
+    build: impl Fn(&Path, &Path) -> Command,
 ) -> Result<PathBuf, String> {
     let dir = unpack(&language.to_lowercase(), files, with)?;
     let tool = dir.join("lower").with_extension(env::consts::EXE_EXTENSION);
     if !tool.exists() {
         eprintln!("building the {language} translator (first use)");
         let part = dir.join(format!("lower-{}", std::process::id()));
-        output(build(&part).current_dir(&dir))?;
+        output(build(&dir, &part).current_dir(&dir))?;
         if let Err(e) = fs::rename(&part, &tool) {
             // Another process may have finished first.
             let _ = fs::remove_dir_all(&part);
@@ -118,16 +118,21 @@ fn go_version(dir: &Path) -> Result<String, String> {
     Ok(version.trim().to_owned())
 }
 
-/// The `GOTOOLCHAIN` that builds with a released version such as `go1.27.5`, or
-/// with a later one if the go.mod of the translator asks for it.
-fn toolchain(version: &str) -> Option<String> {
+/// The `GOTOOLCHAIN` that builds for code of a released version such as
+/// `go1.27.5`, if that is newer than the `usual` one: a program built with an
+/// older Go cannot read the standard library of a newer one.
+fn toolchain(version: &str, usual: &str) -> Option<String> {
     let version = version.split_whitespace().next()?;
-    let released = version.strip_prefix("go1.")?;
     let known = |c: char| c.is_ascii_alphanumeric() || c == '.';
-    released
-        .chars()
-        .all(known)
-        .then(|| format!("{version}+auto"))
+    let newer = minor(version)? > minor(usual)?;
+    (newer && version.chars().all(known)).then(|| format!("{version}+auto"))
+}
+
+/// The 27 of `go1.27.5` and of `go1.27rc1`.
+fn minor(version: &str) -> Option<u32> {
+    let rest = version.strip_prefix("go1.")?;
+    let end = rest.find(|c: char| !c.is_ascii_digit());
+    rest[..end.unwrap_or(rest.len())].parse().ok()
 }
 
 /// The translator for the file `source`.
@@ -136,12 +141,16 @@ fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
         // It reads the standard library, so it must not be older than that.
         "go" => {
             let version = go_version(source.parent().unwrap_or(Path::new(".")))?;
-            install("Go", &GO, &version, |to| {
+            install("Go", &GO, &version, |dir, to| {
                 let mut c = Command::new("go");
-                c.args(["build", "-o"]).arg(to).arg(".");
-                // Where no go.mod asks for another one, `go` may be older.
-                let differs = go_version(&env::temp_dir()).is_ok_and(|usual| usual != version);
-                if let Some(chosen) = toolchain(&version).filter(|_| differs) {
+                c.args(["build", "-mod=readonly", "-o"]).arg(to).arg(".");
+                // Settings for the user's code must not decide how this is built.
+                c.env("GOWORK", "off")
+                    .env_remove("GOOS")
+                    .env_remove("GOARCH");
+                // Where the go.mod of the code does not count, `go` may be older.
+                let usual = go_version(dir).unwrap_or_default();
+                if let Some(chosen) = toolchain(&version, &usual) {
                     c.env("GOTOOLCHAIN", chosen);
                 }
                 c
@@ -151,7 +160,7 @@ fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
         "java" | "kt" => {
             // The classes also run on an older Java than the one that compiles them.
             let release = ["--release", "17"];
-            let classes = install("JVM", &JVM, &release.concat(), |to| {
+            let classes = install("JVM", &JVM, &release.concat(), |_, to| {
                 let mut c = Command::new("javac");
                 c.args(release).arg("-d").arg(to).arg("Lower.java");
                 c

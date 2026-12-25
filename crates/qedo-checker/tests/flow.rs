@@ -291,23 +291,25 @@ fn a_translator_can_be_named_or_found_on_the_path() {
 #[test]
 fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     let dir = Dir::new("builtin");
-    // Stands for the Go toolchain: `go env GOVERSION` and `go build -o <tool> .`
+    // Stands for the Go toolchain: `go env GOVERSION` and `go build … -o <tool> .`
     dir.script(
         "bin/go",
         r#"if [ "$*" = "env GOVERSION" ]; then
     [ -f acc.go ] && echo "${CODE:-go1.30.1}" || echo go1.30.1
     exit
 fi
-[ "$1 $2 $4" = "build -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
+[ "$1 $2 $3 $5" = "build -mod=readonly -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
+[ "$GOWORK${GOOS:-}${GOARCH:-}" = off ] || exit 9
 echo "build ${GOTOOLCHAIN:-}" >> "$LOG"
-printf '#!/bin/sh\ncat right.json\n' > "$3"
-chmod +x "$3""#,
+printf '#!/bin/sh\ncat right.json\n' > "$4"
+chmod +x "$4""#,
     );
     let log = dir.path("log");
     let prove = || {
         let mut c = dir.prove(&["--lower"]);
         c.env("PATH", dir.search())
             .env("LOG", &log)
+            .envs([("GOOS", "plan9"), ("GOARCH", "arm"), ("GOWORK", "work")])
             .env_remove("GOTOOLCHAIN");
         c
     };
@@ -320,6 +322,7 @@ chmod +x "$3""#,
     assert!(text.contains(PROVED), "{text}");
     assert!(!run(&mut prove(), 0).contains("building"));
     assert_eq!(builds(), 1);
+    assert_eq!(fs::read_to_string(&log).unwrap(), "build \n");
 
     let built = |base: &Path| {
         let dirs: Vec<_> = fs::read_dir(base).unwrap().map(|e| e.unwrap()).collect();
@@ -367,6 +370,10 @@ chmod +x "$3""#,
     for (code, chosen) in [
         ("go1.31rc1", "go1.31rc1+auto"),
         ("go1.31.0 X:nojsonv2", "go1.31.0+auto"),
+        ("go1.100", "go1.100+auto"),
+        // The usual one can read their library too.
+        ("go1.30.9", ""),
+        ("go1.4.2", ""),
         ("devel go1.32-a1b2", ""),
         ("go1.33-custom", ""),
     ] {
