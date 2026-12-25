@@ -49,7 +49,7 @@ done when Owner is done
 expect "the old price does not stay": always eventually tag != 1
 ```
 
-`always eventually tag != 1` means: whenever the old price is on the shelf, it goes away again sooner or later. `done when Owner is done` says that the story may end when the owner has finished.
+`loop` does the same again and again. `always eventually tag != 1` means: whenever the old price is on the shelf, it goes away again sooner or later. `done when Owner is done` says that the story may end when the owner has finished.
 
 <div className="story">
 

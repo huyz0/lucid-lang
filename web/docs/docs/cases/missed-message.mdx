@@ -202,7 +202,8 @@ async function start() {
 - **Listening must have begun** before you load. Here the server sends news to the page as soon as the socket is open. If your server needs a message such as “subscribe” first, wait until it has said yes.
 - **Never replace the list** with what you loaded, and never add a message without looking at its number. Otherwise some show up twice.
 - **Load again after every new connection.** While the connection was gone, nobody told you anything.
-- **Can messages change or be deleted?** Then “which one is newer?” matters too. Give each message a version, and keep the higher one, as in [Don’t show an old price](old-price.mdx).
+- **Can messages change?** Then “which one is newer?” matters too. Give each message a version, and keep the higher one, as in [Don’t show an old price](old-price.mdx).
+- **Can messages be deleted?** Don’t only leave them out, or the page keeps showing what it has. Treat “deleted” as a change with a higher version: the server sends it like any other, also when the page loads, and the page hides that message.
 - **On the server,** save the message first and tell the others after that. Then whoever hears of it can also load it.
 
 ## Check your code
