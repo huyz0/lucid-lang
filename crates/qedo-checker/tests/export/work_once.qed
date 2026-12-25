@@ -21,6 +21,11 @@ action Lists (fair):
     for i in 1..20:
         l = fold r from [] for y in l where y + i >= 0 and y <= 10 and i <= 24: [(y + 1) mod 3] + r
     n += 1
+action Short (fair):
+    when n < 2
+    for i in 1..8:
+        x = fold t from 0 for a in 1..30: (t + x + a + i) mod 4
+    n += 1
 action Pairs (fair):
     when n < 2 and len(closure(closure(closure(e)))) == 15
     for i in 1..6:

@@ -46,13 +46,13 @@ H ==
 P_start(self) ==
     /\ pc[self] = "start"
     /\ LET test == \E w3 \in DOMAIN v1[1]: n1[self] # -1
-           test_1 == \E w3 \in DOMAIN v1[2]: (IF 1 \in DOMAIN v1 THEN IF test THEN Min({-1, IF v2[2] # self THEN n1[self] ELSE v2[1]}) ELSE n1[self] ELSE n1[self]) # -1
-           new_n1 == IF v2[2] # self THEN IF 1 \in DOMAIN v1 THEN IF test THEN Min({-1, IF v2[2] # self THEN n1[self] ELSE v2[1]}) ELSE n1[self] ELSE n1[self] ELSE v2[1]
-       IN  /\ n1' = [n1 EXCEPT ![self] = Min({1, v2[1]})]
-           /\ n2' = [n2 EXCEPT ![v2[2]] = n2[self]]
-           /\ pc' = [pc EXCEPT ![self] = "two"]
-           /\ UNCHANGED <<v0, v1, v2>>
-           /\ Record(<<[kind |-> "step", actor |-> "P", id |-> self, name |-> "start"]>>, FALSE)
+       IN  /\ \E test_1 \in {IF 2 \in DOMAIN v1 THEN \E w3 \in DOMAIN v1[2]: (IF 1 \in DOMAIN v1 THEN IF test THEN Min({-1, IF v2[2] # self THEN n1[self] ELSE v2[1]}) ELSE n1[self] ELSE n1[self]) # -1 ELSE none}:
+                /\ LET new_n1 == IF v2[2] # self THEN IF 1 \in DOMAIN v1 THEN IF test THEN Min({-1, IF v2[2] # self THEN n1[self] ELSE v2[1]}) ELSE n1[self] ELSE n1[self] ELSE v2[1]
+                   IN  /\ n1' = [n1 EXCEPT ![self] = Min({1, v2[1]})]
+                       /\ n2' = [n2 EXCEPT ![v2[2]] = n2[self]]
+                       /\ pc' = [pc EXCEPT ![self] = "two"]
+                       /\ UNCHANGED <<v0, v1, v2>>
+                       /\ Record(<<[kind |-> "step", actor |-> "P", id |-> self, name |-> "start"]>>, FALSE)
 
 P_two(self) ==
     /\ pc[self] = "two"

@@ -100,12 +100,13 @@ Actor2_s24(self) ==
     /\ ~Actor2_crashed[self]
     /\ pc[self] = "s24"
     /\ (\E x25 \in Elems(v6): self = "red") = TRUE
-    /\ LET new_v7 == [k27_1 \in {TRUE, FALSE} |-> Min({Max({[k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})][FALSE], -1}), 1})]
-       IN  /\ Assert([k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})] \in [BOOLEAN -> -1..1], "v7 would leave its type")
-           /\ v7' = new_v7
-           /\ pc' = [pc EXCEPT ![self] = "start"]
-           /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
-           /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "s24"]>>, FALSE)
+    /\ LET new_v7 == [k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})]
+       IN  /\ \E new_v7_1 \in {[k27 \in {TRUE, FALSE} |-> Min({Max({new_v7[FALSE], -1}), 1})]}:
+                /\ Assert(new_v7 \in [BOOLEAN -> -1..1], "v7 would leave its type")
+                /\ v7' = new_v7_1
+                /\ pc' = [pc EXCEPT ![self] = "start"]
+                /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
+                /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "s24"]>>, FALSE)
 
 Actor2_process(self) ==
     \/ Actor2_start(self)

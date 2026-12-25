@@ -58,23 +58,26 @@ Q_start(self) ==
     /\ pc[self] = "start"
     /\ LET all == {x \in s: x > 0}
        IN  /\ IF 0 \in all
-              THEN /\ h' = [h EXCEPT ![self] = h[self] \cup {0}]
-                   /\ pc' = [pc EXCEPT ![self] = "next_"]
-                   /\ loop' = [loop EXCEPT ![self] = SelectSeq(<<1, 2>>, LAMBDA x: x \in all)]
-                   /\ i' = [i EXCEPT ![self] = 0]
-                   /\ UNCHANGED <<s, n, m, alive>>
+              THEN /\ \E new_loop \in {SelectSeq(<<1, 2>>, LAMBDA x: x \in all)}:
+                        /\ h' = [h EXCEPT ![self] = h[self] \cup {0}]
+                        /\ pc' = [pc EXCEPT ![self] = "next_"]
+                        /\ loop' = [loop EXCEPT ![self] = new_loop]
+                        /\ i' = [i EXCEPT ![self] = 0]
+                        /\ UNCHANGED <<s, n, m, alive>>
               ELSE /\ IF 1 \in all
-                      THEN /\ h' = [h EXCEPT ![self] = h[self] \cup {1}]
-                           /\ pc' = [pc EXCEPT ![self] = "next_"]
-                           /\ loop' = [loop EXCEPT ![self] = SelectSeq(<<2>>, LAMBDA x: x \in all)]
-                           /\ i' = [i EXCEPT ![self] = 1]
-                           /\ UNCHANGED <<s, n, m, alive>>
+                      THEN /\ \E new_loop_1 \in {SelectSeq(<<2>>, LAMBDA x: x \in all)}:
+                                /\ h' = [h EXCEPT ![self] = h[self] \cup {1}]
+                                /\ pc' = [pc EXCEPT ![self] = "next_"]
+                                /\ loop' = [loop EXCEPT ![self] = new_loop_1]
+                                /\ i' = [i EXCEPT ![self] = 1]
+                                /\ UNCHANGED <<s, n, m, alive>>
                       ELSE /\ IF 2 \in all
-                              THEN /\ h' = [h EXCEPT ![self] = h[self] \cup {2}]
-                                   /\ pc' = [pc EXCEPT ![self] = "next_"]
-                                   /\ loop' = [loop EXCEPT ![self] = SelectSeq(<<>>, LAMBDA x: x \in all)]
-                                   /\ i' = [i EXCEPT ![self] = 2]
-                                   /\ UNCHANGED <<s, n, m, alive>>
+                              THEN /\ \E new_loop_2 \in {SelectSeq(<<>>, LAMBDA x: x \in all)}:
+                                        /\ h' = [h EXCEPT ![self] = h[self] \cup {2}]
+                                        /\ pc' = [pc EXCEPT ![self] = "next_"]
+                                        /\ loop' = [loop EXCEPT ![self] = new_loop_2]
+                                        /\ i' = [i EXCEPT ![self] = 2]
+                                        /\ UNCHANGED <<s, n, m, alive>>
                               ELSE /\ h' = [h EXCEPT ![self] = {}]
                                    /\ pc' = [pc EXCEPT ![self] = "start"]
                                    /\ alive' = [alive EXCEPT ![self] = FALSE]

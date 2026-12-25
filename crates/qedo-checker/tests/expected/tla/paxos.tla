@@ -54,10 +54,10 @@ Phase2a ==
               /\ \E q \in quorums:
                    /\ LET replies == {p \in promises: p.bal = b /\ p.acc \in q}
                       IN  /\ Cardinality(replies) = Cardinality(q)
-                          /\ LET voted == {p \in replies: p.mbal # none}
-                             IN  /\ (voted = {} \/ (\E p \in voted: p.mval = v /\ (\A r \in voted: r.mbal <= p.mbal))) = TRUE
-                                 /\ proposals' = proposals \cup {<<b, v>>}
-                                 /\ UNCHANGED <<prepares, promises, votes, max_bal, max_vbal, max_val>>
+                          /\ \E voted \in {{p \in replies: p.mbal # none}}:
+                               /\ (voted = {} \/ (\E p \in voted: p.mval = v /\ (\A r \in voted: r.mbal <= p.mbal))) = TRUE
+                               /\ proposals' = proposals \cup {<<b, v>>}
+                               /\ UNCHANGED <<prepares, promises, votes, max_bal, max_vbal, max_val>>
 
 Phase2b ==
     /\ \E a \in {"a1", "a2", "a3"}:

@@ -1609,10 +1609,7 @@ impl Writer<'_> {
         let mut ty = self.widen(&first.ty);
         for _ in 0..KINDS {
             let mut trial = self.clone();
-            let done = step(&mut trial, &mut cx.clone(), &ty);
-            // Then it may be fine once all types are known.
-            self.guessed |= done.is_err() && trial.guessed;
-            let (step, now) = done?;
+            let (step, now) = step(&mut trial, &mut cx.clone(), &ty)?;
             let now = self.widen(&now);
             if now == ty {
                 *self = trial;

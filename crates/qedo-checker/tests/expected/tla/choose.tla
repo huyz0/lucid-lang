@@ -63,10 +63,12 @@ Up ==
 
 Empty ==
     /\ First_2 = 3 /\ Cardinality(free) = 4
-    /\ LET new_free == (free \ {First(Sorted(free, LAMBDA a, b: a < b), LAMBDA x: TRUE)}) \ {First(Sorted(free \ {First(Sorted(free, LAMBDA a, b: a < b), LAMBDA x: TRUE)}, LAMBDA a_1, b_1: a_1 < b_1), LAMBDA x_1: TRUE)}
-       IN  /\ free' = {0, 1, 2, 3}
-           /\ UNCHANGED <<First_2, left, picked, hold, turn, pc>>
-           /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Empty"]>>, FALSE)
+    /\ LET new_free == free \ {First(Sorted(free, LAMBDA a, b: a < b), LAMBDA x: TRUE)}
+       IN  /\ \E new_free_1 \in {new_free \ {First(Sorted(new_free, LAMBDA a, b: a < b), LAMBDA x: TRUE)}}:
+                /\ LET new_free_2 == new_free_1 \ {First(Sorted(new_free_1, LAMBDA a, b: a < b), LAMBDA x: TRUE)}
+                   IN  /\ free' = {0, 1, 2, 3}
+                       /\ UNCHANGED <<First_2, left, picked, hold, turn, pc>>
+                       /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Empty"]>>, FALSE)
 
 W_start(self) ==
     /\ pc[self] = "start"

@@ -120,9 +120,10 @@ l` for a list. Qedo reports most of these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
-- A `fold` over more than about 100 elements needs more memory for calls than
-  Java gives by default. TLC then stops with a `StackOverflowError`. Start it
-  with `java -Xss64m`.
+- A `fold` or `sum` over about 100 elements needs more memory for calls than
+  Java gives by default, and so do shorter ones that use the results of each
+  other. TLC then stops with a `StackOverflowError`. Start it with
+  `java -Xss64m`.
 - TLC computes a value only when it needs it. Qedo reports that `let z = 3 / y`
   divides by zero even if nothing uses `z`, or if a later `when` stops the
   step. The same goes for a value that the step replaces later on, and for the

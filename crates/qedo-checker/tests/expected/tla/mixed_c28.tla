@@ -62,10 +62,10 @@ B ==
 
 D ==
     /\ LET r == [c |-> "green", n |-> Sum([i \in DOMAIN rs |-> LET x == rs[i] IN x.n]) % 4]
-           test == \E x \in Elems(<<r, rs[1]>>): x.n = 3 /\ x.c = "red"
-       IN  /\ rs' = <<r, rs[1]>>
-           /\ m' = (IF test THEN [x \in {"red", "green"} |-> IF x = "red" THEN <<r, rs[1]>>[1] ELSE <<r, rs[1]>>[2]] ELSE m)
-           /\ UNCHANGED best
+       IN  /\ \E test \in {\E x \in Elems(<<r, rs[1]>>): x.n = 3 /\ x.c = "red"}:
+                /\ rs' = <<r, rs[1]>>
+                /\ m' = (IF test THEN [x \in {"red", "green"} |-> IF x = "red" THEN <<r, rs[1]>>[1] ELSE <<r, rs[1]>>[2]] ELSE m)
+                /\ UNCHANGED best
 
 Next ==
     \/ A

@@ -38,35 +38,38 @@ Init ==
 Walker_start ==
     /\ pc = "start"
     /\ IF 1 \in todo
-       THEN /\ sum' = sum + 1
-            /\ pc' = "between"
-            /\ loop' = SelectSeq(<<2, 3>>, LAMBDA x: x \in todo)
-            /\ n' = 1
-            /\ Walker_loop' = none
-            /\ job' = none
-            /\ Walker_loop_2' = none
-            /\ k' = none
-            /\ UNCHANGED <<todo, row, done, turn>>
+       THEN /\ LET new_loop == SelectSeq(<<2, 3>>, LAMBDA x: x \in todo)
+               IN  /\ sum' = sum + 1
+                   /\ pc' = "between"
+                   /\ loop' = new_loop
+                   /\ n' = 1
+                   /\ Walker_loop' = none
+                   /\ job' = none
+                   /\ Walker_loop_2' = none
+                   /\ k' = none
+                   /\ UNCHANGED <<todo, row, done, turn>>
        ELSE /\ IF 2 \in todo
-               THEN /\ sum' = sum + 2
-                    /\ pc' = "between"
-                    /\ loop' = SelectSeq(<<3>>, LAMBDA x: x \in todo)
-                    /\ n' = 2
-                    /\ Walker_loop' = none
-                    /\ job' = none
-                    /\ Walker_loop_2' = none
-                    /\ k' = none
-                    /\ UNCHANGED <<todo, row, done, turn>>
+               THEN /\ LET new_loop_1 == SelectSeq(<<3>>, LAMBDA x: x \in todo)
+                       IN  /\ sum' = sum + 2
+                           /\ pc' = "between"
+                           /\ loop' = new_loop_1
+                           /\ n' = 2
+                           /\ Walker_loop' = none
+                           /\ job' = none
+                           /\ Walker_loop_2' = none
+                           /\ k' = none
+                           /\ UNCHANGED <<todo, row, done, turn>>
                ELSE /\ IF 3 \in todo
-                       THEN /\ sum' = sum + 3
-                            /\ pc' = "between"
-                            /\ loop' = SelectSeq(<<>>, LAMBDA x: x \in todo)
-                            /\ n' = 3
-                            /\ Walker_loop' = none
-                            /\ job' = none
-                            /\ Walker_loop_2' = none
-                            /\ k' = none
-                            /\ UNCHANGED <<todo, row, done, turn>>
+                       THEN /\ LET new_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in todo)
+                               IN  /\ sum' = sum + 3
+                                   /\ pc' = "between"
+                                   /\ loop' = new_loop_2
+                                   /\ n' = 3
+                                   /\ Walker_loop' = none
+                                   /\ job' = none
+                                   /\ Walker_loop_2' = none
+                                   /\ k' = none
+                                   /\ UNCHANGED <<todo, row, done, turn>>
                        ELSE /\ pc' = "rest"
                             /\ loop' = none
                             /\ n' = none

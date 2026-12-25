@@ -129,20 +129,23 @@ Before_process ==
 Empty_start ==
     /\ Empty_pc = "start"
     /\ IF 0 \in seen
-       THEN /\ Empty_pc' = "each"
-            /\ loop' = SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
-            /\ i' = 0
-            /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
+       THEN /\ LET new_loop == SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
+               IN  /\ Empty_pc' = "each"
+                   /\ loop' = new_loop
+                   /\ i' = 0
+                   /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
        ELSE /\ IF 1 \in seen
-               THEN /\ Empty_pc' = "each"
-                    /\ loop' = SelectSeq(<<2>>, LAMBDA x: x \in seen)
-                    /\ i' = 1
-                    /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
+               THEN /\ LET new_loop_1 == SelectSeq(<<2>>, LAMBDA x: x \in seen)
+                       IN  /\ Empty_pc' = "each"
+                           /\ loop' = new_loop_1
+                           /\ i' = 1
+                           /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
                ELSE /\ IF 2 \in seen
-                       THEN /\ Empty_pc' = "each"
-                            /\ loop' = SelectSeq(<<>>, LAMBDA x: x \in seen)
-                            /\ i' = 2
-                            /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
+                       THEN /\ LET new_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in seen)
+                               IN  /\ Empty_pc' = "each"
+                                   /\ loop' = new_loop_2
+                                   /\ i' = 2
+                                   /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Never_pc, Around_pc, Between_pc, AfterFor_pc, Never_loop, Never_i, Around_loop, Around_i, AfterFor_loop, AfterFor_i>>
                        ELSE /\ Empty_pc' = "start"
                             /\ loop' = none
                             /\ i' = none
@@ -213,20 +216,23 @@ Around_a ==
     /\ Around_pc = "a"
     /\ IF light = "red"
        THEN /\ IF 0 \in seen
-               THEN /\ Around_pc' = "b"
-                    /\ Around_loop' = SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
-                    /\ Around_i' = 0
-                    /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
+               THEN /\ LET new_Around_loop == SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
+                       IN  /\ Around_pc' = "b"
+                           /\ Around_loop' = new_Around_loop
+                           /\ Around_i' = 0
+                           /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
                ELSE /\ IF 1 \in seen
-                       THEN /\ Around_pc' = "b"
-                            /\ Around_loop' = SelectSeq(<<2>>, LAMBDA x: x \in seen)
-                            /\ Around_i' = 1
-                            /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
+                       THEN /\ LET new_Around_loop_1 == SelectSeq(<<2>>, LAMBDA x: x \in seen)
+                               IN  /\ Around_pc' = "b"
+                                   /\ Around_loop' = new_Around_loop_1
+                                   /\ Around_i' = 1
+                                   /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
                        ELSE /\ IF 2 \in seen
-                               THEN /\ Around_pc' = "b"
-                                    /\ Around_loop' = SelectSeq(<<>>, LAMBDA x: x \in seen)
-                                    /\ Around_i' = 2
-                                    /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
+                               THEN /\ LET new_Around_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in seen)
+                                       IN  /\ Around_pc' = "b"
+                                           /\ Around_loop' = new_Around_loop_2
+                                           /\ Around_i' = 2
+                                           /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Between_pc, AfterFor_pc, loop, i, Never_loop, Never_i, AfterFor_loop, AfterFor_i>>
                                ELSE /\ Around_pc' = "start"
                                     /\ Around_loop' = none
                                     /\ Around_i' = none
@@ -285,20 +291,23 @@ Between_process ==
 AfterFor_start ==
     /\ AfterFor_pc = "start"
     /\ IF 0 \in seen
-       THEN /\ AfterFor_pc' = "a"
-            /\ AfterFor_loop' = SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
-            /\ AfterFor_i' = 0
-            /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
+       THEN /\ LET new_AfterFor_loop == SelectSeq(<<1, 2>>, LAMBDA x: x \in seen)
+               IN  /\ AfterFor_pc' = "a"
+                   /\ AfterFor_loop' = new_AfterFor_loop
+                   /\ AfterFor_i' = 0
+                   /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
        ELSE /\ IF 1 \in seen
-               THEN /\ AfterFor_pc' = "a"
-                    /\ AfterFor_loop' = SelectSeq(<<2>>, LAMBDA x: x \in seen)
-                    /\ AfterFor_i' = 1
-                    /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
+               THEN /\ LET new_AfterFor_loop_1 == SelectSeq(<<2>>, LAMBDA x: x \in seen)
+                       IN  /\ AfterFor_pc' = "a"
+                           /\ AfterFor_loop' = new_AfterFor_loop_1
+                           /\ AfterFor_i' = 1
+                           /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
                ELSE /\ IF 2 \in seen
-                       THEN /\ AfterFor_pc' = "a"
-                            /\ AfterFor_loop' = SelectSeq(<<>>, LAMBDA x: x \in seen)
-                            /\ AfterFor_i' = 2
-                            /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
+                       THEN /\ LET new_AfterFor_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in seen)
+                               IN  /\ AfterFor_pc' = "a"
+                                   /\ AfterFor_loop' = new_AfterFor_loop_2
+                                   /\ AfterFor_i' = 2
+                                   /\ UNCHANGED <<light, seen, NoCase_pc, Inner_n, Inner_pc, OneCase_n, OneCase_pc, Before_pc, Empty_pc, Never_pc, Around_pc, Between_pc, loop, i, Never_loop, Never_i, Around_loop, Around_i>>
                        ELSE /\ IF light = "green"
                                THEN /\ AfterFor_pc' = "b"
                                     /\ AfterFor_loop' = none

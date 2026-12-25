@@ -67,12 +67,12 @@ Up ==
 Empty ==
     /\ Fold_2 = 3 /\ Cardinality(free) = 4
     /\ LET new_free == Fold(Sorted(free, LAMBDA a, b: a < b), free, LAMBDA f, x: IF Cardinality(f) > 2 - 1 THEN IF Cardinality(f) > 1 THEN f \ {x} ELSE f \cup {1} ELSE f)
-           new_free_1 == Fold(Sorted(new_free, LAMBDA a, b: a < b), new_free, LAMBDA f, x: IF Cardinality(f) > 2 - 2 THEN IF Cardinality(f) > 1 THEN f \ {x} ELSE f \cup {2} ELSE f)
-       IN  /\ Assert(new_free \in SUBSET (0..3), "free would leave its type")
-           /\ Assert(new_free_1 \in SUBSET (0..3), "free would leave its type")
-           /\ free' = {0, 1, 2, 3}
-           /\ UNCHANGED <<Fold_2, s, t, turn, pc>>
-           /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Empty"]>>, FALSE)
+       IN  /\ \E new_free_1 \in {Fold(Sorted(new_free, LAMBDA a, b: a < b), new_free, LAMBDA f, x: IF Cardinality(f) > 2 - 2 THEN IF Cardinality(f) > 1 THEN f \ {x} ELSE f \cup {2} ELSE f)}:
+                /\ Assert(new_free \in SUBSET (0..3), "free would leave its type")
+                /\ Assert(new_free_1 \in SUBSET (0..3), "free would leave its type")
+                /\ free' = {0, 1, 2, 3}
+                /\ UNCHANGED <<Fold_2, s, t, turn, pc>>
+                /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Empty"]>>, FALSE)
 
 W_start(self) ==
     /\ pc[self] = "start"

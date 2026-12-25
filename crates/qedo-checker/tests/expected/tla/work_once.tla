@@ -48,76 +48,103 @@ Init ==
 InFold ==
     /\ n < 2
     /\ LET new_x == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 1 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + x) + j) % 4 ELSE t)
-           new_x_1 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 2 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x) + j) % 4 ELSE t)
-       IN  /\ Assert(new_x \in 0..3, "x would leave its type")
-           /\ LET new_x_2 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 3 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_1) + j) % 4 ELSE t)
-              IN  /\ Assert(new_x_1 \in 0..3, "x would leave its type")
-                  /\ \E new_x_3 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 4 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_2) + j) % 4 ELSE t)}:
-                       /\ Assert(new_x_2 \in 0..3, "x would leave its type")
-                       /\ LET new_x_4 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 5 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_3) + j) % 4 ELSE t)
-                          IN  /\ Assert(new_x_3 \in 0..3, "x would leave its type")
-                              /\ LET new_x_5 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 6 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_4) + j) % 4 ELSE t)
-                                 IN  /\ Assert(new_x_4 \in 0..3, "x would leave its type")
-                                     /\ LET new_x_6 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 7 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_5) + j) % 4 ELSE t)
-                                        IN  /\ Assert(new_x_5 \in 0..3, "x would leave its type")
-                                            /\ \E new_x_7 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 8 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_6) + j) % 4 ELSE t)}:
-                                                 /\ Assert(new_x_6 \in 0..3, "x would leave its type")
-                                                 /\ x' = new_x_7
-                                                 /\ n' = n + 1
-                                                 /\ UNCHANGED <<l, e>>
+       IN  /\ \E new_x_1 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 2 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x) + j) % 4 ELSE t)}:
+                /\ Assert(new_x \in 0..3, "x would leave its type")
+                /\ LET new_x_2 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 3 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_1) + j) % 4 ELSE t)
+                   IN  /\ Assert(new_x_1 \in 0..3, "x would leave its type")
+                       /\ \E new_x_3 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 4 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_2) + j) % 4 ELSE t)}:
+                            /\ Assert(new_x_2 \in 0..3, "x would leave its type")
+                            /\ LET new_x_4 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 5 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_3) + j) % 4 ELSE t)
+                               IN  /\ Assert(new_x_3 \in 0..3, "x would leave its type")
+                                   /\ \E new_x_5 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 6 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_4) + j) % 4 ELSE t)}:
+                                        /\ Assert(new_x_4 \in 0..3, "x would leave its type")
+                                        /\ LET new_x_6 == Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 7 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_5) + j) % 4 ELSE t)
+                                           IN  /\ Assert(new_x_5 \in 0..3, "x would leave its type")
+                                               /\ \E new_x_7 \in {Fold([i \in 1..10 |-> i], 0, LAMBDA t, j: IF j + 8 >= 0 /\ j <= 10 /\ t < 1000 THEN ((t + new_x_6) + j) % 4 ELSE t)}:
+                                                    /\ Assert(new_x_6 \in 0..3, "x would leave its type")
+                                                    /\ x' = new_x_7
+                                                    /\ n' = n + 1
+                                                    /\ UNCHANGED <<l, e>>
 
 InSum ==
     /\ n < 2
-    /\ LET new_x == Sum([j_1 \in 1..4 |-> IF (j_1 + 2 >= 0 /\ j_1 <= 4 /\ j_1 * 2 < 1000000) THEN ((Sum([j \in 1..4 |-> IF (j + 1 >= 0 /\ j <= 4 /\ j * 1 < 1000000) THEN (x + j) % 4 ELSE 0]) % 4) + j_1) % 4 ELSE 0]) % 4
-           new_x_1 == Sum([j_1 \in 1..4 |-> IF (j_1 + 4 >= 0 /\ j_1 <= 4 /\ j_1 * 4 < 1000000) THEN ((Sum([j \in 1..4 |-> IF (j + 3 >= 0 /\ j <= 4 /\ j * 3 < 1000000) THEN (new_x + j) % 4 ELSE 0]) % 4) + j_1) % 4 ELSE 0]) % 4
-           new_x_2 == Sum([j_1 \in 1..4 |-> IF (j_1 + 6 >= 0 /\ j_1 <= 4 /\ j_1 * 6 < 1000000) THEN ((Sum([j \in 1..4 |-> IF (j + 5 >= 0 /\ j <= 4 /\ j * 5 < 1000000) THEN (new_x_1 + j) % 4 ELSE 0]) % 4) + j_1) % 4 ELSE 0]) % 4
-       IN  /\ \E new_x_3 \in {Sum([j_1 \in 1..4 |-> IF (j_1 + 8 >= 0 /\ j_1 <= 4 /\ j_1 * 8 < 1000000) THEN ((Sum([j \in 1..4 |-> IF (j + 7 >= 0 /\ j <= 4 /\ j * 7 < 1000000) THEN (new_x_2 + j) % 4 ELSE 0]) % 4) + j_1) % 4 ELSE 0]) % 4}:
-                /\ x' = new_x_3
-                /\ n' = n + 1
-                /\ UNCHANGED <<l, e>>
+    /\ LET new_x == Sum([j \in 1..4 |-> IF (j + 1 >= 0 /\ j <= 4 /\ j * 1 < 1000000) THEN (x + j) % 4 ELSE 0]) % 4
+       IN  /\ \E new_x_1 \in {Sum([j \in 1..4 |-> IF (j + 2 >= 0 /\ j <= 4 /\ j * 2 < 1000000) THEN (new_x + j) % 4 ELSE 0]) % 4}:
+                /\ LET new_x_2 == Sum([j \in 1..4 |-> IF (j + 3 >= 0 /\ j <= 4 /\ j * 3 < 1000000) THEN (new_x_1 + j) % 4 ELSE 0]) % 4
+                   IN  /\ \E new_x_3 \in {Sum([j \in 1..4 |-> IF (j + 4 >= 0 /\ j <= 4 /\ j * 4 < 1000000) THEN (new_x_2 + j) % 4 ELSE 0]) % 4}:
+                            /\ LET new_x_4 == Sum([j \in 1..4 |-> IF (j + 5 >= 0 /\ j <= 4 /\ j * 5 < 1000000) THEN (new_x_3 + j) % 4 ELSE 0]) % 4
+                               IN  /\ \E new_x_5 \in {Sum([j \in 1..4 |-> IF (j + 6 >= 0 /\ j <= 4 /\ j * 6 < 1000000) THEN (new_x_4 + j) % 4 ELSE 0]) % 4}:
+                                        /\ LET new_x_6 == Sum([j \in 1..4 |-> IF (j + 7 >= 0 /\ j <= 4 /\ j * 7 < 1000000) THEN (new_x_5 + j) % 4 ELSE 0]) % 4
+                                           IN  /\ \E new_x_7 \in {Sum([j \in 1..4 |-> IF (j + 8 >= 0 /\ j <= 4 /\ j * 8 < 1000000) THEN (new_x_6 + j) % 4 ELSE 0]) % 4}:
+                                                    /\ x' = new_x_7
+                                                    /\ n' = n + 1
+                                                    /\ UNCHANGED <<l, e>>
 
 Lists ==
     /\ n < 2
-    /\ LET new_l == Fold(Fold(l, <<>>, LAMBDA r, y: IF y + 1 >= 0 /\ y <= 10 /\ 1 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r), <<>>, LAMBDA r_1, y_1: IF y_1 + 2 >= 0 /\ y_1 <= 10 /\ 2 <= 24 THEN <<(y_1 + 1) % 3>> \o r_1 ELSE r_1)
-       IN  /\ Assert(Len(Fold(l, <<>>, LAMBDA r, y: IF y + 1 >= 0 /\ y <= 10 /\ 1 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)) <= 3 /\ Fold(l, <<>>, LAMBDA r, y: IF y + 1 >= 0 /\ y <= 10 /\ 1 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r) \in Seq(0..2), "l would leave its type")
-           /\ Assert(Len(new_l) <= 3 /\ new_l \in Seq(0..2), "l would leave its type")
-           /\ LET new_l_1 == Fold(Fold(new_l, <<>>, LAMBDA r, y: IF y + 3 >= 0 /\ y <= 10 /\ 3 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r), <<>>, LAMBDA r_1, y_1: IF y_1 + 4 >= 0 /\ y_1 <= 10 /\ 4 <= 24 THEN <<(y_1 + 1) % 3>> \o r_1 ELSE r_1)
-              IN  /\ Assert(Len(Fold(new_l, <<>>, LAMBDA r, y: IF y + 3 >= 0 /\ y <= 10 /\ 3 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)) <= 3 /\ Fold(new_l, <<>>, LAMBDA r, y: IF y + 3 >= 0 /\ y <= 10 /\ 3 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r) \in Seq(0..2), "l would leave its type")
-                  /\ LET new_l_2 == Fold(new_l_1, <<>>, LAMBDA r, y: IF y + 5 >= 0 /\ y <= 10 /\ 5 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                     IN  /\ Assert(Len(new_l_1) <= 3 /\ new_l_1 \in Seq(0..2), "l would leave its type")
-                         /\ \E new_l_3 \in {Fold(new_l_2, <<>>, LAMBDA r, y: IF y + 6 >= 0 /\ y <= 10 /\ 6 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
-                              /\ Assert(Len(new_l_2) <= 3 /\ new_l_2 \in Seq(0..2), "l would leave its type")
-                              /\ LET new_l_4 == Fold(new_l_3, <<>>, LAMBDA r, y: IF y + 7 >= 0 /\ y <= 10 /\ 7 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                 IN  /\ Assert(Len(new_l_3) <= 3 /\ new_l_3 \in Seq(0..2), "l would leave its type")
-                                     /\ LET new_l_5 == Fold(new_l_4, <<>>, LAMBDA r, y: IF y + 8 >= 0 /\ y <= 10 /\ 8 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                        IN  /\ Assert(Len(new_l_4) <= 3 /\ new_l_4 \in Seq(0..2), "l would leave its type")
-                                            /\ LET new_l_6 == Fold(new_l_5, <<>>, LAMBDA r, y: IF y + 9 >= 0 /\ y <= 10 /\ 9 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                               IN  /\ Assert(Len(new_l_5) <= 3 /\ new_l_5 \in Seq(0..2), "l would leave its type")
-                                                   /\ \E new_l_7 \in {Fold(new_l_6, <<>>, LAMBDA r, y: IF y + 10 >= 0 /\ y <= 10 /\ 10 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
-                                                        /\ Assert(Len(new_l_6) <= 3 /\ new_l_6 \in Seq(0..2), "l would leave its type")
-                                                        /\ LET new_l_8 == Fold(new_l_7, <<>>, LAMBDA r, y: IF y + 11 >= 0 /\ y <= 10 /\ 11 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                           IN  /\ Assert(Len(new_l_7) <= 3 /\ new_l_7 \in Seq(0..2), "l would leave its type")
-                                                               /\ LET new_l_9 == Fold(new_l_8, <<>>, LAMBDA r, y: IF y + 12 >= 0 /\ y <= 10 /\ 12 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                  IN  /\ Assert(Len(new_l_8) <= 3 /\ new_l_8 \in Seq(0..2), "l would leave its type")
-                                                                      /\ LET new_l_10 == Fold(new_l_9, <<>>, LAMBDA r, y: IF y + 13 >= 0 /\ y <= 10 /\ 13 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                         IN  /\ Assert(Len(new_l_9) <= 3 /\ new_l_9 \in Seq(0..2), "l would leave its type")
-                                                                             /\ \E new_l_11 \in {Fold(new_l_10, <<>>, LAMBDA r, y: IF y + 14 >= 0 /\ y <= 10 /\ 14 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
-                                                                                  /\ Assert(Len(new_l_10) <= 3 /\ new_l_10 \in Seq(0..2), "l would leave its type")
-                                                                                  /\ LET new_l_12 == Fold(new_l_11, <<>>, LAMBDA r, y: IF y + 15 >= 0 /\ y <= 10 /\ 15 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                                     IN  /\ Assert(Len(new_l_11) <= 3 /\ new_l_11 \in Seq(0..2), "l would leave its type")
-                                                                                         /\ LET new_l_13 == Fold(new_l_12, <<>>, LAMBDA r, y: IF y + 16 >= 0 /\ y <= 10 /\ 16 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                                            IN  /\ Assert(Len(new_l_12) <= 3 /\ new_l_12 \in Seq(0..2), "l would leave its type")
-                                                                                                /\ LET new_l_14 == Fold(new_l_13, <<>>, LAMBDA r, y: IF y + 17 >= 0 /\ y <= 10 /\ 17 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                                                   IN  /\ Assert(Len(new_l_13) <= 3 /\ new_l_13 \in Seq(0..2), "l would leave its type")
-                                                                                                       /\ \E new_l_15 \in {Fold(new_l_14, <<>>, LAMBDA r, y: IF y + 18 >= 0 /\ y <= 10 /\ 18 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
-                                                                                                            /\ Assert(Len(new_l_14) <= 3 /\ new_l_14 \in Seq(0..2), "l would leave its type")
-                                                                                                            /\ LET new_l_16 == Fold(new_l_15, <<>>, LAMBDA r, y: IF y + 19 >= 0 /\ y <= 10 /\ 19 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                                                               IN  /\ Assert(Len(new_l_15) <= 3 /\ new_l_15 \in Seq(0..2), "l would leave its type")
-                                                                                                                   /\ LET new_l_17 == Fold(new_l_16, <<>>, LAMBDA r, y: IF y + 20 >= 0 /\ y <= 10 /\ 20 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
-                                                                                                                      IN  /\ Assert(Len(new_l_16) <= 3 /\ new_l_16 \in Seq(0..2), "l would leave its type")
-                                                                                                                          /\ n' = n + 1
-                                                                                                                          /\ l' = new_l_17
-                                                                                                                          /\ UNCHANGED <<x, e>>
+    /\ LET new_l == Fold(l, <<>>, LAMBDA r, y: IF y + 1 >= 0 /\ y <= 10 /\ 1 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+       IN  /\ \E new_l_1 \in {Fold(new_l, <<>>, LAMBDA r, y: IF y + 2 >= 0 /\ y <= 10 /\ 2 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                /\ Assert(Len(new_l) <= 3 /\ new_l \in Seq(0..2), "l would leave its type")
+                /\ LET new_l_2 == Fold(new_l_1, <<>>, LAMBDA r, y: IF y + 3 >= 0 /\ y <= 10 /\ 3 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                   IN  /\ Assert(Len(new_l_1) <= 3 /\ new_l_1 \in Seq(0..2), "l would leave its type")
+                       /\ \E new_l_3 \in {Fold(new_l_2, <<>>, LAMBDA r, y: IF y + 4 >= 0 /\ y <= 10 /\ 4 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                            /\ Assert(Len(new_l_2) <= 3 /\ new_l_2 \in Seq(0..2), "l would leave its type")
+                            /\ LET new_l_4 == Fold(new_l_3, <<>>, LAMBDA r, y: IF y + 5 >= 0 /\ y <= 10 /\ 5 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                               IN  /\ Assert(Len(new_l_3) <= 3 /\ new_l_3 \in Seq(0..2), "l would leave its type")
+                                   /\ \E new_l_5 \in {Fold(new_l_4, <<>>, LAMBDA r, y: IF y + 6 >= 0 /\ y <= 10 /\ 6 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                        /\ Assert(Len(new_l_4) <= 3 /\ new_l_4 \in Seq(0..2), "l would leave its type")
+                                        /\ LET new_l_6 == Fold(new_l_5, <<>>, LAMBDA r, y: IF y + 7 >= 0 /\ y <= 10 /\ 7 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                           IN  /\ Assert(Len(new_l_5) <= 3 /\ new_l_5 \in Seq(0..2), "l would leave its type")
+                                               /\ \E new_l_7 \in {Fold(new_l_6, <<>>, LAMBDA r, y: IF y + 8 >= 0 /\ y <= 10 /\ 8 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                    /\ Assert(Len(new_l_6) <= 3 /\ new_l_6 \in Seq(0..2), "l would leave its type")
+                                                    /\ LET new_l_8 == Fold(new_l_7, <<>>, LAMBDA r, y: IF y + 9 >= 0 /\ y <= 10 /\ 9 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                       IN  /\ Assert(Len(new_l_7) <= 3 /\ new_l_7 \in Seq(0..2), "l would leave its type")
+                                                           /\ \E new_l_9 \in {Fold(new_l_8, <<>>, LAMBDA r, y: IF y + 10 >= 0 /\ y <= 10 /\ 10 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                /\ Assert(Len(new_l_8) <= 3 /\ new_l_8 \in Seq(0..2), "l would leave its type")
+                                                                /\ LET new_l_10 == Fold(new_l_9, <<>>, LAMBDA r, y: IF y + 11 >= 0 /\ y <= 10 /\ 11 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                                   IN  /\ Assert(Len(new_l_9) <= 3 /\ new_l_9 \in Seq(0..2), "l would leave its type")
+                                                                       /\ \E new_l_11 \in {Fold(new_l_10, <<>>, LAMBDA r, y: IF y + 12 >= 0 /\ y <= 10 /\ 12 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                            /\ Assert(Len(new_l_10) <= 3 /\ new_l_10 \in Seq(0..2), "l would leave its type")
+                                                                            /\ LET new_l_12 == Fold(new_l_11, <<>>, LAMBDA r, y: IF y + 13 >= 0 /\ y <= 10 /\ 13 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                                               IN  /\ Assert(Len(new_l_11) <= 3 /\ new_l_11 \in Seq(0..2), "l would leave its type")
+                                                                                   /\ \E new_l_13 \in {Fold(new_l_12, <<>>, LAMBDA r, y: IF y + 14 >= 0 /\ y <= 10 /\ 14 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                                        /\ Assert(Len(new_l_12) <= 3 /\ new_l_12 \in Seq(0..2), "l would leave its type")
+                                                                                        /\ LET new_l_14 == Fold(new_l_13, <<>>, LAMBDA r, y: IF y + 15 >= 0 /\ y <= 10 /\ 15 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                                                           IN  /\ Assert(Len(new_l_13) <= 3 /\ new_l_13 \in Seq(0..2), "l would leave its type")
+                                                                                               /\ \E new_l_15 \in {Fold(new_l_14, <<>>, LAMBDA r, y: IF y + 16 >= 0 /\ y <= 10 /\ 16 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                                                    /\ Assert(Len(new_l_14) <= 3 /\ new_l_14 \in Seq(0..2), "l would leave its type")
+                                                                                                    /\ LET new_l_16 == Fold(new_l_15, <<>>, LAMBDA r, y: IF y + 17 >= 0 /\ y <= 10 /\ 17 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                                                                       IN  /\ Assert(Len(new_l_15) <= 3 /\ new_l_15 \in Seq(0..2), "l would leave its type")
+                                                                                                           /\ \E new_l_17 \in {Fold(new_l_16, <<>>, LAMBDA r, y: IF y + 18 >= 0 /\ y <= 10 /\ 18 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                                                                /\ Assert(Len(new_l_16) <= 3 /\ new_l_16 \in Seq(0..2), "l would leave its type")
+                                                                                                                /\ LET new_l_18 == Fold(new_l_17, <<>>, LAMBDA r, y: IF y + 19 >= 0 /\ y <= 10 /\ 19 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)
+                                                                                                                   IN  /\ Assert(Len(new_l_17) <= 3 /\ new_l_17 \in Seq(0..2), "l would leave its type")
+                                                                                                                       /\ \E new_l_19 \in {Fold(new_l_18, <<>>, LAMBDA r, y: IF y + 20 >= 0 /\ y <= 10 /\ 20 <= 24 THEN <<(y + 1) % 3>> \o r ELSE r)}:
+                                                                                                                            /\ Assert(Len(new_l_18) <= 3 /\ new_l_18 \in Seq(0..2), "l would leave its type")
+                                                                                                                            /\ n' = n + 1
+                                                                                                                            /\ l' = new_l_19
+                                                                                                                            /\ UNCHANGED <<x, e>>
+
+Short ==
+    /\ n < 2
+    /\ LET new_x == Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + x) + a) + 1) % 4)
+       IN  /\ \E new_x_1 \in {Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x) + a) + 2) % 4)}:
+                /\ Assert(new_x \in 0..3, "x would leave its type")
+                /\ LET new_x_2 == Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_1) + a) + 3) % 4)
+                   IN  /\ Assert(new_x_1 \in 0..3, "x would leave its type")
+                       /\ \E new_x_3 \in {Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_2) + a) + 4) % 4)}:
+                            /\ Assert(new_x_2 \in 0..3, "x would leave its type")
+                            /\ LET new_x_4 == Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_3) + a) + 5) % 4)
+                               IN  /\ Assert(new_x_3 \in 0..3, "x would leave its type")
+                                   /\ \E new_x_5 \in {Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_4) + a) + 6) % 4)}:
+                                        /\ Assert(new_x_4 \in 0..3, "x would leave its type")
+                                        /\ LET new_x_6 == Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_5) + a) + 7) % 4)
+                                           IN  /\ Assert(new_x_5 \in 0..3, "x would leave its type")
+                                               /\ \E new_x_7 \in {Fold([i \in 1..30 |-> i], 0, LAMBDA t, a: (((t + new_x_6) + a) + 8) % 4)}:
+                                                    /\ Assert(new_x_6 \in 0..3, "x would leave its type")
+                                                    /\ x' = new_x_7
+                                                    /\ n' = n + 1
+                                                    /\ UNCHANGED <<l, e>>
 
 Pairs ==
     /\ n < 2 /\ Cardinality(Closure(Closure(Closure(e)))) = 15
@@ -132,12 +159,14 @@ Next ==
     \/ InFold
     \/ InSum
     \/ Lists
+    \/ Short
     \/ Pairs
 
 Fairness ==
     /\ WF_vars(InFold)
     /\ WF_vars(InSum)
     /\ WF_vars(Lists)
+    /\ WF_vars(Short)
     /\ WF_vars(Pairs)
 
 Spec == Init /\ [][Next]_vars /\ Fairness

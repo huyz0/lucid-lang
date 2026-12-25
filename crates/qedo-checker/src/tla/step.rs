@@ -24,9 +24,6 @@ const LOOP: usize = 32;
 pub(super) const FUEL: usize = 20_000;
 /// How often TLC may compute one value again.
 const COSTLY: usize = 64;
-/// How often a name that stands inside of `fold`, `all` and the like is needed
-/// there, more or less.
-const MANY: usize = 5;
 const NO_VARIABLE: &str = "the actor has no such variable";
 const WATCHES: &str = "a monitor may only change its own variables";
 
@@ -60,9 +57,9 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
             Item::Let(name, value) | Item::Maybe(name, value, _) => {
                 let words = value.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
                 let all = words.filter_map(|w| costs.get(w));
-                // Inside a `fold`, for example, a name is needed for each element.
-                let often = if binds(value) { MANY } else { 1 };
-                let cost = all.fold(1, |n: usize, c| n.saturating_add(c.saturating_mul(often)));
+                let cost = all.fold(1, |n: usize, c| n.saturating_add(*c));
+                // A `fold`, for example, may need a name for each element.
+                let costly = cost > COSTLY || cost > 1 && binds(value);
                 let whole = match item {
                     Item::Maybe(_, _, when) => {
                         (when.as_ref()).map(|w| format!("IF {w} THEN {value} ELSE none"))
@@ -70,7 +67,7 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
                     _ => Some(value.clone()),
                 };
                 match whole {
-                    Some(value) if cost > COSTLY => {
+                    Some(value) if costly => {
                         costs.insert(name.clone(), 0);
                         Item::Some(name.clone(), format!("{{{}}}", element_text(&value)))
                     }
@@ -529,7 +526,9 @@ impl<'m> Writer<'m> {
     /// Replaces the place `at` of variable `var`.
     fn put(&mut self, path: &mut Path, sink: &mut Sink, var: usize, at: Vec<String>, x: &X) {
         let mut v = (x.s.clone(), x.level);
-        if v.0.len() > LONG {
+        // In a loop, a `fold` may stand inside that of the next round.
+        let again = !path.loops.is_empty() && binds(&v.0);
+        if v.0.len() > LONG || again {
             let name = format!("new_{}", self.vars[var].name);
             path.cx.pending = at.clone();
             let name = self.named(&mut path.cx, &name);
@@ -2165,3 +2164,48 @@ pub(super) enum Progress {
 
 /// The type of each variable that keeps a loop of a process between steps.
 pub(super) type Kept = HashMap<usize, Ty>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which of these values TLC computes only once.
+    fn bound(lets: &[(&str, &str)]) -> Vec<String> {
+        let items: Vec<Item> = (lets.iter())
+            .map(|(name, value)| Item::Let(name.to_string(), value.to_string()))
+            .collect();
+        let items = once(&items, &mut HashMap::new());
+        let bound = items.iter().filter_map(|i| match i {
+            Item::Some(name, _) => Some(name.clone()),
+            _ => None,
+        });
+        bound.collect()
+    }
+
+    #[test]
+    fn long_work_is_done_once() {
+        // Each takes twice the work of the one before, and one more: 63 for f.
+        let mut lets = vec![
+            ("a", "x + 1"),
+            ("b", "a + a"),
+            ("c", "b * b"),
+            ("d", "c + c"),
+            ("e", "d * d"),
+            ("f", "e + e"),
+        ];
+        assert_eq!(bound(&lets), [""; 0]);
+        lets.push(("g", "f + 1"));
+        assert_eq!(bound(&lets), [""; 0]);
+        lets.extend([("h", "g + 1"), ("i", "h + h")]);
+        assert_eq!(bound(&lets), ["h"]);
+        // What a set or function is made of may need a name for each element.
+        let lets = [
+            ("a", "Sum([i \\in 1..9 |-> i])"),
+            ("b", "Sum([i \\in 1..9 |-> a])"),
+            ("c", "Sum([i \\in 1..9 |-> b])"),
+            ("d", "c + c"),
+            ("e", "Sum([i \\in 1..9 |-> d])"),
+        ];
+        assert_eq!(bound(&lets), ["b", "e"]);
+    }
+}
