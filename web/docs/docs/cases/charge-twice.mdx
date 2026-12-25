@@ -3,6 +3,9 @@ slug: /cases/charge-twice
 sidebar_label: 2. Don’t charge twice
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t charge twice
 
 **Use this when** a request can arrive two times: a customer clicks “Pay” again, an app tries again because no answer came, or another company calls you twice.
@@ -224,6 +227,8 @@ COMMIT;
 
 ## Check your code
 
+### One request after the other
+
 [Generated tests](../connect/generate-tests.mdx) can send the same purchase twice, and look at how much was taken. Make a second, simple model for them, with one `action` for the method. Say what a repeated request does with `if`, not with `when`:
 
 ```qedo
@@ -238,7 +243,354 @@ action pay(order: 1..2):
 
 `known` is the set of all purchases that are paid, and `with` adds one to it. `when` would mean that the method must say no the second time. But it should say yes, and do nothing.
 
-For two requests at the same moment, [look for a race](../workflows/find-a-race.mdx).
+### Two requests at the same moment
+
+A double click sends two requests at once. To test that, [look for a race](../workflows/find-a-race.mdx): Qedo runs both in every order. This model says how it should be:
+
+```qedo title="double-click.qed"
+model "A double click"
+
+var paid: bool = false
+var charged: 0..2 = 0
+
+actor Click count 2:
+    action pay:
+        if not paid:
+            paid = true
+            charged += 1
+
+expect "nobody pays twice": always charged <= 1
+expect "the robot can be paid": possible charged == 1
+```
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="click_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type Bank struct {
+	lock    sync.Mutex
+	paid    bool
+	charged int
+	diary   *qedo.Tracer
+}
+
+// Pay takes the money for the robot, but only once.
+func (b *Bank) Pay(click int) bool {
+	b.diary.Checkpoint(click) // Another click may come in here.
+	b.lock.Lock()
+	defer b.lock.Unlock()
+	seen := b.paid
+	if !seen {
+		b.paid = true
+		b.charged++
+	}
+	b.diary.Step("pay").Actor("Click", click).Set("paid", b.paid).Set("charged", b.charged).Emit()
+	return true
+}
+
+func TestDoubleClick(t *testing.T) {
+	qedo.Explore(t, "double-click.qed", func(diary *qedo.Tracer) qedo.System {
+		bank := &Bank{diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				qedo.OneStep("Click 1", func() bool { return bank.Pay(1) }),
+				qedo.OneStep("Click 2", func() bool { return bank.Pay(2) }),
+			},
+			State: func() map[string]any {
+				return map[string]any{"paid": bank.paid, "charged": bank.charged}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/click.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+struct Account {
+    paid: bool,
+    charged: i64,
+}
+
+struct Bank {
+    account: Mutex<Account>,
+    diary: Tracer,
+}
+
+impl Bank {
+    /// Takes the money for the robot, but only once.
+    fn pay(&self, click: u32) -> bool {
+        self.diary.checkpoint(click); // Another click may come in here.
+        let mut account = self.account.lock().unwrap();
+        let seen = account.paid;
+        if !seen {
+            account.paid = true;
+            account.charged += 1;
+        }
+        let step = self.diary.step("pay").actor("Click", click);
+        step.state("paid", account.paid).state("charged", account.charged).emit();
+        true
+    }
+}
+
+#[test]
+fn double_click() {
+    let new_bank = |diary| {
+        let account = Mutex::new(Account { paid: false, charged: 0 });
+        let state = |bank: &Bank| {
+            let account = bank.account.lock().unwrap();
+            json!({"paid": account.paid, "charged": account.charged})
+        };
+        System::new(Bank { account, diary }, state)
+            .call("Click 1", |bank| bank.pay(1))
+            .call("Click 2", |bank| bank.pay(2))
+    };
+    explore("double-click.qed", new_bank, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="click.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+class Bank {
+  paid = false;
+  charged = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Takes the money for the robot, but only once. */
+  async pay(click: number): Promise<boolean> {
+    await this.diary.checkpoint(click); // Another click may come in here.
+    const seen = this.paid;
+    if (!seen) {
+      this.paid = true;
+      this.charged++;
+    }
+    const { paid, charged } = this;
+    this.diary.step("pay").actor("Click", click).set("paid", paid).set("charged", charged).emit();
+    return true;
+  }
+}
+
+it("takes the money once for a double click", async () => {
+  await explore("double-click.qed", (diary) => {
+    const bank = new Bank(diary);
+    return {
+      calls: { "Click 1": () => bank.pay(1), "Click 2": () => bank.pay(2) },
+      state: () => ({ paid: bank.paid, charged: bank.charged }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/ClickTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ClickTest {
+  static class Bank {
+    boolean paid = false;
+    int charged = 0;
+    final Tracer diary;
+
+    Bank(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Takes the money for the robot, but only once. */
+    boolean pay(int click) {
+      diary.checkpoint(click); // Another click may come in here.
+      synchronized (this) {
+        boolean seen = paid;
+        if (!seen) {
+          paid = true;
+          charged++;
+        }
+        diary.step("pay").actor("Click", click).set("paid", paid).set("charged", charged).emit();
+        return true;
+      }
+    }
+  }
+
+  @Test
+  void doubleClick() {
+    Explore.explore("double-click.qed", diary -> {
+      var bank = new Bank(diary);
+      return new Explore.Calls(() -> Map.of("paid", bank.paid, "charged", bank.charged))
+          .call("Click 1", () -> bank.pay(1))
+          .call("Click 2", () -> bank.pay(2));
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/ClickTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class ClickTest {
+    class Bank(val diary: Tracer) {
+        var paid = false
+        var charged = 0
+
+        /** Takes the money for the robot, but only once. */
+        fun pay(click: Int): Boolean {
+            diary.checkpoint(click) // Another click may come in here.
+            synchronized(this) {
+                val seen = paid
+                if (!seen) {
+                    paid = true
+                    charged++
+                }
+                diary.step("pay").actor("Click", click).set("paid", paid).set("charged", charged).emit()
+                return true
+            }
+        }
+    }
+
+    @Test
+    fun doubleClick() {
+        Explore.explore("double-click.qed") { diary ->
+            val bank = Bank(diary)
+            Explore.Calls { mapOf("paid" to bank.paid, "charged" to bank.charged) }
+                .call("Click 1") { bank.pay(1) }
+                .call("Click 2") { bank.pay(2) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+The lock stands for the transaction. TypeScript needs none: where there is no `await`, nobody can come in between.
+
+Run it:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run DoubleClick .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test click
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run click.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests ClickTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests ClickTest
+```
+
+</TabItem>
+</Tabs>
+
+It passes. Now look too early: delete the line that sets `seen`, and set it before the checkpoint instead:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go
+seen := b.paid
+b.diary.Checkpoint(click)
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+let seen = self.account.lock().unwrap().paid;
+self.diary.checkpoint(click);
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts
+const seen = this.paid;
+await this.diary.checkpoint(click);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+boolean seen = paid;
+diary.checkpoint(click);
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin
+val seen = paid
+diary.checkpoint(click)
+```
+
+</TabItem>
+</Tabs>
+
+Run it again:
+
+```text
+explore: 4 of 6 orders fail.
+```
+
+Both clicks saw that nobody had paid yet. This is what happens with a `SELECT` first and an `INSERT` later.
 
 ## Try it yourself
 
@@ -255,7 +607,7 @@ For two requests at the same moment, [look for a race](../workflows/find-a-race.
 
    What goes wrong now?
 
-2. In the last model, write `restart resetting letters, notebook`, so that the bank keeps the notebook only in its memory. What happens?
+2. In the model of [the fix](#the-fix-both-or-nothing), write `restart resetting letters, notebook`, so that the bank keeps the notebook only in its memory. What happens?
 
 <details>
 <summary>Answers</summary>

@@ -77,10 +77,12 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
 }
 assert.ok(outputs >= 20, `Only ${outputs} printed results found`);
 
-// The code in the lessons is that of the example, whose test.sh runs it.
+// The code on these pages is that of the examples, whose test.sh runs it.
 const jar = join(here, "../../examples/cookie-jar");
-const sources = readdirSync(jar, { recursive: true, encoding: "utf8" }).filter(
-  (file) => !file.includes("node_modules"),
+const sources = [jar, join(here, "../../examples/practical-cases")].flatMap((folder) =>
+  readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((file) => !file.includes("node_modules"))
+    .map((file) => join(folder, file)),
 );
 let files = 0;
 for (const page of [
@@ -88,19 +90,23 @@ for (const page of [
   "connect/generate-tests",
   "connect/logs",
   "workflows/find-a-race",
+  "cases/charge-twice",
+  "cases/old-price",
 ]) {
   const text = readFileSync(join(here, `docs/${page}.mdx`), "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
+    // Models that the case itself is about are only on the page.
+    if (/^(robot|price-tag)\.qed$/.test(title)) continue;
     const same = sources.some(
       (file) =>
         file.replaceAll("\\", "/").endsWith(`/${title}`) &&
-        readFileSync(join(jar, file), "utf8").replaceAll("\r\n", "\n") === body,
+        readFileSync(file, "utf8").replaceAll("\r\n", "\n") === body,
     );
-    assert.ok(same, `${page}.mdx: ${title} differs from examples/cookie-jar`);
+    assert.ok(same, `${page}.mdx: ${title} differs from the code in examples`);
     files++;
   }
 }
-assert.equal(files, 21);
+assert.equal(files, 33);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");

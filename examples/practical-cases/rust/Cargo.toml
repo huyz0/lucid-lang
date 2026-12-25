@@ -1,0 +1,12 @@
+[package]
+name = "cases"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+qedo-trace = { path = "../../../crates/qedo-trace" }
+serde_json = "1"
+
+# Not a part of the workspace of Qedo.
+[workspace]

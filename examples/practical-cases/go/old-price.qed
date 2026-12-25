@@ -1,0 +1,27 @@
+model "The price tag"
+
+var book: 1..2 = 1
+var tag: 0..2 = 0
+
+actor Visitor:
+    var seen: 0..2 = 0
+
+    action look:
+        when tag == 0
+        seen = book
+
+    action fill:
+        if tag < seen:
+            tag = seen
+
+actor Owner:
+    action save:
+        book = 2
+
+    action new_tag:
+        when book == 2
+        if tag < 2:
+            tag = 2
+
+expect "no older price over a newer one": always tag >= was tag
+expect "the new price can be there": possible tag == 2

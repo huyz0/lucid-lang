@@ -253,6 +253,7 @@ jobs:
         run: |
           (cd web && npm ci && npm run build -w qedo-trace)
           sh examples/cookie-jar/test.sh go rust typescript
+          sh examples/practical-cases/test.sh go rust typescript
 
   # The oldest Rust that Cargo.toml promises, and known problems in what the
   # published packages depend on.
@@ -424,7 +425,9 @@ jobs:
       - name: Install Z3 for the proof of the lessons
         run: sudo apt-get update && sudo apt-get install -y z3
       - name: Run the code of the lessons
-        run: sh ../../examples/cookie-jar/test.sh java kotlin
+        run: |
+          sh ../../examples/cookie-jar/test.sh java kotlin
+          sh ../../examples/practical-cases/test.sh java kotlin
       - name: Tests and coverage
         run: gradle check
       - name: One command runs every generated test of the bank
