@@ -9,7 +9,13 @@ fn root() -> PathBuf {
 }
 
 fn qedo(args: &[&str]) -> Output {
+    qedo_with(args, None)
+}
+
+/// The programs in `first` count before others.
+fn qedo_with(args: &[&str], first: Option<&Path>) -> Output {
     let mut dirs: Vec<PathBuf> = vec![];
+    dirs.extend(first.map(PathBuf::from));
     // The mutation job keeps the solver off `PATH`, and names its directory.
     dirs.extend(std::env::var_os("QEDO_TEST_SOLVER").map(PathBuf::from));
     dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
@@ -480,6 +486,9 @@ fn runs_that_break_a_rule() {
 fn options_that_do_not_go_together() {
     for args in [
         &["--steps", "2", "--max-size", "2", LOCK][..],
+        &["--suggest", "--max-size", "2", LOCK],
+        &["--suggest", "--steps", "2", LOCK],
+        &["--suggest", "--time-limit", "x", LOCK],
         &["--time-limit", "2s", LOCK],
         &["--steps", "x", LOCK],
         &["--steps", "2", "--time-limit", "x", LOCK],
@@ -499,4 +508,132 @@ fn options_that_do_not_go_together() {
         err.contains("no.qed:1: the model has no initial state"),
         "{err}"
     );
+}
+
+#[test]
+fn helper_rules_for_a_proof() {
+    let src = std::fs::read_to_string(root().join(ALONE)).unwrap();
+    let (code, out, err) = induct_text("helped", &src, &["--suggest"]);
+    assert_eq!((code, err.as_str()), (Some(2), ""), "{out}");
+    assert!(
+        out.contains(", for every N\nPROVED one at a time\n"),
+        "{out}"
+    );
+    let (_, rules) = out
+        .split_once("\nHelper rules, each of them proved:\n")
+        .unwrap();
+    let (rules, summary) = rules.split_once("\n\nSummary\n").unwrap();
+    assert!(rules.starts_with("expect \"helper 1\": always "), "{out}");
+    let next = "Next steps\n  - Add the helper rules to the model, so that later proofs have them.";
+    assert!(summary.contains(next), "{out}");
+    // With them, no search is needed.
+    let src = src.replace("check:\n", "check:\n    deadlock off\n");
+    let all = format!("{}\n{rules}\n", src.trim_end());
+    let (code, out, _) = induct_text("helped", &all, &["--suggest"]);
+    let none = "`NOT PROVED` or `UNKNOWN`, and there is none.\n";
+    assert!(code == Some(0) && out.ends_with(none), "{out}");
+}
+
+#[test]
+fn a_search_for_helper_rules_without_a_proof() {
+    // The rule fails in a run, so there is no proof of it. The other one has one.
+    let src = "var x: 0..9 = 0\naction Up:\n    when x < 9\n    x += 1\n\
+               expect \"small\": always x < 5\nexpect \"fits\": always x < 10\n";
+    let (code, out, _) = induct_text("small", src, &["--suggest"]);
+    let want = ", for this size\nBROKEN small: not true in a state that a run gets to\n\
+                PROVED fits\n";
+    assert!(code == Some(1) && out.contains(want), "{out}");
+    let (code, out, _) = induct(&["--suggest", "--time-limit", "0s", ALONE]);
+    assert_eq!(code, Some(2));
+    let late = "The search for helper rules ran out of time. That says nothing against";
+    assert!(out.contains(late), "{out}");
+    assert!(
+        out.contains("More time may help: `qedo induct --suggest --time-limit 60s "),
+        "{out}"
+    );
+    // Questions go to files here too, those of the search after the others.
+    let files = |options: &[&str]| {
+        let dir = std::env::temp_dir().join(format!("qedo-induct-files-{}", std::process::id()));
+        induct(&[options, &["--smt-out", dir.to_str().unwrap(), ALONE]].concat());
+        let count = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(dir).unwrap();
+        count
+    };
+    let (alone, with) = (files(&[]), files(&["--suggest"]));
+    assert!(with > alone && alone > 0, "{alone} {with}");
+}
+
+/// The rules of the other file come after the helper rules in the last proof.
+#[test]
+fn helper_rules_next_to_rules_of_another_file() {
+    let dir = std::env::temp_dir().join(format!("qedo-induct-two-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let other = "model \"Other\"\nvar s: 0..9 = 0\naction Up:\n    when s < 9\n    s += 1\n\
+                 expect \"fits\": always s <= 9\nexpect \"small\": always s <= 5\n";
+    std::fs::write(dir.join("other.qed"), other).unwrap();
+    let lock = std::fs::read_to_string(root().join(ALONE)).unwrap();
+    for (line, small) in [
+        ("use \"other.qed\" as M", "small (M)"),
+        (
+            "var t: 0..9 = 0\naction Next:\n    when t < 9\n    t += 1\n\
+          refines \"other.qed\" where s means t",
+            "small (other.qed)",
+        ),
+    ] {
+        let path = dir.join("main.qed");
+        std::fs::write(&path, format!("{}\n{line}\n", lock.trim_end())).unwrap();
+        let (code, out, err) = induct(&["--suggest", path.to_str().unwrap()]);
+        assert!(out.contains("\nPROVED one at a time\n"), "{out}{err}");
+        assert!(out.contains("\nexpect \"helper 1\": always "), "{out}");
+        let fails = format!("\nBROKEN {small}: not true in a state that a run gets to\n");
+        assert!(code == Some(1) && out.contains(&fails), "{out}");
+        assert!(!out.contains("PROVED helper"), "{out}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The search is not for rules about steps, and a hard question gets all of its
+/// time if there is no search.
+#[test]
+fn a_rule_that_a_search_cannot_help() {
+    let src = "var x: 0..9 = 0\nvar y: 0..9 = 0\naction Up:\n    when x < 9\n    x += 1\n\
+               action Reset:\n    when y > x\n    x = 0\nexpect \"never down\": always x >= was x\n";
+    let (_, out, _) = induct_text("steps", src, &[]);
+    assert!(
+        out.contains("\nNOT PROVED never down\n") && !out.contains("--suggest"),
+        "{out}"
+    );
+    let (code, out, _) = induct_text("steps", src, &["--suggest"]);
+    let none = "  No search for helper rules. They can only help a rule about single states ";
+    assert!(code == Some(2) && out.contains(none), "{out}");
+    assert!(!out.contains("The search"), "{out}");
+}
+
+/// A question that needs much time gets it in the end, also when the search found
+/// helper rules for another rule. This solver knows nothing about one number until
+/// it has 10 seconds.
+#[cfg(unix)]
+#[test]
+fn a_hard_question_next_to_a_search() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("qedo-induct-hard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let solver = "#!/bin/sh\nfor a in \"$@\"; do case $a in -t:*) t=${a#-t:};; esac; done\n\
+                  text=$(cat)\ncase $text in *424242*) [ \"$t\" -ge 10000 ] || { echo unknown; \
+                  exit; };; esac\nPATH=${PATH#*:}\nprintf '%s\\n' \"$text\" | z3 \"$@\"\n";
+    let program = dir.join("z3");
+    std::fs::write(&program, solver).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let lock = std::fs::read_to_string(root().join(ALONE)).unwrap();
+    let more = "\nvar hard: 1..1000000 = any\nexpect \"start\": always hard != 424242\n";
+    let model = dir.join("hard.qed");
+    std::fs::write(&model, lock + more).unwrap();
+    let args = ["induct", "--suggest", "--timeout-ms", "20000"];
+    let args = [&args[..], &[model.to_str().unwrap()]].concat();
+    let out = qedo_with(&args, Some(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("\nBROKEN start: "), "{text}");
+    assert!(text.contains("\nexpect \"helper 1\": "), "{text}");
 }

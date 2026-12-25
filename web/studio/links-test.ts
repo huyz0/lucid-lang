@@ -29,10 +29,13 @@ export async function testLinks(page: Page) {
   await filename.getByText("peterson.qed", { exact: true }).waitFor();
   await follow("example=missing");
   await page.getByText("No example named missing.").waitFor();
-  assert.equal(await page.locator("#docs").getAttribute("target"), "_blank");
-  assert.match(
-    (await page.locator("#docs").getAttribute("href")) ?? "",
-    /^https:/,
+
+  // The top menu leads to the docs site.
+  const docs = page.getByRole("link", { name: "Docs", exact: true });
+  assert.equal(await docs.getAttribute("target"), "_blank");
+  assert.equal(
+    await docs.getAttribute("href"),
+    "https://huyz0.github.io/qedo/",
   );
 
   // A link can carry the model itself. Its text and name are only text.

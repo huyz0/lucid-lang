@@ -9,6 +9,7 @@
 | `qedo patterns [name]` | lists the built-in models for `refines`, or prints one | 0, 2 unknown name |
 | `qedo library [name]` | lists the built-in modules for `use`, or prints one | 0, 2 unknown name |
 | `qedo induct a.qed` | proves rules for every value of the swept constants (needs `z3`) | 0 all proved, 1 an initial state breaks a rule, 2 not proved |
+| `qedo induct --suggest a.qed` | the same, and looks for helper rules that a proof needs (up to 10 minutes) | as above, and 1 when a rule fails in a run |
 | `qedo induct --steps 8 a.qed` | looks for a run of at most 8 steps that breaks a rule, also with large numbers (needs `z3`) | 1 found one, 3 none, 2 not decided |
 | `qedo export --tla a.qed [--out DIR]` | writes the model for TLA+'s checker, TLC | 0, 2 the model has a mistake or a step without a translation |
 | `qedo verify …`, `qedo tests …` | check real code against the model | see conformance.md |
@@ -54,7 +55,7 @@ Checking "Two transfers"
 
 ## Proofs for every size
 
-`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. A rule can also exclude messages, such as `always (all c in Client: Refused not in inbox[c])`. Pools and liveness are not covered. The output ends with `Summary` and `Next steps`: repeat what it says is not sure or not covered when you report the result, and try the commands it names.
+`qedo induct` proves `always`, `never` and `conserved` rules by induction, for any number of copies when `check:` sweeps the count. `NOT PROVED` shows a step from a state that may never occur. Do not report it as a bug: run `qedo check` first. If the rule holds there, add a rule that excludes the state shown, usually one that ties a variable to where the processes are, such as `always (all p in Worker: (p is at critical) == (holder == p))`. `qedo induct --suggest` looks for such rules itself: add the `expect "helper …"` lines that it prints to the model. If it runs out of time or finds none, that says nothing against the rule. A rule can also exclude messages, such as `always (all c in Client: Refused not in inbox[c])`. Pools and liveness are not covered. The output ends with `Summary` and `Next steps`: repeat what it says is not sure or not covered when you report the result, and try the commands it names.
 
 ## A second opinion from TLC
 

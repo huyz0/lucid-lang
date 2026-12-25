@@ -8,8 +8,8 @@ mod search;
 use qedo_core::ParseResult;
 use qedo_induct::{Report, Together, Verdict};
 use samples::Sized;
-pub use search::GivenUp;
 use search::{formula, Effort, Rule, Search};
+pub use search::{helped, GivenUp};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Instant;
 
@@ -82,6 +82,7 @@ fn suggest_with<E>(
 ) -> Result<Suggested, E> {
     let src = task.src;
     let mut conditions = conditions::conditions(src, &(task.parse)(src).model);
+    say("visiting states of the model".into());
     let sized = Sized::all(src, &mut conditions, task.parse);
     let mut search = Search::new(&sized, &conditions, task, effort);
     let sizes: Vec<_> = search.sizes();
@@ -436,6 +437,7 @@ mod tests {
         assert_eq!(
             said,
             [
+                "visiting states of the model",
                 "asking the solver about 1 of 1 rules",
                 "asking the solver about 0 of 1 rules"
             ]
@@ -583,6 +585,6 @@ mod tests {
         let mut prove = |_: Question| Err::<Report, _>("no solver");
         let failed = suggest_with(&task, LITTLE, &mut prove, &mut |text| said.push(text));
         assert_eq!(failed.unwrap_err(), "no solver");
-        assert_eq!(said, ["asking the solver about 1 of 1 rules"]);
+        assert_eq!(said[1..], ["asking the solver about 1 of 1 rules"]);
     }
 }

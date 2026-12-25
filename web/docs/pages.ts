@@ -235,9 +235,15 @@ export const examples: { to: string; title: string; intro: string; models: Examp
   },
 ];
 
+/** Some pages under a heading of their own. */
+export interface Group {
+  label: string;
+  items: string[];
+}
+
 /** The menu. It follows the reader: learn the idea, connect it to code, use it
  * every day, then look things up. The pages above are under generated/. */
-export const menu = [
+export const menu: { label: string; items: (string | Group)[] }[] = [
   { label: "Start here", items: ["getting-started"] },
   {
     label: "Learn the basics",
@@ -276,11 +282,12 @@ export const menu = [
     label: "Practical cases",
     items: [
       "cases/which",
-      "cases/stuck",
-      "cases/charge-twice",
-      "cases/old-price",
-      "cases/lost-job",
-      "cases/new-column",
+      {
+        label: "On the screen",
+        items: ["cases/old-answer", "cases/same-page", "cases/missed-message"],
+      },
+      { label: "In the database", items: ["cases/stuck", "cases/old-price", "cases/new-column"] },
+      { label: "Between computers", items: ["cases/charge-twice", "cases/lost-job"] },
     ],
   },
   {

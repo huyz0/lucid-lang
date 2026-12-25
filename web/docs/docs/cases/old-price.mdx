@@ -1,6 +1,6 @@
 ---
 slug: /cases/old-price
-sidebar_label: 3. Don’t show an old price
+sidebar_label: Don’t show an old price
 ---
 
 import Tabs from "@theme/Tabs";
@@ -49,7 +49,7 @@ done when Owner is done
 expect "the old price does not stay": always eventually tag != 1
 ```
 
-`always eventually tag != 1` means: whenever the old price is on the shelf, it goes away again sooner or later. `done when Owner is done` says that the story may end when the owner has finished.
+`loop` does the same again and again. `always eventually tag != 1` means: whenever the old price is on the shelf, it goes away again sooner or later. `done when Owner is done` says that the story may end when the owner has finished.
 
 <div className="story">
 
@@ -678,4 +678,4 @@ In the first of them, the visitor looks into the book, the owner does everything
 
 ## Next
 
-[Don’t lose a job](lost-job.mdx): what to do when a worker stops halfway.
+[Change a database while it runs](new-column.mdx): what to do when old and new programs work side by side.
