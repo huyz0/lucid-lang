@@ -989,12 +989,8 @@ impl Run<'_> {
                         } else {
                             w.fork()
                         };
-                        let weight = weights.map(|weights| {
-                            match eval::value_at(&env(self, st!(w2)), weights, &v) {
-                                Some(Value::Int(n)) => *n as f64,
-                                _ => 1.0,
-                            }
-                        });
+                        let weight =
+                            weights.map(|weights| eval::weight(&env(self, st!(w2)), weights, &v));
                         set_local(&mut w2.frame, *l, v);
                         let start = self.out.len();
                         self.exec(pc + 1, w2);

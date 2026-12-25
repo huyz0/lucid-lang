@@ -3454,6 +3454,45 @@ mod simulation_tests {
         );
     }
 
+    /// A weight counts for each value that is `==` to it, and for no other,
+    /// and a note names the weights that count for none.
+    #[test]
+    fn weights_of_copies_and_their_names() {
+        let values = ["ana", "B[ana]", "A[B[ana]]", "D[B[ana]]"];
+        let others = ["ben", "B[ben]", "A[B[ben]]", "D[B[ben]]"];
+        for (value, other) in values.iter().zip(others) {
+            for key in values {
+                let src = format!(
+                    "type Name = ana | ben\nactor B in Name:\n    var y: 0..1 = 0\nactor A in B:\n    var y: 0..1 = 0\nactor D in B:\n    var y: 0..1 = 0\nvar x: 0..9 = 0\naction Go:\n    pick v from {{{value}, {other}}} weighted {{{key}: 3}}\n    x = 1\nexpect \"same\": always {value} == {key}\n"
+                );
+                let last = |src: &str| {
+                    let m = model(src);
+                    let state = initial_states(&m).unwrap().remove(0);
+                    let mut out = vec![];
+                    let go = m.units.iter().position(|u| u.owner.is_none()).unwrap();
+                    crate::exec::steps(&m, &state, go, &mut out);
+                    let shares: Vec<f64> = out
+                        .iter()
+                        .map(|s| match s {
+                            Step::Next { share, .. } => *share,
+                            other => panic!("{other:?}"),
+                        })
+                        .collect();
+                    (shares, m.notes.iter().any(|n| n.contains("never takes")))
+                };
+                // The compiler refuses some of the rules that never hold.
+                let same = crate::check(&src)
+                    .is_ok_and(|r| matches!(r[0].results[0].verdict, Verdict::Holds));
+                let src = src.split("expect").next().unwrap();
+                let (mut shares, note) = last(src);
+                shares.sort_by(f64::total_cmp);
+                let want = if same { [0.5, 1.5] } else { [1.0, 1.0] };
+                assert_eq!(shares, want, "{value} {key}");
+                assert_eq!(note, !same, "{value} {key}");
+            }
+        }
+    }
+
     /// The choice of a monitor and the one of the step before it both count.
     #[test]
     fn weights_of_monitors_and_steps_multiply() {

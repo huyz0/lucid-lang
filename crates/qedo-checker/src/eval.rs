@@ -556,6 +556,16 @@ pub fn value_at<'m>(env: &Env, m: &'m BTreeMap<Value, Value>, i: &Value) -> Opti
     })
 }
 
+/// The weight of `v` in `weights`: that of a value that is `==` to it, or 1.
+pub fn weight(env: &Env, weights: &BTreeMap<Value, Value>, v: &Value) -> f64 {
+    // A copy among the weights also stands for its element.
+    let equal = || weights.iter().find(|(k, _)| values_eq(env, k, v));
+    match value_at(env, weights, v).or_else(|| Some(equal()?.1)) {
+        Some(Value::Int(n)) => *n as f64,
+        _ => 1.0,
+    }
+}
+
 /// `x[i]` on a map (by key), a list or a tuple (by position from 0).
 pub fn index(env: &Env, v: &Value, i: &Value, span: Span) -> R<Value> {
     match v {
