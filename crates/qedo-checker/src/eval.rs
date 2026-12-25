@@ -1,7 +1,7 @@
 //! Evaluating expressions in a state.
 
 use crate::ir::*;
-use crate::reads::{eval_noted, Reads};
+use crate::reads::{self, Reads};
 use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::ty::Misfit;
 use crate::value::{Sym, Value};
@@ -784,7 +784,7 @@ impl Odometer {
 
 /// Reads a slot of the state (an error when there is no state, as when
 /// evaluating constants).
-fn read(env: &Env, slot: usize, span: Span) -> R<Value> {
+pub(crate) fn read(env: &Env, slot: usize, span: Span) -> R<Value> {
     match env.state.get(slot) {
         Some(v) => Ok(v.clone()),
         None => err(
@@ -802,7 +802,7 @@ pub fn set_local(frame: &mut Vec<Value>, l: Local, v: Value) {
     frame[l] = v;
 }
 
-fn get_local(frame: &[Value], l: Local) -> Value {
+pub(crate) fn get_local(frame: &[Value], l: Local) -> Value {
     frame.get(l as usize).cloned().unwrap_or(Value::None)
 }
 
@@ -811,8 +811,8 @@ fn get_local(frame: &[Value], l: Local) -> Value {
 /// one, a literal), so reading it touches no reference counts; other
 /// expressions are computed as by [`eval`].
 pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x, Value>> {
-    if let Some(reads) = env.reads {
-        return eval_noted(env, reads, e, frame).map(Cow::Owned);
+    if env.reads.is_some() {
+        return eval(env, e, frame).map(Cow::Owned);
     }
     let span = e.span;
     match &e.k {
@@ -880,16 +880,12 @@ pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x
     }
 }
 
-#[inline]
 pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
-    match env.reads {
-        None => eval_plain(env, e, frame),
-        Some(reads) => eval_noted(env, reads, e, frame),
+    if let Some(reads) = env.reads {
+        if reads::is_noted(e) {
+            return reads::eval_noted(env, reads, e, frame);
+        }
     }
-}
-
-/// `eval` without a note about `e` itself.
-pub(crate) fn eval_plain(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
     let span = e.span;
     match &e.k {
         K::Lit(v) => Ok(v.clone()),
@@ -1113,7 +1109,7 @@ pub(crate) fn eval_plain(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             // An error counts only if no other item decides, so that the
             // result does not depend on the order of the items.
             let mut error = None;
-            let start = env.reads.map(Reads::count);
+            let mut notes = env.reads.map(Reads::items);
             while items.advance(frame) {
                 let key = if *kind == QuantKind::Map {
                     binds.first().map_or(Value::None, |l| get_local(frame, *l))
@@ -1126,16 +1122,17 @@ pub(crate) fn eval_plain(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 };
                 if let QuantKind::All | QuantKind::Some = kind {
                     let all = *kind == QuantKind::All;
-                    let before = env.reads.map(Reads::count);
+                    if let Some(notes) = &mut notes {
+                        notes.next();
+                    }
                     let decides = match filter.as_deref().map_or(Ok(true), &mut holds) {
                         Ok(true) => holds(body).map(|h| h != all),
                         other => other,
                     };
                     match decides {
                         Ok(true) => {
-                            if let (Some(reads), Some(a), Some(b)) = (env.reads, start, before) {
-                                // The items before this one decide nothing.
-                                reads.forget(a, b);
+                            if let Some(notes) = notes {
+                                notes.only_this();
                             }
                             return Ok(Value::Bool(!all));
                         }
@@ -1213,25 +1210,8 @@ pub(crate) fn eval_plain(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             Ok(so_far)
         }
         K::IsAt(subject, label) => {
-            let (a, c) = copy_of(env, subject, frame)?;
-            let actor = &env.m.actors[a as usize];
-            let (Some(p), Some(pc)) = (&actor.process, actor.pc) else {
-                return err(span, format!("`{}` has no process", actor.name));
-            };
-            if !alive(env.m, env.state, a, c) {
-                return Ok(Value::Bool(false));
-            }
-            let Some(places) = p.labels.get(label) else {
-                let label = env.m.syms.name(*label);
-                return err(
-                    span,
-                    format!("`{}` has no step named `{label}`", actor.name),
-                );
-            };
-            let Value::Int(at) = env.state[actor.slot(c, pc)] else {
-                return Ok(Value::Bool(false));
-            };
-            Ok(Value::Bool(places.contains(&(at as usize))))
+            let copy = copy_of(env, subject, frame)?;
+            is_at(env, copy, *label, span).map(Value::Bool)
         }
         K::IsDone(subject) => {
             let (a, c) = copy_of(env, subject, frame)?;
@@ -1291,7 +1271,29 @@ pub(crate) fn queue_slot(env: &Env, c: u32, copy: Option<&E>, frame: &mut Vec<Va
     Ok((ch.base + copy) as usize)
 }
 
-fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {
+/// `x is at label`
+pub(crate) fn is_at(env: &Env, (a, c): (u32, u32), label: Sym, span: Span) -> R<bool> {
+    let actor = &env.m.actors[a as usize];
+    let (Some(p), Some(pc)) = (&actor.process, actor.pc) else {
+        return err(span, format!("`{}` has no process", actor.name));
+    };
+    if !alive(env.m, env.state, a, c) {
+        return Ok(false);
+    }
+    let Some(places) = p.labels.get(&label) else {
+        let label = env.m.syms.name(label);
+        return err(
+            span,
+            format!("`{}` has no step named `{label}`", actor.name),
+        );
+    };
+    let Value::Int(at) = env.state[actor.slot(c, pc)] else {
+        return Ok(false);
+    };
+    Ok(places.contains(&(at as usize)))
+}
+
+pub(crate) fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {
     match eval(env, subject, frame)? {
         Value::Actor(a, c) => Ok((a, c)),
         v => err(

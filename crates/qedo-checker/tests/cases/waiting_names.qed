@@ -38,3 +38,10 @@ action IfThen:
 
 action Nested:
     when nested == 9
+
+action SeveralChoices(n: 0..2):
+    when a > n + 1 and b == 0
+
+action Table:
+    let k = b
+    when [false, false, false][k]

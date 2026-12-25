@@ -19,3 +19,11 @@ actor T:
         when n == 1
         then get
         receive 3 from box
+
+# A copy of a pool is nowhere before it is taken from the pool.
+action NotAtStart:
+    when not (H[1] is at start)
+actor U:
+    var whose: H = H[1]
+    process:
+        when whose is done and n == 3

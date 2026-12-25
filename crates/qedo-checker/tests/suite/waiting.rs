@@ -73,27 +73,87 @@ fn messages_of_a_module() {
     assert_eq!(waiting_with("\nuse \"post.qed\" as Mail\n", &opts), lines);
 }
 
-/// Only if every choice that stops there has changed something before.
+/// Only what is true for every choice.
 #[test]
-fn choices_that_stop_after_their_own_changes() {
-    let model = |only: &str| {
+fn choices_that_stop_in_the_same_place() {
+    let model = |step: &str| {
         format!(
-            "channel a: 0..3 max 1\nchannel b: 0..3 max 1\nvar go: bool = true\naction Fill:\n    \
-             when go\n    go = false\n    send 0 on a\naction Send(n: 1..3):\n    when not go\n    \
-             if {only}:\n        send 1 on b\n    if n == 9:\n        send 1 on a\n    \
-             send 2 on {{}}\n"
+            "channel a per B: 0..3 max 1\nactor B count 2\nvar go: bool = true\n\
+             var x: 0..200 = 0\nvar r: map 0..1 to 0..9 = {{0: 5, 1: 6}}\naction Fill:\n    \
+             when go\n    go = false\n    send 0 on a[B[1]]\n{step}"
         )
     };
-    let line = |only: &str, on: &str| waiting(&model(only).replace("{}", on)).remove(1);
-    let own = "Send waits to `send 2 on b` (line 14) after changes of its own";
-    assert_eq!(line("n > 0", "b"), own);
-    let some = "Send waits to `send 2 on a` (line 14)";
-    for only in ["n == 1", "n == 2", "n == 3", "n < 3"] {
-        assert_eq!(line(only, "a"), some);
-    }
+    let line = |step: &str| waiting(&model(step)).remove(1);
+    // The queues differ.
+    let step =
+        "action Send(n: 1..2):\n    when not go\n    if n == 2:\n        send 1 on a[B[2]]\n    \
+        send 2 on a[B[n]]\n";
+    assert_eq!(line(step), "Send waits to `send 2 on a[B[n]]` (line 14)");
+    let same = step.replace("a[B[n]]", "a[B[1]]");
+    let text = "Send waits to `send 2 on a[B[1]]` (line 14), but a[B[1]] is full";
+    assert_eq!(line(&same), text);
+    // The parts of the condition differ.
+    let step = "action Two(n: 1..2):\n    when n == 1 and x == 1\n";
+    assert_eq!(line(step), "Two waits for `n == 1 and x == 1` (line 11)");
+    // The part of a variable differs.
+    let step = "action Two(n: 0..1):\n    when r[n] == x\n";
+    let text = "Two waits for `r[n] == x` (line 11), but x = 0 since the start";
+    assert_eq!(line(step), text);
+    // The value differs, because the step has changed it.
+    let step = "action Two(n: 0..1):\n    x = n\n    pick v from {k for k in {5} if k == x}\n    \
+        x = v\n";
+    assert!(
+        line(step).ends_with("if k == x}` (line 12)"),
+        "{}",
+        line(step)
+    );
+    // Not all of so many choices are looked at.
+    let many = |n: usize| line(&format!("action Go(n: 1..{n}):\n    when x == 1\n"));
+    let text = "Go waits for `x == 1` (line 11)";
+    assert_eq!(many(100), format!("{text}, but x = 0 since the start"));
+    assert_eq!(many(101), text);
+}
+
+/// The notes are full before the item that decides.
+#[test]
+fn one_of_many_items_decides() {
+    let src = |rule: &str| {
+        format!(
+            "var a: map 1..900 to 0..9 = map k in 1..900: 1 if k == 700 else 0\n\
+             var b: 0..9 = 3\naction A:\n    when {rule}\n"
+        )
+    };
+    let line = |rule: &str| waiting(&src(rule)).remove(0);
+    let one = "but a[700] = 1 since the start";
+    assert!(line("all k in 1..900: a[k] == 0").ends_with(one));
+    assert!(line("not (some k in 1..900: a[k] == 1)").ends_with(one));
+    // What was read before stays, and nothing more was read.
+    let two = "but b = 3 since the start and a[700] = 1 since the start";
+    assert!(line("b == 3 implies (all k in 1..900: a[k] == 0)").ends_with(two));
+    // None decides, and too many to note.
+    let some = line("some k in 1..150: a[k] == 9");
+    assert!(
+        some.ends_with("a[3] = 0 since the start and more"),
+        "{some}"
+    );
+    // So many that not all notes are kept.
+    let last = line("a[1] == 0 implies (all i, j in 1..400: 0 * b + i + j < 800)");
+    let last = &last[last.find(", but").unwrap()..];
     assert_eq!(
-        line("n > 0", "a"),
-        format!("{some} after changes of its own")
+        last,
+        ", but a[1] = 0 since the start and b = 3 since the start"
+    );
+    let fits = line("some i in 1..100: (some j in 1..1000: b + i + j < 1)");
+    assert!(fits.ends_with(", but b = 3 since the start"), "{fits}");
+    let long = line("all k in 1..2: k == 1 or (sum j in 1..100001: b) == 0");
+    assert!(
+        long.ends_with(", but b = 3 since the start and more"),
+        "{long}"
+    );
+    let none = line("some i, j in 1..400: b + i + j < 1");
+    assert!(
+        none.ends_with(", but b = 3 since the start and more"),
+        "{none}"
     );
 }
 
@@ -148,9 +208,12 @@ fn few_places_are_named() {
     assert_eq!(line(3), format!("{three} or for `x == 3` (line 8)"));
     let four = format!("{three}, for `x == 3` (line 8) or something else");
     assert_eq!(line(4), four);
-    // Several choices that stop in the same place have no values in common.
+    // `v` differs between the choices, `x` does not.
     let one = "var x: 0..9 = 0\naction A(v: 1..3):\n    when x == v\n    x = 0\n";
-    assert_eq!(waiting(one), ["A waits for `x == v` (line 3)"]);
+    assert_eq!(
+        waiting(one),
+        ["A waits for `x == v` (line 3), but x = 0 since the start"]
+    );
     // Without their lines, two conditions can be the same text.
     let twice = "var x: 0..9 = 0\naction A(v: 1..3):\n    if v == 1:\n        when x == 1\n    \
         if v == 2:\n        when x == 2\n    if v == 3:\n        when x == 1\n    x = 0\n";

@@ -250,7 +250,7 @@ struct Run<'a> {
     only: Option<Only<'a>>,
     patience: Option<&'a Patience<'a>>,
     /// Takes the places where the step stops, if somebody asks for them.
-    halts: Option<&'a RefCell<Vec<Halt>>>,
+    halts: Option<&'a RefCell<Halts>>,
 }
 
 /// Which values a `pick` takes, when that is fewer than all.
@@ -306,16 +306,24 @@ impl<'a> Patience<'a> {
 #[derive(Clone, Debug)]
 pub(crate) struct Halt {
     pub at: usize,
-    /// Whether every choice that stops here has changed something before.
-    pub changed: bool,
     pub state: Vec<Value>,
     pub frame: Vec<Value>,
 }
 
-/// Every place where unit `u` stops in `state`. There is only one if just one
-/// choice stops, and there are at least two if several do.
-pub(crate) fn halts(m: &Model, state: &[Value], u: usize) -> Vec<Halt> {
-    let halts = RefCell::new(Vec::new());
+/// Where the choices of a step stop.
+#[derive(Default)]
+pub(crate) struct Halts {
+    pub all: Vec<Halt>,
+    /// More choices stop at the places in `all`.
+    pub more: bool,
+}
+
+/// So many choices of a step are kept.
+const HALTS: usize = 100;
+
+/// Every place where unit `u` stops in `state`.
+pub(crate) fn halts(m: &Model, state: &[Value], u: usize) -> Halts {
+    let halts = RefCell::default();
     let bounds = Bounds {
         halts: Some(&halts),
         ..Bounds::new(m)
@@ -333,7 +341,7 @@ struct Bounds<'a> {
     args: &'a [Value],
     only: Option<Only<'a>>,
     patience: Option<&'a Patience<'a>>,
-    halts: Option<&'a RefCell<Vec<Halt>>>,
+    halts: Option<&'a RefCell<Halts>>,
 }
 
 impl Bounds<'_> {
@@ -991,19 +999,14 @@ impl Run<'_> {
     fn halt(&self, at: usize, w: &Work<'_>) {
         let Some(halts) = self.halts else { return };
         let mut halts = halts.borrow_mut();
-        let changed = w.changes.iter().any(|(s, v)| w.base[*s as usize] != *v);
-        let known = halts.iter_mut().find(|h| h.at == at);
-        let new = known.is_none();
-        if let Some(first) = known {
-            first.changed &= changed;
-        }
-        if new || halts.len() == 1 {
-            halts.push(Halt {
+        if halts.all.len() < HALTS || halts.all.iter().all(|h| h.at != at) {
+            halts.all.push(Halt {
                 at,
-                changed,
                 state: st!(w).to_vec(),
                 frame: w.frame.clone(),
             });
+        } else {
+            halts.more = true;
         }
     }
 

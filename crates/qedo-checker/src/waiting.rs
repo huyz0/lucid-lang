@@ -4,13 +4,12 @@
 //! are. It does not say that the step is possible once they change.
 
 use crate::eval::{as_bool, eval, field, index, queue_slot, Env, R};
-use crate::exec::{halts, Halt};
+use crate::exec::{halts, Halt, Halts};
 use crate::explore::TraceStep;
 use crate::ir::*;
 use crate::reads::{Part, Read, Reads};
 use crate::report::show_slot;
 use crate::value::Value;
-use crate::visit::walk;
 use qedo_core::ast::BinaryOp;
 use qedo_core::Span;
 
@@ -82,43 +81,64 @@ struct Of<'a> {
     prog: &'a Program,
 }
 
+/// What a choice of a step waits for, and what is there instead.
+#[derive(Default)]
+struct Why {
+    what: String,
+    /// What it has read, with the values.
+    values: Vec<(Read, Value)>,
+    /// It has read more than that.
+    cut: bool,
+    /// About a queue or a pool.
+    queue: Option<String>,
+    /// That queue is empty.
+    empty: bool,
+}
+
 impl Of<'_> {
     fn state(&self) -> &[Value] {
         &self.run[self.run.len() - 1].state
     }
 
-    fn line(&self, halts: &[Halt]) -> Option<String> {
-        let mut places: Vec<&Halt> = Vec::new();
-        for halt in halts {
-            if places.iter().all(|h| h.at != halt.at) {
-                places.push(halt);
+    fn line(&self, halts: &Halts) -> Option<String> {
+        let mut places: Vec<usize> = Vec::new();
+        for halt in &halts.all {
+            if !places.contains(&halt.at) {
+                places.push(halt.at);
             }
         }
-        if let [halt] = halts {
-            return Some(self.halt(halt));
+        if let ([at], false) = (&places[..], halts.more) {
+            let mut whys = halts.all.iter().map(|halt| self.explain(halt));
+            let first = whys.next()?;
+            return Some(self.sentence(*at, whys.fold(first, |a, b| self.common(*at, a, b))));
         }
-        // The choices of a step differ in their values.
-        let whats = places.iter().take(FEW).map(|halt| {
-            let what = self.what(halt.at);
-            match halt.changed {
-                false => what,
-                true => format!("{what} after changes of its own"),
+        let mut whats: Vec<String> = Vec::new();
+        for &at in places.iter().take(FEW) {
+            let what = self.what(at);
+            // Without its line, a condition can read like another one.
+            if !whats.contains(&what) {
+                whats.push(what);
             }
-        });
-        let mut whats: Vec<String> = whats.collect();
+        }
         if places.len() > FEW {
             whats.push("something else".into());
         }
-        // Without its line, a condition can read like another one.
-        let mut seen = Vec::new();
-        whats.retain(|w| {
-            !seen.contains(w) && {
-                seen.push(w.clone());
-                true
-            }
-        });
         let what = list(&whats, "or")?;
         Some(format!("{} waits {what}", self.name()))
+    }
+
+    /// What is true for both of two choices of a step.
+    fn common(&self, at: usize, mut a: Why, b: Why) -> Why {
+        if a.what != b.what {
+            a.what = self.what(at);
+        }
+        if a.queue != b.queue {
+            a.queue = None;
+        }
+        a.values.retain(|v| b.values.contains(v));
+        a.empty &= b.empty;
+        a.cut |= b.cut;
+        a
     }
 
     /// `Phil[1].Take`, or `Phil[1] at eat` for a process.
@@ -160,60 +180,65 @@ impl Of<'_> {
         }
     }
 
-    /// The line for a step that stops in one place, with one set of values.
-    fn halt(&self, halt: &Halt) -> String {
-        let (what, why, empty) = self.explain(halt);
+    /// The line for a step that stops in one place.
+    fn sentence(&self, at: usize, why: Why) -> String {
         let mut name = self.name();
         if let (UnitKind::Program { .. }, I::Receive { .. }, Some((a, c)), true) = (
             &self.unit.kind,
-            &self.prog.code[halt.at].i,
+            &self.prog.code[at].i,
             self.unit.owner,
-            empty,
+            why.empty,
         ) {
             // The same for all its handlers.
             name = self.m.actor_copy_name(a, c);
         }
-        match why.is_empty() {
-            true => format!("{name} waits {what}"),
-            false => format!("{name} waits {what}, but {why}"),
+        let what = &why.what;
+        match why.queue.clone().or_else(|| self.values(&why)) {
+            None => format!("{name} waits {what}"),
+            Some(is) => format!("{name} waits {what}, but {is}"),
         }
     }
 
-    /// What the step waits for, what is there instead, and whether that is an
-    /// empty queue.
-    fn explain(&self, halt: &Halt) -> (String, String, bool) {
-        let reads = Reads::default();
+    fn explain(&self, halt: &Halt) -> Why {
+        let i = &self.prog.code[halt.at].i;
+        let reads = match i {
+            I::When(e) | I::Pick(_, e, _) => Reads::new(e),
+            _ => Reads::default(),
+        };
         let env = Env {
             me: self.unit.owner,
             reads: Some(&reads),
             ..Env::new(self.m, &halt.state)
         };
         let mut frame = halt.frame.clone();
-        let what = self.what(halt.at);
+        let mut why = Why {
+            what: self.what(halt.at),
+            ..Why::default()
+        };
         let changed = |slot: usize| halt.state[slot] != self.state()[slot];
         let then = |changed: bool| if changed { THEN } else { "" };
-        match &self.prog.code[halt.at].i {
+        match i {
             I::When(c) => {
                 let part = first_false(&env, c, &mut frame);
                 let part = part.ok().flatten().unwrap_or(c);
-                let what = format!("for {}", self.quote(part.span));
-                (what, self.values(part, reads.take(), &halt.state), false)
+                why.what = format!("for {}", self.quote(part.span));
+                self.note(&mut why, &reads, &halt.state);
             }
             I::Pick(_, of, _) => {
                 // It has a value, or the step would have failed.
                 let _ = eval(&env, of, &mut frame);
-                (what, self.values(of, reads.take(), &halt.state), false)
+                self.note(&mut why, &reads, &halt.state);
             }
             I::Receive { chan, .. } => {
                 let Some(slot) = self.queue(&env, chan, &mut frame) else {
-                    return (what, String::new(), false);
+                    return why;
                 };
                 let name = &self.m.slots[slot].name;
                 let Value::List(q) = &halt.state[slot] else {
                     unreachable!("a queue is a list")
                 };
                 let fifo = self.m.channels[chan.chan as usize].delivery == Delivery::Fifo;
-                let why = match q.first() {
+                let is = match q.first() {
                     None => format!("{name} is empty"),
                     Some(next) if fifo => {
                         let next = self.m.show(next);
@@ -224,7 +249,8 @@ impl Of<'_> {
                     }
                     Some(_) => format!("none of those in {name} fits"),
                 };
-                (what, why + then(changed(slot)), q.is_empty())
+                why.queue = Some(is + then(changed(slot)));
+                why.empty = q.is_empty();
             }
             I::Send {
                 chan, broadcast, ..
@@ -234,29 +260,43 @@ impl Of<'_> {
                     true => ch.base as usize..(ch.base + ch.instances) as usize,
                     false => match self.queue(&env, chan, &mut frame) {
                         Some(slot) => slot..slot + 1,
-                        None => return (what, String::new(), false),
+                        None => return why,
                     },
                 };
                 let full = |slot: &usize| matches!(&halt.state[*slot], Value::List(q) if q.len() >= ch.capacity);
                 // One that was full before says more.
                 let slot = slots.filter(full).min_by_key(|&slot| changed(slot));
-                let why = slot.map(|slot| {
+                why.queue = slot.map(|slot| {
                     let name = &self.m.slots[slot].name;
                     format!("{name} is full{}", then(changed(slot)))
                 });
-                (what, why.unwrap_or_default(), false)
             }
             I::Spawn { actor, .. } => {
                 let actor = &self.m.actors[*actor as usize];
                 let taken = |off| (0..actor.copies).any(|c| changed(actor.slot(c, off)));
-                let why = match actor.alive.is_some_and(taken) {
-                    true => format!("none is left{THEN}"),
-                    false => String::new(),
-                };
-                (what, why, false)
+                if actor.alive.is_some_and(taken) {
+                    why.queue = Some(format!("none is left{THEN}"));
+                }
             }
-            _ => (what, String::new(), false),
+            _ => {}
         }
+        why
+    }
+
+    /// Adds what was read in this state.
+    fn note(&self, why: &mut Why, reads: &Reads, now: &[Value]) {
+        let (reads, cut) = reads.take();
+        why.cut = cut;
+        why.values = reads
+            .into_iter()
+            .filter_map(|read| {
+                let value = match &read {
+                    Read::Slot(slot, path) => part(self.m, now, *slot, path)?,
+                    Read::Local(_, v) => v.clone(),
+                };
+                Some((read, value))
+            })
+            .collect();
     }
 
     /// The slot of a channel that a step names.
@@ -273,28 +313,24 @@ impl Of<'_> {
         }
     }
 
-    /// `x = 2 since step 3 (Up)` for each value that `e` looks at.
-    fn values(&self, e: &E, reads: Vec<Read>, now: &[Value]) -> String {
-        let bound = bound(e);
-        let all = reads.into_iter().filter_map(|read| match read {
-            Read::Slot(slot, path) => self.value(slot, &path, now),
-            Read::Local(l, _) if bound.contains(&l) => None,
-            Read::Local(l, v) => {
-                let text = format!("{} = {}", self.prog.names[l as usize], self.m.show(&v));
+    /// `x = 2 since step 3 (Up)` for each value.
+    fn values(&self, why: &Why) -> Option<String> {
+        let all = why.values.iter().filter_map(|(read, v)| match read {
+            Read::Slot(slot, path) => Some(self.value(*slot, path, v)),
+            Read::Local(l, _) => {
+                let text = format!("{} = {}", self.prog.names[*l as usize], self.m.show(v));
                 (text.chars().count() <= LONG).then_some(text)
             }
         });
         let mut all: Vec<String> = all.take(FEW + 1).collect();
-        if all.len() > FEW {
+        if all.len() > FEW || why.cut && !all.is_empty() {
             all.truncate(FEW);
             all.push("more".into());
         }
-        list(&all, "and").unwrap_or_default()
+        list(&all, "and")
     }
 
-    fn value(&self, slot: usize, path: &[Part], now: &[Value]) -> Option<String> {
-        let read = |state: &[Value]| read(self.m, state, slot, path);
-        let value = read(now)?;
+    fn value(&self, slot: usize, path: &[Part], value: &Value) -> String {
         let mut name = self.m.slots[slot].name.clone();
         for part in path {
             name += &match part {
@@ -304,25 +340,42 @@ impl Of<'_> {
         }
         let shown = match path.is_empty() {
             // Also for the place of a process.
-            true => show_slot(self.m, slot, &value),
-            false => format!("{name} = {}", self.m.show(&value)),
+            true => show_slot(self.m, slot, value),
+            false => format!("{name} = {}", self.m.show(value)),
         };
         let long = shown.chars().count() > LONG;
-        if read(self.state()).as_ref() != Some(&value) {
-            return Some(match long {
-                true => format!("{} changed{THEN}", name),
+        let alive = self.alive(slot);
+        let read = |state: &[Value]| {
+            let alive = alive.map(|slot| state[slot].clone());
+            (part(self.m, state, slot, path), alive)
+        };
+        let last = part(self.m, self.state(), slot, path);
+        if last.as_ref() != Some(value) {
+            return match long {
+                true => format!("{name} changed{THEN}"),
                 false => format!("{shown}{THEN}"),
-            });
+            };
         }
         let changed = (1..self.run.len())
             .rev()
             .find(|&i| read(&self.run[i].state) != read(&self.run[i - 1].state));
         match (changed, long) {
-            (Some(i), true) => Some(format!("{} changed last in step {i}{}", name, self.by(i))),
-            (Some(i), false) => Some(format!("{shown} since step {i}{}", self.by(i))),
-            (None, true) => Some(format!("{} has been the same since the start", name)),
-            (None, false) => Some(format!("{shown} since the start")),
+            (Some(i), true) => format!("{name} changed last in step {i}{}", self.by(i)),
+            (Some(i), false) => format!("{shown} since step {i}{}", self.by(i)),
+            (None, true) => format!("{name} has been the same since the start"),
+            (None, false) => format!("{shown} since the start"),
         }
+    }
+
+    /// The slot that says whether the copy with this slot is in use. What a
+    /// copy of a pool has counts from when it was taken from the pool.
+    fn alive(&self, slot: usize) -> Option<usize> {
+        self.m.actors.iter().find_map(|actor| {
+            let alive = actor.alive?;
+            let own = |c: &u32| (actor.slot(*c, 0)..actor.slot(*c + 1, 0)).contains(&slot);
+            let copy = (0..actor.copies).find(own)?;
+            Some(actor.slot(copy, alive))
+        })
     }
 
     /// Who took step `i` of the run.
@@ -355,22 +408,8 @@ fn first_false<'e>(env: &Env, e: &'e E, frame: &mut Vec<Value>) -> R<Option<&'e 
     Ok((!as_bool(env, &v, e.span)?).then_some(e))
 }
 
-/// The locals that `e` binds itself, as in `all x in S: …`.
-fn bound(e: &E) -> Vec<Local> {
-    let mut out = Vec::new();
-    walk(e, &mut |e| match &e.k {
-        K::Quant { binds, .. } | K::Comprehension { binds, .. } => out.extend(binds),
-        K::Fold { binds, result, .. } => {
-            out.extend(binds);
-            out.push(*result);
-        }
-        _ => {}
-    });
-    out
-}
-
 /// This part of a variable in a state.
-fn read(m: &Model, state: &[Value], slot: usize, path: &[Part]) -> Option<Value> {
+fn part(m: &Model, state: &[Value], slot: usize, path: &[Part]) -> Option<Value> {
     let env = Env::new(m, state);
     let mut value = state.get(slot)?.clone();
     for part in path {

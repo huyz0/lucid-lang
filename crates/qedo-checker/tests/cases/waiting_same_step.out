@@ -6,7 +6,7 @@ Checking "Waiting in the same step"
     no step is possible here, and this is not a finished state
       Fill waits for `not filled` (line 36), but filled = true since step 1 (Fill)
       Three waits for a free copy of Helper, but none is left by then, in the same step
-      Choice waits to `send B on net` (line 53) after changes of its own or for `not filled` (line 55)
+      Choice waits to `send B on net` (line 53) or for `not filled` (line 55)
       Two at start waits to `send B on net` (line 17), but net is full by then, in the same step
       All at start waits to `broadcast B on mail` (line 22), but mail[Box[1]] is full by then, in the same step
       Get at start waits to `receive B from inbox` (line 27), but inbox is empty by then, in the same step

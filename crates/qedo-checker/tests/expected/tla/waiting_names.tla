@@ -57,6 +57,15 @@ Nested ==
     /\ nested = 9
     /\ UNCHANGED <<turn, a, b, ready, on_, net>>
 
+SeveralChoices ==
+    /\ \E n \in 0..2:
+         /\ a > n + 1 /\ b = 0
+         /\ UNCHANGED <<turn, a, b, ready, on_, net>>
+
+Table ==
+    /\ <<FALSE, FALSE, FALSE>>[b + 1]
+    /\ UNCHANGED <<turn, a, b, ready, on_, net>>
+
 On_full ==
     /\ net # <<>>
     /\ LET msg == Head(net)
@@ -79,6 +88,8 @@ Next ==
     \/ Counted
     \/ IfThen
     \/ Nested
+    \/ SeveralChoices
+    \/ Table
     \/ On_full
     \/ On_half
 
