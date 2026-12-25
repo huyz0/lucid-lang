@@ -63,10 +63,11 @@ fn cache() -> Result<PathBuf, String> {
     Ok(base.join("qedo"))
 }
 
-/// Write the files of a built-in helper to a directory named after their content.
-fn unpack(name: &str, files: &[(&str, &str)]) -> Result<PathBuf, String> {
+/// Write the files of a built-in helper to a directory named after their content
+/// and what else decides the result.
+fn unpack(name: &str, files: &[(&str, &str)], with: &str) -> Result<PathBuf, String> {
     let mut hash = DefaultHasher::new();
-    files.hash(&mut hash);
+    (files, with).hash(&mut hash);
     let dir = cache()?.join(format!("{name}-{:016x}", hash.finish()));
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for (file, text) in files {
@@ -84,13 +85,15 @@ fn unpack(name: &str, files: &[(&str, &str)]) -> Result<PathBuf, String> {
 }
 
 /// Build a helper in its own directory unless that was done before. `build`
-/// gets the place for the result, which appears there only once complete.
+/// gets the place for the result, which appears there only once complete. It is
+/// built anew when `with` changes.
 fn install(
     language: &str,
     files: &[(&str, &str)],
+    with: &str,
     build: impl Fn(&Path) -> Command,
 ) -> Result<PathBuf, String> {
-    let dir = unpack(&language.to_lowercase(), files)?;
+    let dir = unpack(&language.to_lowercase(), files, with)?;
     let tool = dir.join("lower").with_extension(env::consts::EXE_EXTENSION);
     if !tool.exists() {
         eprintln!("building the {language} translator (first use)");
@@ -107,18 +110,50 @@ fn install(
     Ok(tool)
 }
 
-fn builtin(ext: &str) -> Result<Command, String> {
+/// The version of Go for the code in `dir`, whose go.mod can ask for another one
+/// than that on the `PATH`.
+fn go_version(dir: &Path) -> Result<String, String> {
+    let mut c = Command::new("go");
+    let version = output(c.args(["env", "GOVERSION"]).current_dir(dir))?;
+    Ok(version.trim().to_owned())
+}
+
+/// The `GOTOOLCHAIN` that builds with a released version such as `go1.27.5`, or
+/// with a later one if the go.mod of the translator asks for it.
+fn toolchain(version: &str) -> Option<String> {
+    let version = version.split_whitespace().next()?;
+    let released = version.strip_prefix("go1.")?;
+    let known = |c: char| c.is_ascii_alphanumeric() || c == '.';
+    released
+        .chars()
+        .all(known)
+        .then(|| format!("{version}+auto"))
+}
+
+/// The translator for the file `source`.
+fn builtin(ext: &str, source: &Path) -> Result<Command, String> {
     match ext {
-        "go" => install("Go", &GO, |to| {
-            let mut c = Command::new("go");
-            c.args(["build", "-o"]).arg(to).arg(".");
-            c
-        })
-        .map(Command::new),
+        // It reads the standard library, so it must not be older than that.
+        "go" => {
+            let version = go_version(source.parent().unwrap_or(Path::new(".")))?;
+            install("Go", &GO, &version, |to| {
+                let mut c = Command::new("go");
+                c.args(["build", "-o"]).arg(to).arg(".");
+                // Where no go.mod asks for another one, `go` may be older.
+                let differs = go_version(&env::temp_dir()).is_ok_and(|usual| usual != version);
+                if let Some(chosen) = toolchain(&version).filter(|_| differs) {
+                    c.env("GOTOOLCHAIN", chosen);
+                }
+                c
+            })
+            .map(Command::new)
+        }
         "java" | "kt" => {
-            let classes = install("JVM", &JVM, |to| {
+            // The classes also run on an older Java than the one that compiles them.
+            let release = ["--release", "17"];
+            let classes = install("JVM", &JVM, &release.concat(), |to| {
                 let mut c = Command::new("javac");
-                c.arg("-d").arg(to).arg("Lower.java");
+                c.args(release).arg("-d").arg(to).arg("Lower.java");
                 c
             })?;
             let mut c = Command::new("java");
@@ -127,7 +162,7 @@ fn builtin(ext: &str) -> Result<Command, String> {
         }
         "ts" => {
             let mut c = Command::new("node");
-            c.arg(unpack("ts", &TS)?.join("lower.cjs"));
+            c.arg(unpack("ts", &TS, "")?.join("lower.cjs"));
             Ok(c)
         }
         _ => Err(format!(
@@ -137,7 +172,7 @@ fn builtin(ext: &str) -> Result<Command, String> {
 }
 
 /// The program for an extension. The translator for Rust is part of this one.
-fn translator(ext: &str) -> Result<Option<Command>, String> {
+fn translator(ext: &str, source: &Path) -> Result<Option<Command>, String> {
     if let Some(tool) = env::var_os(format!("QEDO_LOWER_{}", ext.to_uppercase())) {
         return Ok(Some(Command::new(tool)));
     }
@@ -150,7 +185,7 @@ fn translator(ext: &str) -> Result<Option<Command>, String> {
     match found {
         Some(path) => Ok(Some(Command::new(path))),
         None if ext == "rs" => Ok(None),
-        None => builtin(ext).map(Some),
+        None => builtin(ext, source).map(Some),
     }
 }
 
@@ -160,7 +195,7 @@ fn plan(args: &Args, project: &Project, ty: &str, key: &str) -> Result<Plan, Str
         None => {
             let method = project.method(key)?;
             let source = project.path.canonicalize().map_err(|e| e.to_string())?;
-            match translator(project.language())? {
+            match translator(project.language(), &source)? {
                 Some(mut tool) => output(tool.arg(source).arg(ty).arg(method))?,
                 None => qedo_lower_rust::lower(&source, ty, method)?,
             }

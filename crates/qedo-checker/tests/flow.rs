@@ -291,18 +291,24 @@ fn a_translator_can_be_named_or_found_on_the_path() {
 #[test]
 fn the_built_in_go_translator_is_built_once_from_the_embedded_source() {
     let dir = Dir::new("builtin");
-    // Stands for the Go toolchain: `go build -o <tool> .`
+    // Stands for the Go toolchain: `go env GOVERSION` and `go build -o <tool> .`
     dir.script(
         "bin/go",
-        r#"[ "$1 $2 $4" = "build -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
-echo build >> "$LOG"
+        r#"if [ "$*" = "env GOVERSION" ]; then
+    [ -f acc.go ] && echo "${CODE:-go1.30.1}" || echo go1.30.1
+    exit
+fi
+[ "$1 $2 $4" = "build -o ." ] && [ -s main.go ] && [ -s go.mod ] && [ -s go.sum ] || exit 9
+echo "build ${GOTOOLCHAIN:-}" >> "$LOG"
 printf '#!/bin/sh\ncat right.json\n' > "$3"
 chmod +x "$3""#,
     );
     let log = dir.path("log");
     let prove = || {
         let mut c = dir.prove(&["--lower"]);
-        c.env("PATH", dir.search()).env("LOG", &log);
+        c.env("PATH", dir.search())
+            .env("LOG", &log)
+            .env_remove("GOTOOLCHAIN");
         c
     };
     let builds = || fs::read_to_string(&log).unwrap().lines().count();
@@ -356,6 +362,20 @@ chmod +x "$3""#,
         run(c.env(key, dir.path(key)), 0);
         built(&dir.path(key).join(below));
     }
+    // One of an old Go cannot read the library of a newer one. The code can ask
+    // for another Go than the usual one, which then has to build it.
+    for (code, chosen) in [
+        ("go1.31rc1", "go1.31rc1+auto"),
+        ("go1.31.0 X:nojsonv2", "go1.31.0+auto"),
+        ("devel go1.32-a1b2", ""),
+        ("go1.33-custom", ""),
+    ] {
+        let again = || run(prove().env("CODE", code), 0);
+        assert!(again().contains("building the Go translator"), "{code}");
+        assert!(!again().contains("building"), "{code}");
+        let log = fs::read_to_string(&log).unwrap();
+        assert_eq!(log.lines().last().unwrap(), format!("build {chosen}"));
+    }
     let mut c = prove();
     clear(&mut c);
     assert!(run(&mut c, 2).contains("set QEDO_CACHE to a writable directory"));
@@ -373,13 +393,13 @@ chmod +x "$3""#,
 #[test]
 fn the_built_in_jvm_translator_runs_from_its_class_files() {
     let dir = Dir::new("jvm");
-    // Stands for the JDK: `javac -d <classes> Lower.java` and
+    // Stands for the JDK: `javac --release 17 -d <classes> Lower.java` and
     // `java -cp <classes> Lower <source> <type> <method>`.
     dir.script(
         "bin/javac",
-        r#"[ "$1 $3" = "-d Lower.java" ] && [ -s Lower.java ] || exit 9
+        r#"[ "$1 $2 $3 $5" = "--release 17 -d Lower.java" ] && [ -s Lower.java ] || exit 9
 echo build >> "$LOG"
-mkdir "$2""#,
+mkdir "$4""#,
     );
     dir.script(
         "bin/java",
@@ -424,7 +444,7 @@ fn two_first_uses_can_build_a_translator_at_once() {
         "{text}"
     );
     // Another process finishes first.
-    dir.script("bin/javac", r#"mkdir "$2" lower && touch lower/other"#);
+    dir.script("bin/javac", r#"mkdir "$4" lower && touch lower/other"#);
     let text = run(&mut ask(), 0);
     assert!(text.contains(PROVED), "{text}");
 }
