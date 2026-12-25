@@ -1,0 +1,13 @@
+model "A double click"
+
+var paid: bool = false
+var charged: 0..2 = 0
+
+actor Click count 2:
+    action pay:
+        if not paid:
+            paid = true
+            charged += 1
+
+expect "nobody pays twice": always charged <= 1
+expect "the robot can be paid": possible charged == 1

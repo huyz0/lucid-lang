@@ -3,6 +3,9 @@ slug: /cases/old-price
 sidebar_label: 3. Don’t show an old price
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t show an old price
 
 **Use this when** you keep a copy to be faster: a cache in front of a database, a page that is saved for later, a list in memory.
@@ -219,7 +222,445 @@ If you only delete the tag, a time limit still helps: the old price then shows u
 
 ## Check your code
 
-This is a case for [finding a race](../workflows/find-a-race.mdx): put a checkpoint between reading the book and writing the tag. A test can’t wait for “sooner or later”, so its model needs a rule for one step: a newer tag is never replaced by an older one.
+This is a case for [finding a race](../workflows/find-a-race.mdx): Qedo runs the visitor and the owner in every order.
+
+A test can’t wait for “sooner or later”. So its model has a rule for one step: `tag >= was tag`, where `was tag` is the tag before the step. It also has one `action` for each step, and no `process`:
+
+```qedo title="old-price.qed"
+model "The price tag"
+
+var book: 1..2 = 1
+var tag: 0..2 = 0
+
+actor Visitor:
+    var seen: 0..2 = 0
+
+    action look:
+        when tag == 0
+        seen = book
+
+    action fill:
+        if tag < seen:
+            tag = seen
+
+actor Owner:
+    action save:
+        book = 2
+
+    action new_tag:
+        when book == 2
+        if tag < 2:
+            tag = 2
+
+expect "no older price over a newer one": always tag >= was tag
+expect "the new price can be there": possible tag == 2
+```
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="price_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+type Shelf struct {
+	lock      sync.Mutex
+	book, tag int // Versions of the price. 0: there is no tag.
+	diary     *qedo.Tracer
+}
+
+// Visit looks for a tag, and makes one if there is none.
+func (s *Shelf) Visit() int {
+	s.diary.Checkpoint(1) // The owner may come in here.
+	s.lock.Lock()
+	if s.tag != 0 {
+		s.lock.Unlock()
+		return 0
+	}
+	seen := s.book
+	s.log("look", "Visitor")
+	s.lock.Unlock()
+	s.diary.Checkpoint(1) // And here.
+	s.write("fill", "Visitor", seen)
+	return 2
+}
+
+// NewPrice changes the book first, and then the tag.
+func (s *Shelf) NewPrice() int {
+	s.diary.Checkpoint(2) // The visitor may come in here.
+	s.lock.Lock()
+	s.book = 2
+	s.log("save", "Owner")
+	s.lock.Unlock()
+	s.diary.Checkpoint(2) // And here.
+	s.write("new_tag", "Owner", 2)
+	return 2
+}
+
+func (s *Shelf) write(step, actor string, version int) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	if s.tag < version {
+		s.tag = version
+	}
+	s.log(step, actor)
+}
+
+func (s *Shelf) log(step, actor string) {
+	s.diary.Step(step).Single(actor).Set("book", s.book).Set("tag", s.tag).Emit()
+}
+
+func TestOldPrice(t *testing.T) {
+	qedo.Explore(t, "old-price.qed", func(diary *qedo.Tracer) qedo.System {
+		shelf := &Shelf{book: 1, diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				{Name: "Visitor", Run: shelf.Visit},
+				{Name: "Owner", Run: shelf.NewPrice},
+			},
+			State: func() map[string]any {
+				return map[string]any{"book": shelf.book, "tag": shelf.tag}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/price.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+/// Versions of the price. A tag with 0 is missing.
+struct Prices {
+    book: i64,
+    tag: i64,
+}
+
+struct Shelf {
+    prices: Mutex<Prices>,
+    diary: Tracer,
+}
+
+impl Shelf {
+    /// Looks for a tag, and makes one if there is none.
+    fn visit(&self) -> usize {
+        self.diary.checkpoint(1); // The owner may come in here.
+        let prices = self.prices.lock().unwrap();
+        if prices.tag != 0 {
+            return 0;
+        }
+        let seen = prices.book;
+        self.log("look", "Visitor", &prices);
+        drop(prices);
+        self.diary.checkpoint(1); // And here.
+        self.write("fill", "Visitor", seen);
+        2
+    }
+
+    /// Changes the book first, and then the tag.
+    fn new_price(&self) -> usize {
+        self.diary.checkpoint(2); // The visitor may come in here.
+        let mut prices = self.prices.lock().unwrap();
+        prices.book = 2;
+        self.log("save", "Owner", &prices);
+        drop(prices);
+        self.diary.checkpoint(2); // And here.
+        self.write("new_tag", "Owner", 2);
+        2
+    }
+
+    fn write(&self, step: &str, actor: &str, version: i64) {
+        let mut prices = self.prices.lock().unwrap();
+        if prices.tag < version {
+            prices.tag = version;
+        }
+        self.log(step, actor, &prices);
+    }
+
+    fn log(&self, step: &str, actor: &str, prices: &Prices) {
+        let step = self.diary.step(step).single(actor);
+        step.state("book", prices.book).state("tag", prices.tag).emit();
+    }
+}
+
+#[test]
+fn old_price() {
+    let new_shelf = |diary| {
+        let prices = Mutex::new(Prices { book: 1, tag: 0 });
+        let state = |shelf: &Shelf| {
+            let prices = shelf.prices.lock().unwrap();
+            json!({"book": prices.book, "tag": prices.tag})
+        };
+        System::new(Shelf { prices, diary }, state)
+            .call("Visitor", |shelf| shelf.visit())
+            .call("Owner", |shelf| shelf.new_price())
+    };
+    explore("old-price.qed", new_shelf, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="price.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** Knows the versions of the price. A tag with 0 is missing. */
+class Shelf {
+  book = 1;
+  tag = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Looks for a tag, and makes one if there is none. */
+  async visit(): Promise<number> {
+    await this.diary.checkpoint(1); // The owner may come in here.
+    if (this.tag !== 0) return 0;
+    const seen = this.book;
+    this.log("look", "Visitor");
+    await this.diary.checkpoint(1); // And here.
+    this.write("fill", "Visitor", seen);
+    return 2;
+  }
+
+  /** Changes the book first, and then the tag. */
+  async newPrice(): Promise<number> {
+    await this.diary.checkpoint(2); // The visitor may come in here.
+    this.book = 2;
+    this.log("save", "Owner");
+    await this.diary.checkpoint(2); // And here.
+    this.write("new_tag", "Owner", 2);
+    return 2;
+  }
+
+  write(step: string, actor: string, version: number) {
+    if (this.tag < version) {
+      this.tag = version;
+    }
+    this.log(step, actor);
+  }
+
+  log(step: string, actor: string) {
+    this.diary.step(step).actor(actor).set("book", this.book).set("tag", this.tag).emit();
+  }
+}
+
+it("never puts an older price over a newer one", async () => {
+  await explore("old-price.qed", (diary) => {
+    const shelf = new Shelf(diary);
+    return {
+      calls: { Visitor: () => shelf.visit(), Owner: () => shelf.newPrice() },
+      state: () => ({ book: shelf.book, tag: shelf.tag }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/PriceTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PriceTest {
+  /** Knows the versions of the price. A tag with 0 is missing. */
+  static class Shelf {
+    int book = 1;
+    int tag = 0;
+    final Tracer diary;
+
+    Shelf(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Looks for a tag, and makes one if there is none. */
+    int visit() {
+      diary.checkpoint(1); // The owner may come in here.
+      int seen;
+      synchronized (this) {
+        if (tag != 0) return 0;
+        seen = book;
+        log("look", "Visitor");
+      }
+      diary.checkpoint(1); // And here.
+      write("fill", "Visitor", seen);
+      return 2;
+    }
+
+    /** Changes the book first, and then the tag. */
+    int newPrice() {
+      diary.checkpoint(2); // The visitor may come in here.
+      synchronized (this) {
+        book = 2;
+        log("save", "Owner");
+      }
+      diary.checkpoint(2); // And here.
+      write("new_tag", "Owner", 2);
+      return 2;
+    }
+
+    synchronized void write(String step, String actor, int version) {
+      if (tag < version) {
+        tag = version;
+      }
+      log(step, actor);
+    }
+
+    void log(String step, String actor) {
+      diary.step(step).actor(actor).set("book", book).set("tag", tag).emit();
+    }
+  }
+
+  @Test
+  void oldPrice() {
+    Explore.explore("old-price.qed", diary -> {
+      var shelf = new Shelf(diary);
+      return new Explore.Calls(() -> Map.of("book", shelf.book, "tag", shelf.tag))
+          .steps("Visitor", () -> shelf.visit())
+          .steps("Owner", () -> shelf.newPrice());
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/PriceTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class PriceTest {
+    /** Knows the versions of the price. A tag with 0 is missing. */
+    class Shelf(val diary: Tracer) {
+        var book = 1
+        var tag = 0
+
+        /** Looks for a tag, and makes one if there is none. */
+        fun visit(): Int {
+            diary.checkpoint(1) // The owner may come in here.
+            val seen: Int
+            synchronized(this) {
+                if (tag != 0) return 0
+                seen = book
+                log("look", "Visitor")
+            }
+            diary.checkpoint(1) // And here.
+            write("fill", "Visitor", seen)
+            return 2
+        }
+
+        /** Changes the book first, and then the tag. */
+        fun newPrice(): Int {
+            diary.checkpoint(2) // The visitor may come in here.
+            synchronized(this) {
+                book = 2
+                log("save", "Owner")
+            }
+            diary.checkpoint(2) // And here.
+            write("new_tag", "Owner", 2)
+            return 2
+        }
+
+        @Synchronized
+        fun write(step: String, actor: String, version: Int) {
+            if (tag < version) {
+                tag = version
+            }
+            log(step, actor)
+        }
+
+        private fun log(step: String, actor: String) {
+            diary.step(step).actor(actor).set("book", book).set("tag", tag).emit()
+        }
+    }
+
+    @Test
+    fun oldPrice() {
+        Explore.explore("old-price.qed") { diary ->
+            val shelf = Shelf(diary)
+            Explore.Calls { mapOf("book" to shelf.book, "tag" to shelf.tag) }
+                .steps("Visitor") { shelf.visit() }
+                .steps("Owner") { shelf.newPrice() }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the other one may come in between.
+- Both write the tag with `write`, which compares first.
+- The lock stands for the database and for the script in the cache. Nobody holds it for the whole visit, because reading the price and writing the tag are two steps in a real program too.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run OldPrice .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test price
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run price.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests PriceTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests PriceTest
+```
+
+</TabItem>
+</Tabs>
+
+All 20 orders pass. Now take away the comparing: in `write`, change the condition of the `if` to `true`, and run it again:
+
+```text
+explore: 3 of 20 orders fail.
+```
+
+In the first of them, the visitor looks into the book, the owner does everything, and then the visitor writes the old tag.
 
 ## Try it yourself
 
