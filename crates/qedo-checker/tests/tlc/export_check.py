@@ -45,6 +45,22 @@ ANSWERS = re.compile(
     r"The behavior up to|The following behavior|The number of states|Deadlock reached|"
     r"This was|The error occurred|The nested|In evaluat)")
 
+# Models that need something without a translation yet. Each has to be refused,
+# or leave out rules, for just this reason. No other model may.
+LATER = {
+    "channels_in_rules.qed": {"a rule that looks into a channel"},
+    "chameneos.qed": {"`choose`"},
+    "enabled.qed": {"`enabled`"},
+    "enabled_init.qed": {"`enabled`"},
+    "enabled_int.qed": {"`enabled`"},
+    "enabled_names.qed": {"`enabled`"},
+    "folds.qed": {"`choose`", "`fold`"},
+    "names_like_channels.qed": {"a rule that looks into a channel"},
+    "scheduling_allocator.qed": {"`choose`"},
+    "spanning_tree.qed": {"`enabled`"},
+    "write_through_cache.qed": {"`choose`"},
+}
+
 
 def run(command, cwd=None):
     try:
@@ -319,12 +335,16 @@ def compare(tlc, folder, module, check, left_out):
 def check(tlc, qedo, path, folder):
     """One result for each module of a model."""
     code, out, err = run([qedo, "export", "--tla", path, "--out", folder])
+    name = os.path.basename(path)
+    later = set(re.findall(r": ([^:]*) is not supported yet$", err, re.M))
+    if later != LATER.get(name, set()) and not name.startswith("random"):
+        said = ", ".join(sorted(later)) or "nothing"
+        return [("error", f"{said} is not supported yet, which is not what LATER says")]
     if code != 0:
         kind = "error" if code != 2 else "unsupported" if "UNSUPPORTED" in err else "invalid"
         # Only models made for it may be refused, so that no gap goes unseen.
-        refused = os.path.basename(path).startswith("refused_")
-        later = kind == "unsupported" and err.rstrip().endswith("is not supported yet")
-        if (kind == "unsupported") != refused and not later and not os.path.basename(path).startswith("random"):
+        refused = name.startswith("refused_") or bool(later)
+        if (kind == "unsupported") != refused and not name.startswith("random"):
             kind = "error"
         if "error: " not in err and kind == "invalid":
             kind = "error"
@@ -333,7 +353,7 @@ def check(tlc, qedo, path, folder):
     # TLA+ has no words for these; everything else has to be there.
     left_out = [l.removeprefix("LEFT OUT ") for l in err.splitlines() if l.startswith("LEFT OUT ")]
     odd = [l for l in left_out if not re.search(r"TLA\+ (cannot say|has no)|TLA\+ tools cannot compare|depends on the order of values|calls too many others or itself|is not supported yet", l)]
-    if odd and not os.path.basename(path).startswith("left_out"):
+    if odd and not name.startswith("left_out"):
         return [("error", odd[0])]
     code, out, err = run([qedo, "check", "--json", "--no-symmetry", "--workers", "1", path])
     if code is None:
