@@ -1,0 +1,16 @@
+# A monitor is a part of each step, so it cannot ask what is possible.
+model "A monitor asks"
+var n: 0..3 = 0
+var k: 0..1 = 0
+action Up:
+    when n < 2 or k == 1
+    n = min(n + 1, 3)
+action K:
+    when k == 0 and n == 0
+    k = 1
+def up = enabled Up
+monitor "m":
+    var s: 0..1 = 0
+    on [up]:
+        s = 1
+expect "r": always n <= 2

@@ -11,8 +11,35 @@ CONSTANT none
 Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Client == 1..2
 
-VARIABLES lock, got, tries, pc, wire, seen, last
-vars == <<lock, got, tries, pc, wire, seen, last>>
+VARIABLES lock, got, tries, pc, wire, seen, last, was_lock, was_got
+vars == <<lock, got, tries, pc, wire, seen, last, was_lock, was_got>>
+
+Can_Reset ==
+    /\ lock = 0 /\ got = 2
+Can_Client_start(self) ==
+    /\ pc[self] = "start"
+    /\ lock = 0
+busy == ~(\E c \in Client: Can_Client_start(c))
+can_start(c) == Can_Client_start(c)
+Can_Client_inside(self) ==
+    /\ pc[self] = "inside"
+Can_Client_Try(self) ==
+    /\ tries[self] < got
+    /\ (tries[self] + 1) \in 0..2
+Sends_Server_Poll(Fits(_)) ==
+    /\ lock # 0
+    /\ Len(wire) < 1
+    /\ Fits([kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "wire", msg |-> 2])
+Can_Server_Poll ==
+    /\ lock # 0
+    /\ Len(wire) < 1
+Receives_Server_On(Fits(_)) ==
+    /\ wire # <<>>
+    /\ LET msg_1 == Head(wire)
+       IN  /\ Fits([kind |-> "receive", actor |-> "Server", id |-> 1, channel |-> "wire", msg |-> msg_1])
+Was_Can_Reset ==
+    /\ was_lock = 0 /\ was_got = 2
+can_send(k) == Sends_Server_Poll(LAMBDA e: e.kind = "send" /\ e.actor = "Server" /\ e.id = 1 /\ e.msg = k)
 
 TypeOK ==
     /\ lock \in 0..2
@@ -29,11 +56,15 @@ Init ==
     /\ wire = <<>>
     /\ seen = 0
     /\ last = [events |-> <<>>, ended |-> FALSE]
+    /\ was_lock = lock
+    /\ was_got = got
 
 \* What the rules need to know about the last step: its events, and
 \* whether it was marked as progress.
 Record(events, progress) ==
     /\ last' = [events |-> events, ended |-> FALSE]
+    /\ was_lock' = lock
+    /\ was_got' = got
 
 Reset ==
     /\ lock = 0 /\ got = 2
@@ -147,6 +178,8 @@ Finish ==
     /\ ~last.ended
     /\ ~ENABLED Next
     /\ last' = [events |-> <<>>, ended |-> TRUE]
+    /\ was_lock' = lock
+    /\ was_got' = got
     /\ UNCHANGED <<lock, got, tries, pc, wire, seen>>
 
 \* A step that would change nothing counts as taken.
@@ -160,39 +193,58 @@ Fairness ==
 
 Spec == Init /\ [][Next \/ Finish]_vars /\ Fairness
 
-\* Left out: "an action of the model": `enabled` is not supported yet.
+\* an action of the model
+an_action_of_the_model == Can_Reset = (lock = 0 /\ got = 2)
 
-\* Left out: "some copy": `enabled` is not supported yet.
+\* some copy
+some_copy == busy = (lock # 0 \/ (\A c \in Client: ~(pc[c] = "start")))
 
-\* Left out: "one copy": `enabled` is not supported yet.
+\* one copy
+one_copy == Can_Client_start(1) = (lock = 0 /\ pc[1] = "start")
 
-\* Left out: "a copy in a definition": `enabled` is not supported yet.
+\* a copy in a definition
+a_copy_in_a_definition == \A c \in Client: can_start(c) => pc[c] = "start"
 
-\* Left out: "a step of a process": `enabled` is not supported yet.
+\* a step of a process
+a_step_of_a_process == Can_Client_inside(2) => lock = 2
 
-\* Left out: "an action of a copy": `enabled` is not supported yet.
+\* an action of a copy
+an_action_of_a_copy == (\E c \in Client: Can_Client_Try(c)) = (\E c \in Client: tries[c] < got)
 
-\* Left out: "a message sent": `enabled` is not supported yet.
+\* a message sent
+a_message_sent == Sends_Server_Poll(LAMBDA e: e.kind = "send" /\ e.actor = "Server" /\ e.id = 1 /\ e.msg = 2) = Can_Server_Poll
 
-\* Left out: "never sent": `enabled` is not supported yet.
+\* never sent
+never_sent == ~Sends_Server_Poll(LAMBDA e: e.kind = "send" /\ e.actor = "Server" /\ e.id = 1 /\ e.msg = 1)
 
-\* Left out: "a message received": `enabled` is not supported yet.
+\* a message received
+a_message_received == Receives_Server_On(LAMBDA e: e.kind = "receive" /\ e.actor = "Server" /\ e.id = 1) => ~Can_Server_Poll
 
-\* Left out: "before the step": `enabled` is not supported yet.
+\* before the step
+before_the_step == last.ended \/ ((\E e \in Elems(last.events): e.kind = "step" /\ e.name = "Reset" /\ e.actor = none) => Was_Can_Reset)
 
-\* Left out: "monitors do not block": `enabled` is not supported yet.
+\* monitors do not block
+monitors_do_not_block == (lock = 1 /\ Sends_Server_Poll(LAMBDA e: e.kind = "send" /\ e.actor = "Server" /\ e.id = 1)) => Can_Server_Poll
 
-\* Left out: "a message with a value": `enabled` is not supported yet.
+\* a message with a value
+a_message_with_a_value == \A k \in 0..2: can_send(k) => k = 2
 
-\* Left out: "a message with a variable": `enabled` is not supported yet.
+\* a message with a variable
+a_message_with_a_variable == Sends_Server_Poll(LAMBDA e: e.kind = "send" /\ e.actor = "Server" /\ e.id = 1 /\ e.msg = got) => got = 2
 
-\* Left out: "a value without parameters": `enabled` is not supported yet.
+\* a value without parameters
+\* Possible if TLC finds this violated.
+a_value_without_parameters == TypeOK => ~can_send(2)
 
-\* Left out: "in time": `enabled` is not supported yet.
+\* in time
+in_time == (Can_Client_inside(1) = TRUE /\ vars = vars) ~> lock = 0
 
-\* Left out: "fails": `enabled` is not supported yet.
+\* fails
+fails == \E c \in Client: Can_Client_start(c)
 
-\* Left out: "reached": `enabled` is not supported yet.
+\* reached
+\* Possible if TLC finds this violated.
+reached == TypeOK => ~(Can_Reset /\ (\E c \in Client: Can_Client_start(c)))
 =======================================================
 
 ---- enabled.cfg
@@ -200,37 +252,32 @@ SPECIFICATION Spec
 CONSTANT none = none
 CHECK_DEADLOCK FALSE
 INVARIANT TypeOK
+INVARIANT an_action_of_the_model
+INVARIANT some_copy
+INVARIANT one_copy
+INVARIANT a_copy_in_a_definition
+INVARIANT a_step_of_a_process
+INVARIANT an_action_of_a_copy
+INVARIANT a_message_sent
+INVARIANT never_sent
+INVARIANT a_message_received
+INVARIANT before_the_step
+INVARIANT monitors_do_not_block
+INVARIANT a_message_with_a_value
+INVARIANT a_message_with_a_variable
+INVARIANT fails
+PROPERTY in_time
 
----- left out: an action of the model: `enabled` is not supported yet
+---- enabled_a_value_without_parameters.cfg: a value without parameters
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT a_value_without_parameters
 
----- left out: some copy: `enabled` is not supported yet
-
----- left out: one copy: `enabled` is not supported yet
-
----- left out: a copy in a definition: `enabled` is not supported yet
-
----- left out: a step of a process: `enabled` is not supported yet
-
----- left out: an action of a copy: `enabled` is not supported yet
-
----- left out: a message sent: `enabled` is not supported yet
-
----- left out: never sent: `enabled` is not supported yet
-
----- left out: a message received: `enabled` is not supported yet
-
----- left out: before the step: `enabled` is not supported yet
-
----- left out: monitors do not block: `enabled` is not supported yet
-
----- left out: a message with a value: `enabled` is not supported yet
-
----- left out: a message with a variable: `enabled` is not supported yet
-
----- left out: a value without parameters: `enabled` is not supported yet
-
----- left out: in time: `enabled` is not supported yet
-
----- left out: fails: `enabled` is not supported yet
-
----- left out: reached: `enabled` is not supported yet
+---- enabled_reached.cfg: reached
+SPECIFICATION Spec
+CONSTANT none = none
+CHECK_DEADLOCK FALSE
+CONSTRAINT TypeOK
+INVARIANT reached

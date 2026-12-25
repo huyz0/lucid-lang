@@ -544,9 +544,7 @@ fn rules(w: &mut Writer, shape: &Shape, broken: Vec<Option<Why>>) -> Rules {
         let before = (w.operators.len(), w.recursive.len(), w.definitions.len());
         w.fuel = super::step::FUEL;
         if let Err(why) = rule(w, shape, p, &base, &marks, &mut out) {
-            w.operators.truncate(before.0);
-            w.recursive.truncate(before.1);
-            w.definitions.truncate(before.2);
+            w.forget(before);
             out.left_out.push((line(&p.name), why.message));
         }
     }

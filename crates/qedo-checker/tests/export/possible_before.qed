@@ -1,0 +1,64 @@
+# What was `enabled` before the last step, for steps that change all kinds of
+# variables: each of these has to be remembered.
+model "Possible before"
+type Spot = { x: 0..1, at: 0..1 }
+channel post per Node: 0..1 max 1
+
+var n: 0..1 = 0
+var spot: Spot = Spot { x: 0, at: 0 }
+var left: map Node to 0..1 = map c in Node: 1
+
+actor Node count 2:
+    var seen: 0..1 = 0
+    timer rest: 0..1
+    action Look:
+        when rest == none or rest expired
+        seen = 1 - seen * 1
+        start rest for 1
+    action Post:
+        send left[me] on post[Node[1]]
+        left[me] = 0
+    on k from post[me]:
+        when k == n
+        n = 1 - k
+
+actor Guest pool 1:
+    var room: 0..1 = 0
+    process:
+        when n > 0
+        then sleep
+        for i in {0, 1}:
+            when n != i
+            n = i
+            then wake
+            when room == i
+            room = 1 - i
+
+# The loop has no round, so nothing gets to `nowhere`.
+actor Idle:
+    process:
+        for i in range(1, 1):
+            n = i
+            then nowhere
+            send i on post[Node[1]]
+
+action Move:
+    when spot.x < 1
+    spot.x += 1
+    n = spot.x
+action Mark:
+    pick c from Node
+    when c.seen == spot.x
+    c.seen = 0
+action Let:
+    spawn Guest(room: spot.at)
+
+expect "a timer": always (last step is Node[1].Look implies was enabled Node[1].Look)
+expect "a queue": always (last step is Node[2].Post implies was enabled (Node[2] sends _))
+expect "a field": always (last step is Move implies was enabled Move and n in 0..2)
+expect "a copy": always (last step is Mark implies was enabled Mark)
+expect "a pool": always (last step is Let implies was enabled Let and not enabled Let)
+expect "a loop": always (last step is Guest[1].wake implies was enabled Guest[1].wake)
+expect "nowhere": always not enabled Idle.nowhere and not enabled (Idle sends _)
+check:
+    deadlock off

@@ -66,6 +66,8 @@ Worker_critical(self) ==
 | place in a `process` | the variable `pc` |
 | fair and strongly fair steps | `WF` and `SF` in `Fairness` |
 | `was`, `last step is`, patterns | extra variables that remember the last step |
+| `enabled Client.start` | the condition `Can_Client_start(self)` |
+| `enabled (Server sends 2)` | `Sends_Server_Poll(Fits)`, with a test for the message |
 | leaving a type | `TypeOK`, or an `Assert` inside the step |
 | `explore only where`, `ignore` | `CONSTRAINT`, `VIEW` |
 | `int in a..b` | `IF … ELSE UNCHANGED vars`: a step that leaves the range leads nowhere |
@@ -83,40 +85,46 @@ With a `VIEW`, TLC may miss a run that breaks a rule such as `eventually` or
 `leads to`. The module says so where it matters: remove `VIEW` from the
 configuration to be sure.
 
+TLA+ has an `ENABLED` of its own, but it answers another question. For it a step
+that leaves a type is possible, and one that an `Assert` stops is an error. A
+step past the bound for `int` changes nothing in the module, so everything that
+follows in it would not count. So each step that a rule asks about is written a
+second time, as a condition on one state. `Was_Can_…` is the same for the state
+before the last step, and `Next_Can_…` for the one after the step being taken.
+
 ## What is left out
 
 TLA+ has no way to say `always possible`, `next` or `until`. The command names
-these rules and leaves them out. It does the same with rules that use
-`enabled`, which has no translation yet, and with rules that use a name from
-`last step is` outside of it, as in `last step is A receives Hi(n: k) implies
-x == k`. A model
-with a step that has no translation is refused, with the line (and the file,
-for a part of the model that comes from another one) or the name of the
-variable. That happens for a variable whose type is a constant set that mixes
-different kinds of values, as in `{0, true}`, and for a monitor that changes a
-variable of a copy, which is an error in Qedo. It also happens when a loop
-inside one step goes through a collection that changes and may hold more than
-32 values (which counts for ranges up to a `sum`, and for most collections that
-a definition builds by using itself), when a step has too many different paths,
-or when a monitor makes a choice. It also happens for a map with several names
-(unless the keys are just these names, as in `{(a, b): 0 for a, b in S}`), for
-a map with lists as keys, a map made from a list or a list made from pairs, for
-a change to `t[i]` in a tuple with different types where `i` is no constant,
-and where values other than numbers and names are put in order, as in
-`values(m)` for a map whose keys are records or `choose` in a set of records,
-lists or sets, unless the set is always the same and has at most 12 values. A
-definition that uses itself is refused where the export cannot tell what kind
-of value it gives back, as in `def f(x: 0..2) = {f(y) for y in s[x]}`, and so
-is a `fold` whose result is of a new kind each time, as in `fold t from {} for
-x in s: {t}`. A definition that uses itself is also refused where a step needs
-it for the state it leads to, or a rule for the one before (`was`). TLA+ writes
-a copy of `actor A count N` like a number and one of `actor A in S` like its
-element of `S`, so a model or rule that depends on the difference is refused or
-left out as well. So is one that mixes values of different kinds, by comparing
-a set with a list or keeping `{}` in a list of maps, counting with a copy, or
-putting either where a number belongs, or by using something else where only
-one kind fits, as in `keys(s)` of a set, `rest(t)` of a tuple or `let (a, b) =
-l` for a list. Qedo reports most of these as errors when it gets there.
+these rules and leaves them out. It does the same with rules that use a name
+from `last step is` outside of it, as in `last step is A receives Hi(n: k)
+implies x == k`. A model with a step that has no translation is refused, with
+the line (and the file, for a part of the model that comes from another one) or
+the name of the variable. That happens for a variable whose type is a constant
+set that mixes different kinds of values, as in `{0, true}`, and for a monitor
+that changes a variable of a copy, which is an error in Qedo. It also happens
+when a loop inside one step goes through a collection that changes and may hold
+more than 32 values (which counts for ranges up to a `sum`, and for most
+collections that a definition builds by using itself), when a step has too many
+different paths, when a monitor makes a choice, or when a step of it asks what
+is `enabled`. It also happens for a map with several names (unless the keys are
+just these names, as in `{(a, b): 0 for a, b in S}`), for a map with lists as
+keys, a map made from a list or a list made from pairs, for a change to `t[i]`
+in a tuple with different types where `i` is no constant, and where values other
+than numbers and names are put in order, as in `values(m)` for a map whose keys
+are records or `choose` in a set of records, lists or sets, unless the set is
+always the same and has at most 12 values. A definition that uses itself is
+refused where the export cannot tell what kind of value it gives back, as in
+`def f(x: 0..2) = {f(y) for y in s[x]}`, and so is a `fold` whose result is of a
+new kind each time, as in `fold t from {} for x in s: {t}`. A definition that
+uses itself is also refused where a step needs it for the state it leads to, or
+a rule for the one before (`was`). TLA+ writes a copy of `actor A count N` like
+a number and one of `actor A in S` like its element of `S`, so a model or rule
+that depends on the difference is refused or left out as well. So is one that
+mixes values of different kinds, by comparing a set with a list or keeping `{}`
+in a list of maps, counting with a copy, or putting either where a number
+belongs, or by using something else where only one kind fits, as in `keys(s)` of
+a set, `rest(t)` of a tuple or `let (a, b) = l` for a list. Qedo reports most of
+these as errors when it gets there.
 
 Some differences remain, because TLC works in another way:
 
@@ -138,6 +146,15 @@ Some differences remain, because TLC works in another way:
 - A record or message that is built but neither stored nor sent, as in
   `when m != Data(n: x + 1)`, may hold an `int` outside of `int in`. TLC goes
   on where Qedo ends the search.
+- A step that goes wrong does not count for `enabled`, whatever it is that goes
+  wrong. TLC stops with an error where a value of the step does not exist, as in
+  `1 / x` or `first(l)`. Qedo reports that step as well, unless the search does
+  not get to it: past `int in` or outside of `explore only where`. If TLC does
+  not need the value, and it stands in a definition, in one branch of a value or
+  behind `for`, `all` or `some`, TLC does not notice and takes the step for
+  possible.
+- With `ignore x`, a rule that needs `x` before the last step, as `was x` or
+  `was enabled` do, makes TLC keep states apart that Qedo takes for one.
 - TLC looks at the patterns of all rules in every step. If one goes wrong, as in
   `never ([3 / x == 1] then A)` where `x` is 0, it stops there. Qedo has no
   answer to that rule only.

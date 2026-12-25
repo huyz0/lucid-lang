@@ -624,3 +624,128 @@ fn loops_have_a_limit() {
         }
     }
 }
+
+/// A step that goes wrong does not count for `enabled`, but nothing in the
+/// condition for it uses its values. Those that may go wrong are computed, so
+/// that TLC notices. It would call the step possible.
+#[test]
+fn a_step_that_is_asked_about_computes_its_values() {
+    let model = r#"
+model "W"
+type R = { a: int }
+type M = Data(n: int) | Stop
+var x: 0..3 = 0
+var y: int = 0
+var b: bool = true
+var o: int or none = none
+var ob: bool or none = none
+var op: (0..1, 0..1) or none = none
+var ol: (list of 0..2 max 2) or none = none
+var ro: R or none = none
+var mo: (map 0..1 to int) or none = none
+var big: set of int = {}
+var may: (set of int) or none = none
+var l: list of 0..3 max 2 = []
+var m: map 0..3 to int = {i: 0 for i in 0..3}
+var mm: map 0..1 to int = {i: 0 for i in 0..1}
+var lp: list of P max 2 = [P[1], P[2]]
+var lo: list of (P or none) max 2 = [none]
+channel c: M max 1 (drop when full)
+channel q per P: int max 1 (drop when full)
+def share(k: 0..3, each: int) = 0 if k == 2 else each
+actor P count 2:
+    var v: int = 0
+actor S count 2:
+    process:
+        b = b
+actor W pool 1:
+    var j: int = 0
+"#;
+    let rows = [
+        ( "y = x + 1" , "TRUE" ),
+        ( "y = -x" , "TRUE" ),
+        ( "b = not b and x < 2" , "TRUE" ),
+        ( "y = m[x]" , "TRUE" ),
+        ( "y = P[1].v" , "TRUE" ),
+        ( "y = 1 if b else 2" , "TRUE" ),
+        ( "b = o == none" , "TRUE" ),
+        ( "y = o + 1" , "/\\ (LET now == o + 1 IN now = now)" ),
+        ( "y = -o" , "/\\ (LET now == -o IN now = now)" ),
+        ( "b = not ob" , "/\\ (LET now == ~ob IN now = now)" ),
+        ( "b = ob and b" , "/\\ (LET now == ob /\\ b IN now = now)" ),
+        ( "b = o < 2" , "/\\ (LET now == o < 2 IN now = now)" ),
+        ( "y = mm[x]" , "/\\ (LET now == mm[x] IN now = now)" ),
+        ( "y = l[0]" , "/\\ (LET now == l[1] IN now = now)" ),
+        ( "y = ro.a" , "/\\ (LET now == ro.a IN now = now)" ),
+        ( "y = 1 if ob else 2" , "/\\ (LET now == IF ob THEN 1 ELSE 2 IN now = now)" ),
+        ( "y = P[x].v" , "/\\ (LET now == v[(IF x \\in P THEN x ELSE Assert(FALSE, \"there is no such copy of P\"))] IN now = now)" ),
+        ( "let k = 6 / x\n    y = 0" , "/\\ (LET now == Quot(6, x) IN now = now)" ),
+        ( "let k = l[x]\n    y = k" , "/\\ (LET now == l[x + 1] IN now = now)" ),
+        ( "let k = (first(l), x + 1)\n    y = k[1]" , "/\\ LET k == <<Head(l), x + 1>> IN /\\ (k = k) /\\ (LET now == k[2] IN now = now)" ),
+        ( "let (j, k) = (0, first(l))\n    y = 0" , "/\\ LET pair == <<0, Head(l)>> IN /\\ (pair = pair)" ),
+        ( "let (j, k) = op\n    y = 0" , "/\\ LET pair == op IN /\\ pair # none" ),
+        ( "y += first(l)" , "/\\ (LET now == Head(l) IN now = now)" ),
+        ( "o += 1" , "/\\ (LET now == o + 1 IN now = now)" ),
+        ( "mm[x] += 1" , "/\\ x \\in DOMAIN mm" ),
+        ( "m[first(l)] = 1" , "/\\ (LET now == Head(l) IN now = now)" ),
+        ( "ro.a = 1" , "/\\ (LET now == ro.a IN now = now)" ),
+        ( "mo[1] = 1" , "/\\ (LET now == mo[1] IN now = now)" ),
+        ( "P[first(l)].v = 1" , "/\\ (LET now == (IF Head(l) \\in P THEN Head(l) ELSE Assert(FALSE, \"there is no such copy of P\")) IN now = now)" ),
+        ( "lp[0].v = 1" , "/\\ (LET now == lp[1] IN now = now)" ),
+        ( "lo[0].v = 1" , "/\\ (LET now == lo[1] IN now = now) /\\ lo[1] # none" ),
+        ( "if first(l) == 1:\n        y = 1\n    else:\n        y = 1" , "/\\ (LET now == Head(l) = 1 IN now = now)" ),
+        ( "if ob:\n        y = 1\n    else:\n        y = 1" , "/\\ ob # none" ),
+        ( "if b:\n        y = first(l)\n    else:\n        y = 1" , "/\\ (b => (LET now == Head(l) IN now = now))" ),
+        ( "for i in ol:\n        y = 0" , "/\\ ol # none" ),
+        ( "for i in [first(l)]:\n        y = 0" , "/\\ (LET now == <<Head(l)>> IN now = now)" ),
+        ( "match first(l):\n        case _:\n            y = 0" , "/\\ (LET now == Head(l) IN now = now)" ),
+        ( "send Data(n: first(l)) on c" , "/\\ (LET now == [type |-> \"Data\", n |-> Head(l)] IN now = now)" ),
+        ( "send 1 on q[P[x]]" , "/\\ (LET now == (IF x \\in P THEN x ELSE Assert(FALSE, \"there is no such copy of P\")) IN now = now)" ),
+        ( "send 1 on q[lp[0]]" , "/\\ (LET now == lp[1] IN now = now)" ),
+        ( "spawn W(j: first(l))" , "/\\ (\\E c_1 \\in W: ~alive[c_1]) = TRUE /\\ (LET now == Head(l) IN now = now)" ),
+        ( "big = {1} - big" , "/\\ (LET now == {1} \\ big IN now = now)" ),
+        ( "big = big - {first(l)}" , "/\\ (LET now == {Head(l)} IN now = now) /\\ (LET now_1 == big \\ {Head(l)} IN now_1 = now_1)" ),
+        ( "b = big subset of may" , "/\\ (LET now == big \\subseteq (IF may # none THEN may ELSE Assert(FALSE, \"there is no set here\")) IN now = now)" ),
+        ( "b = big & may == big" , "/\\ (LET now == big \\cap (IF may # none THEN may ELSE Assert(FALSE, \"there is no set here\")) IN now = now) /\\ (LET now_1 == big \\cap (IF may # none THEN may ELSE Assert(FALSE, \"there is no set here\")) = big IN now_1 = now_1)" ),
+        ( "pick k from {i for i in 0..1 if 6 / x > i}\n    y = k" , "/\\ (LET now == {i \\in 0..1: Quot(6, x) > i} IN now = now) /\\ \\E k \\in {i \\in 0..1: Quot(6, x) > i}: TRUE" ),
+        ( "pick k from 0..x\n    y = k" , "/\\ \\E k \\in 0..x: TRUE" ),
+        ( "when share(x, 6 / x) == 0\n    y = 0" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ share(x, Quot(6, x)) = 0" ),
+        ( "when b or 6 / x == 1\n    y = 0" , "/\\ (b \\/ Quot(6, x) = 1) = TRUE" ),
+        ( "assert share(x, 6 / x) == 0\n    y = 0" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ share(x, Quot(6, x)) = 0" ),
+        ( "y = share(x, x + 1)" , "/\\ (LET now == share(x, x + 1) IN now = now)" ),
+        ( "y = share(x, share(6 / x, 1))" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ (LET now_1 == share(Quot(6, x), 1) IN now_1 = now_1) /\\ (LET now_2 == share(x, share(Quot(6, x), 1)) IN now_2 = now_2)" ),
+        ( "y = {i: 6 / i for i in 0..x}[1]" , "/\\ (LET now == [i \\in 0..x |-> Quot(6, i)] IN now = now) /\\ (LET now_1 == [i \\in 0..x |-> Quot(6, i)][1] IN now_1 = now_1)" ),
+        ( "y = {i: i for i in 0..x}[1]" , "/\\ (LET now == [i \\in 0..x |-> i] IN now = now) /\\ (LET now_1 == [i \\in 0..x |-> i][1] IN now_1 = now_1)" ),
+        ( "b = (some i in {6 / x}: i == 1)" , "/\\ (LET now == {Quot(6, x)} IN now = now) /\\ (LET now_1 == \\E i \\in {Quot(6, x)}: i = 1 IN now_1 = now_1) = TRUE" ),
+        ( "b = 1 in {i for i in {6 / x}} or b" , "/\\ (LET now == {Quot(6, x)} IN now = now) /\\ (LET now_1 == {Quot(6, x)} IN now_1 = now_1) /\\ (LET now_2 == 1 \\in {Quot(6, x)} \\/ b IN now_2 = now_2) = TRUE" ),
+        ( "y = fold t from 6 / x for i in big: t + i" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ (LET now_1 == Fold(Sorted(big, LAMBDA a, b_1: a < b_1), Quot(6, x), LAMBDA t, i: t + i) IN now_1 = now_1)" ),
+        ( "y = 1 if share(x, 6 / x) == 1 else 0" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ (LET now_1 == IF share(x, Quot(6, x)) = 1 THEN 1 ELSE 0 IN now_1 = now_1)" ),
+        ( "y = [share(x, 6 / x), 1][1]" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ (LET now_1 == <<share(x, Quot(6, x)), 1>> IN now_1 = now_1) /\\ (LET now_2 == <<share(x, Quot(6, x)), 1>>[2] IN now_2 = now_2)" ),
+        ( "y = max(6 / x, 1)" , "/\\ (LET now == Quot(6, x) IN now = now) /\\ (LET now_1 == Max({Quot(6, x), 1}) IN now_1 = now_1)" ),
+        ( "y = -share(x, first(l))" , "/\\ (LET now == Head(l) IN now = now) /\\ (LET now_1 == -share(x, Head(l)) IN now_1 = now_1)" ),
+        ( "b = S[share(x, first(l))] is at start" , "/\\ (LET now == Head(l) IN now = now) /\\ (LET now_1 == pc[(IF share(x, Head(l)) \\in S THEN share(x, Head(l)) ELSE Assert(FALSE, \"there is no such copy of S\"))] = \"start\" IN now_1 = now_1)" ),
+        ( "b = Data(n: share(x, first(l))) == Stop" , "/\\ (LET now == Head(l) IN now = now) /\\ (LET now_1 == [type |-> \"Data\", n |-> share(x, Head(l))] = [type |-> \"Stop\"] IN now_1 = now_1)" ),
+        ( "b = R { a: share(x, first(l)) } == ro" , "/\\ (LET now == Head(l) IN now = now) /\\ (LET now_1 == [a |-> share(x, Head(l))] = ro IN now_1 = now_1)" ),
+        ( "y = {0: share(x, first(l))}[0]" , "/\\ (LET now == Head(l) IN now = now) /\\ (LET now_1 == (0 :> share(x, Head(l))) IN now_1 = now_1) /\\ (LET now_2 == ((0 :> share(x, Head(l))))[0] IN now_2 = now_2)" ),
+    ];
+    for (body, expected) in rows {
+        let src = format!("{model}action Bad:\n    {body}\nexpect \"r\": always enabled Bad\n");
+        let module = text(&src, "values");
+        let condition = module.split("Can_Bad ==\n").nth(1).unwrap_or(&module);
+        let condition = condition.split("\n\n").next().unwrap_or("");
+        let words: Vec<&str> = condition.split_whitespace().collect();
+        assert_eq!(words.join(" "), expected, "{body}");
+    }
+}
+
+/// The run may stop where a step is possible, which is a condition with a
+/// choice in it. TLC would try each side of that.
+#[test]
+fn a_run_ends_by_a_choice_that_only_a_definition_shows() {
+    for when in ["x == 0 or x == 1", "low()"] {
+        let src = format!("var x: 0..2 = 0\ndef low() = x == 0 or x == 1\naction Up:\n    when {when}\n    x += 1\ndone when enabled Up\n");
+        let module = text(&src, "ends");
+        assert!(module.contains("Ended == Can_Up\n"), "{module}");
+        assert!(module.contains("Terminating == Ended = TRUE"), "{module}");
+    }
+}

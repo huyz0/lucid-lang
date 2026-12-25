@@ -47,13 +47,7 @@ ANSWERS = re.compile(
 
 # Models that need something without a translation yet. Each has to be refused,
 # or leave out rules, for just this reason. No other model may.
-LATER = {
-    "enabled.qed": {"`enabled`"},
-    "enabled_init.qed": {"`enabled`"},
-    "enabled_int.qed": {"`enabled`"},
-    "enabled_names.qed": {"`enabled`"},
-    "spanning_tree.qed": {"`enabled`"},
-}
+LATER = {}
 
 
 def run(command, cwd=None):
@@ -254,6 +248,11 @@ def compare(tlc, folder, module, check, left_out):
                 return "verdict", f'"{rule}" is not possible in Qedo, but in TLC\n{gist(out)}'
         # Both look at the nearest states first.
         length = first_error(out)
+        # A rule that asks what was possible before the step, or is after it,
+        # goes wrong one state away from the step that it asks about.
+        beside = re.search(r"^(Was|Next)_(Can|Sends|Receives)_", text, re.M)
+        if length and beside and min(abs(length - n) for n in lengths) == 1:
+            length = min(lengths)
         skipped = check.get("skipped_orders")
         if length is not None and lengths and length != min(lengths) and not skipped:
             return "error", f"something goes wrong after {min(lengths)} states in Qedo, {length} in TLC\n{gist(out)}"

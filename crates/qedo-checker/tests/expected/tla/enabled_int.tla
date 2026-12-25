@@ -8,6 +8,25 @@ CONSTANT none
 VARIABLES x, p, small, sent, pc, points, wire
 vars == <<x, p, small, sent, pc, points, wire>>
 
+Can_Up ==
+    TRUE
+Can_Move ==
+    TRUE
+Sends_Sender_start(Fits(_)) ==
+    /\ pc = "start"
+    /\ ~sent
+    /\ Len(wire) < 1
+    /\ Fits([kind |-> "send", actor |-> "Sender", id |-> 1, channel |-> "wire", msg |-> x + 1])
+Can_Pointer_point ==
+    /\ Len(points) < 1
+Sends_Pointer_point(Fits(_)) ==
+    /\ Len(points) < 1
+    /\ Fits([kind |-> "send", actor |-> "Pointer", id |-> 1, channel |-> "points", msg |-> [x |-> x + 1]])
+Can_Sender_more ==
+    /\ pc = "more"
+Can_Small ==
+    /\ (small + x) \in 0..1
+
 TypeOK ==
     /\ x \in Int
     /\ p \in [x: Int]
@@ -100,32 +119,32 @@ Terminating == Ended /\ UNCHANGED vars
 
 Spec == Init /\ [][Next \/ Terminating]_vars
 
-\* Left out: "up": `enabled` is not supported yet.
+\* up
+up == Can_Up
 
-\* Left out: "a field": `enabled` is not supported yet.
+\* a field
+a_field == Can_Move
 
-\* Left out: "a message": `enabled` is not supported yet.
+\* a message
+a_message == (pc = "start" /\ ~sent) => Sends_Sender_start(LAMBDA e: e.kind = "send" /\ e.actor = "Sender" /\ e.id = 1)
 
-\* Left out: "a message with a field": `enabled` is not supported yet.
+\* a message with a field
+a_message_with_a_field == Can_Pointer_point => Sends_Pointer_point(LAMBDA e: e.kind = "send" /\ e.actor = "Pointer" /\ e.id = 1 /\ [x |-> x + 1] = [x |-> x + 1] /\ e.channel \in {"points"} /\ e.msg = [x |-> x + 1])
 
-\* Left out: "a process": `enabled` is not supported yet.
+\* a process
+a_process == pc = "more" => Can_Sender_more
 
-\* Left out: "an error is not a step": `enabled` is not supported yet.
+\* an error is not a step
+an_error_is_not_a_step == Can_Small = (small + x \in 0..1)
 ===========================================================
 
 ---- enabled_int.cfg
 SPECIFICATION Spec
 CONSTANT none = none
 INVARIANT TypeOK
-
----- left out: up: `enabled` is not supported yet
-
----- left out: a field: `enabled` is not supported yet
-
----- left out: a message: `enabled` is not supported yet
-
----- left out: a message with a field: `enabled` is not supported yet
-
----- left out: a process: `enabled` is not supported yet
-
----- left out: an error is not a step: `enabled` is not supported yet
+INVARIANT up
+INVARIANT a_field
+INVARIANT a_message
+INVARIANT a_message_with_a_field
+INVARIANT a_process
+INVARIANT an_error_is_not_a_step

@@ -11,6 +11,23 @@ CONSTANT none
 VARIABLES log, turns, parts, last_2, got, c, asks
 vars == <<log, turns, parts, last_2, got, c, asks>>
 
+Sends_S_Go(Fits(_)) ==
+    /\ Len(c) < 1
+    /\ Fits([kind |-> "send", actor |-> "S", id |-> 1, channel |-> "c", msg |-> "ben"])
+Sends_S_Tell(Fits(_)) ==
+    /\ Len(asks) < 1
+    /\ Fits([kind |-> "send", actor |-> "S", id |-> 1, channel |-> "asks", msg |-> [type |-> "Of", who |-> "ben"]])
+via(ana) == (Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = ana) \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = ana))
+Can_S_Go ==
+    /\ Len(c) < 1
+via_2(ana) == (Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = ana) \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = ana))
+Can_S_Tell ==
+    /\ Len(asks) < 1
+Can_S_Log ==
+    /\ (LET now == Append(log, 1) IN now = now)
+    /\ Len(Append(log, 1)) <= 2 /\ Append(log, 1) \in Seq(0..1)
+    /\ (turns + 1) \in 0..3
+
 TypeOK ==
     /\ Len(log) <= 2 /\ log \in Seq(0..1)
     /\ turns \in 0..3
@@ -71,17 +88,23 @@ Spec == Init /\ [][Next]_vars
 
 View == <<got, c, asks>>
 
-\* Left out: "a parameter": `enabled` is not supported yet.
+\* a parameter
+a_parameter == via("ben") = Can_S_Go /\ ~via_2("ana")
 
-\* Left out: "a name": `enabled` is not supported yet.
+\* a name
+a_name == \A ana \in {"ben"}: Can_S_Tell = (Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of" /\ e.msg.who = ana) \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of" /\ e.msg.who = ana))
 
-\* Left out: "a value": `enabled` is not supported yet.
+\* a value
+a_value == ~(Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = "ana") \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"c"} /\ e.msg = "ana")) /\ ~(Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of" /\ e.msg.who = "ana") \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of" /\ e.msg.who = "ana"))
 
-\* Left out: "a variant": `enabled` is not supported yet.
+\* a variant
+a_variant == ~(Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Stop") \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Stop")) /\ Can_S_Tell = (Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of") \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "Of"))
 
-\* Left out: "another name": `enabled` is not supported yet.
+\* another name
+another_name == ~(Sends_S_Go(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "cat") \/ Sends_S_Tell(LAMBDA e: e.kind = "send" /\ e.actor = "S" /\ e.id = 1 /\ e.channel \in {"asks"} /\ e.msg.type = "cat"))
 
-\* Left out: "a full log": `enabled` is not supported yet.
+\* a full log
+a_full_log == Can_S_Log
 =============================================================
 
 ---- enabled_names.cfg
@@ -90,15 +113,9 @@ CONSTANT none = none
 VIEW View
 CHECK_DEADLOCK FALSE
 INVARIANT TypeOK
-
----- left out: a parameter: `enabled` is not supported yet
-
----- left out: a name: `enabled` is not supported yet
-
----- left out: a value: `enabled` is not supported yet
-
----- left out: a variant: `enabled` is not supported yet
-
----- left out: another name: `enabled` is not supported yet
-
----- left out: a full log: `enabled` is not supported yet
+INVARIANT a_parameter
+INVARIANT a_name
+INVARIANT a_value
+INVARIANT a_variant
+INVARIANT another_name
+INVARIANT a_full_log
