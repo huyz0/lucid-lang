@@ -164,9 +164,10 @@ html [class*="copyButtonSuccessIcon"] {
 code {
   font-variant-ligatures: none !important;
 }
-/* What Qedo prints: the end of a line is often the point of it. Copied pages have
-   drawings in text, which must not wrap. */
-html:not([class*="docs-doc-id-generated/"]) .language-text pre code {
+/* What Qedo prints, in the lessons and the language reference: the end of a line
+   is often the point of it. Other text blocks may hold drawings, which must not wrap. */
+.story pre code,
+html[class*="docs-doc-id-language/"] .language-text pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
