@@ -3,6 +3,9 @@ slug: /cases/cancel-first
 sidebar_label: Cancel comes first
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Cancel an order that isn’t there yet
 
 **Use this when** another computer tells you what happened, one message at a time: orders and cancels, or a payment company that calls your server (a **webhook**).
@@ -144,6 +147,433 @@ Two small tests are enough, because you decide which message comes first:
 2. Send order 18, and then the cancel for it, before the cook looks. No pizza may be baked.
 
 Also send each message a second time, at the end. Nothing may change.
+
+### With the cook
+
+The cook can come in at any moment too. [Finding a race](../workflows/find-a-race.mdx) tries all three in every order. This model has the same steps as the SQL above:
+
+```qedo title="pizza-order.qed"
+model "One order"
+
+type State = Unknown | Waiting | InOven | Cancelled
+
+var order: State = Unknown
+var told: bool = false
+
+action order_arrives:
+    if order == Unknown:
+        order = Waiting
+
+action cancel_arrives:
+    told = true
+    if order != InOven:
+        order = Cancelled
+
+action bake:
+    when order == Waiting
+    order = InOven
+
+expect "a cancel is not forgotten": always (told implies order == Cancelled or order == InOven)
+expect "a cancelled order stays cancelled": always (was order == Cancelled implies order == Cancelled)
+expect "a pizza can be baked": possible order == InOven
+```
+
+- `was order` is the order before a step. So one rule says: no step ends a cancel.
+- `told` means that the kitchen has heard of the cancel. The code doesn’t need it. It is only there for the other rule: whoever was told must not forget it.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="pizza_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+// A Kitchen knows about one order.
+type Kitchen struct {
+	lock  sync.Mutex
+	order string
+	diary *qedo.Tracer
+}
+
+func (k *Kitchen) OrderArrives() {
+	k.diary.Checkpoint(1) // The others may come in here.
+	k.lock.Lock()
+	defer k.lock.Unlock()
+	if k.order == "Unknown" {
+		k.order = "Waiting"
+	}
+	k.log("order_arrives")
+}
+
+func (k *Kitchen) CancelArrives() {
+	k.diary.Checkpoint(2)
+	k.lock.Lock()
+	defer k.lock.Unlock()
+	if k.order != "InOven" {
+		k.order = "Cancelled"
+	}
+	k.log("cancel_arrives")
+}
+
+func (k *Kitchen) Bake() bool {
+	k.diary.Checkpoint(3)
+	k.lock.Lock()
+	defer k.lock.Unlock()
+	if k.order != "Waiting" {
+		return false
+	}
+	k.order = "InOven"
+	k.log("bake")
+	return true
+}
+
+func (k *Kitchen) log(step string) {
+	k.diary.Step(step).Set("order", k.order).Emit()
+}
+
+func TestPizzaOrder(t *testing.T) {
+	qedo.Explore(t, "pizza-order.qed", func(diary *qedo.Tracer) qedo.System {
+		kitchen := &Kitchen{order: "Unknown", diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				qedo.OneStep("Order", func() bool { kitchen.OrderArrives(); return true }),
+				qedo.OneStep("Cancel", func() bool { kitchen.CancelArrives(); return true }),
+				qedo.OneStep("Cook", kitchen.Bake),
+			},
+			State: func() map[string]any { return map[string]any{"order": kitchen.order} },
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/pizza.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Order {
+    Unknown,
+    Waiting,
+    InOven,
+    Cancelled,
+}
+
+/// Knows about one order.
+struct Kitchen {
+    order: Mutex<Order>,
+    diary: Tracer,
+}
+
+impl Kitchen {
+    fn order_arrives(&self) {
+        self.diary.checkpoint(1); // The others may come in here.
+        let mut order = self.order.lock().unwrap();
+        if *order == Order::Unknown {
+            *order = Order::Waiting;
+        }
+        self.log("order_arrives", *order);
+    }
+
+    fn cancel_arrives(&self) {
+        self.diary.checkpoint(2);
+        let mut order = self.order.lock().unwrap();
+        if *order != Order::InOven {
+            *order = Order::Cancelled;
+        }
+        self.log("cancel_arrives", *order);
+    }
+
+    fn bake(&self) -> bool {
+        self.diary.checkpoint(3);
+        let mut order = self.order.lock().unwrap();
+        if *order != Order::Waiting {
+            return false;
+        }
+        *order = Order::InOven;
+        self.log("bake", *order);
+        true
+    }
+
+    fn log(&self, step: &str, order: Order) {
+        self.diary.step(step).state("order", format!("{order:?}")).emit();
+    }
+}
+
+#[test]
+fn pizza_order() {
+    let new_kitchen = |diary| {
+        let order = Mutex::new(Order::Unknown);
+        let state = |kitchen: &Kitchen| {
+            let order = *kitchen.order.lock().unwrap();
+            json!({"order": format!("{order:?}")})
+        };
+        System::new(Kitchen { order, diary }, state)
+            .call("Order", |kitchen| kitchen.order_arrives())
+            .call("Cancel", |kitchen| kitchen.cancel_arrives())
+            .call("Cook", |kitchen| kitchen.bake())
+    };
+    explore("pizza-order.qed", new_kitchen, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="pizza.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** Knows about one order. */
+class Kitchen {
+  order = "Unknown";
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  async orderArrives() {
+    await this.diary.checkpoint(1); // The others may come in here.
+    if (this.order === "Unknown") {
+      this.order = "Waiting";
+    }
+    this.log("order_arrives");
+  }
+
+  async cancelArrives() {
+    await this.diary.checkpoint(2);
+    if (this.order !== "InOven") {
+      this.order = "Cancelled";
+    }
+    this.log("cancel_arrives");
+  }
+
+  async bake(): Promise<boolean> {
+    await this.diary.checkpoint(3);
+    if (this.order !== "Waiting") return false;
+    this.order = "InOven";
+    this.log("bake");
+    return true;
+  }
+
+  log(step: string) {
+    this.diary.step(step).set("order", this.order).emit();
+  }
+}
+
+it("never bakes a cancelled pizza", async () => {
+  await explore("pizza-order.qed", (diary) => {
+    const kitchen = new Kitchen(diary);
+    return {
+      calls: {
+        Order: () => kitchen.orderArrives(),
+        Cancel: () => kitchen.cancelArrives(),
+        Cook: () => kitchen.bake(),
+      },
+      state: () => ({ order: kitchen.order }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/PizzaTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PizzaTest {
+  enum Order { Unknown, Waiting, InOven, Cancelled }
+
+  /** Knows about one order. */
+  static class Kitchen {
+    Order order = Order.Unknown;
+    final Tracer diary;
+
+    Kitchen(Tracer diary) {
+      this.diary = diary;
+    }
+
+    void orderArrives() {
+      diary.checkpoint(1); // The others may come in here.
+      synchronized (this) {
+        if (order == Order.Unknown) {
+          order = Order.Waiting;
+        }
+        log("order_arrives");
+      }
+    }
+
+    void cancelArrives() {
+      diary.checkpoint(2);
+      synchronized (this) {
+        if (order != Order.InOven) {
+          order = Order.Cancelled;
+        }
+        log("cancel_arrives");
+      }
+    }
+
+    boolean bake() {
+      diary.checkpoint(3);
+      synchronized (this) {
+        if (order != Order.Waiting) return false;
+        order = Order.InOven;
+        log("bake");
+        return true;
+      }
+    }
+
+    void log(String step) {
+      diary.step(step).set("order", order).emit();
+    }
+  }
+
+  @Test
+  void pizzaOrder() {
+    Explore.explore("pizza-order.qed", diary -> {
+      var kitchen = new Kitchen(diary);
+      return new Explore.Calls(() -> Map.of("order", kitchen.order))
+          .call("Order", () -> { kitchen.orderArrives(); return true; })
+          .call("Cancel", () -> { kitchen.cancelArrives(); return true; })
+          .call("Cook", () -> kitchen.bake());
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/PizzaTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class PizzaTest {
+    enum class Order { Unknown, Waiting, InOven, Cancelled }
+
+    /** Knows about one order. */
+    class Kitchen(val diary: Tracer) {
+        var order = Order.Unknown
+
+        fun orderArrives() {
+            diary.checkpoint(1) // The others may come in here.
+            synchronized(this) {
+                if (order == Order.Unknown) {
+                    order = Order.Waiting
+                }
+                log("order_arrives")
+            }
+        }
+
+        fun cancelArrives() {
+            diary.checkpoint(2)
+            synchronized(this) {
+                if (order != Order.InOven) {
+                    order = Order.Cancelled
+                }
+                log("cancel_arrives")
+            }
+        }
+
+        fun bake(): Boolean {
+            diary.checkpoint(3)
+            synchronized(this) {
+                if (order != Order.Waiting) return false
+                order = Order.InOven
+                log("bake")
+                return true
+            }
+        }
+
+        private fun log(step: String) {
+            diary.step(step).set("order", order).emit()
+        }
+    }
+
+    @Test
+    fun pizzaOrder() {
+        Explore.explore("pizza-order.qed") { diary ->
+            val kitchen = Kitchen(diary)
+            Explore.Calls { mapOf("order" to kitchen.order) }
+                .call("Order") { kitchen.orderArrives(); true }
+                .call("Cancel") { kitchen.cancelArrives(); true }
+                .call("Cook") { kitchen.bake() }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the others can come in.
+- The two messages always take their step, even if nothing changes. Only the cook can come for nothing, so only `bake` returns whether it did something.
+- The lock stands for the database, where each `INSERT` and `UPDATE` is one step. TypeScript needs none here: where there is no `await`, nobody can come in between.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run PizzaOrder .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test pizza
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run pizza.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests PizzaTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests PizzaTest
+```
+
+</TabItem>
+</Tabs>
+
+All 90 orders pass. Now forget the cancel: where the order arrives, change the condition of the `if` to `true`, and run it again:
+
+```text
+explore: 45 of 90 orders fail.
+```
+
+Those are the orders in which the cancel comes first.
 
 ## Try it yourself
 

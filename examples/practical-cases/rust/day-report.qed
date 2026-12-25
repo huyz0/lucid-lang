@@ -1,0 +1,28 @@
+model "The report, one step at a time"
+
+var turn: 0..2 = 0
+var free: bool = true
+var report: 0..2 = 0
+
+actor Server count 2:
+    var mine: 0..2 = 0
+
+    action take_lock:
+        when free and mine == 0
+        free = false
+        turn += 1
+        mine = turn
+
+    action write:
+        when mine > 0
+        if mine >= report:
+            report = mine
+        if mine == turn:
+            free = true
+
+action time_is_up:
+    when not free
+    free = true
+
+expect "no old report over a new one": always report >= was report
+expect "the new report can be there": possible report == 2

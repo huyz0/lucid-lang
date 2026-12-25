@@ -3,6 +3,9 @@ slug: /cases/same-page
 sidebar_label: Don’t lose a change
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t lose a change
 
 **Use this when** two people can open the same thing, change it and save it: a wiki page, a customer’s address, the settings of a team.
@@ -165,6 +168,8 @@ You could also lock the page while somebody edits it. But people go to lunch and
 
 ## Check your code
 
+### One save after the other
+
 [Generated tests](../connect/generate-tests.mdx) can save with a wrong version. This small model says when saving is allowed. It ends after two saves, because that is enough to try everything:
 
 ```qedo
@@ -180,6 +185,405 @@ done when version == 2
 ```
 
 With `--negative`, Qedo also writes tests that save with each version that doesn’t fit. Your method must say no to them, and the page must stay as it is.
+
+### Two people at the same time
+
+[Finding a race](../workflows/find-a-race.mdx) lets two people open and save in every order. Its model has one `action` for each step:
+
+```qedo title="shared-page.qed"
+model "Two people, one page"
+
+var changes: 0..2 = 0
+var version: 0..2 = 0
+
+actor Writer count 2:
+    var copy: 0..2 = 0
+    var seen: 0..2 = 0
+    var saved: bool = false
+
+    action open:
+        when not saved
+        copy = changes
+        seen = version
+
+    action save:
+        when not saved and seen == version
+        changes = copy + 1
+        version += 1
+        saved = true
+
+done when changes == 2
+
+expect "no change gets lost": always changes == version
+expect "both can get in": possible changes == 2
+```
+
+The text is only a number here: how many changes are in it. If somebody saves an old copy, the page has fewer changes than versions, so one was lost.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="page_test.go"
+package cases
+
+import (
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+// The text of a Page is only a number here: how many changes are in it.
+type Page struct {
+	lock             sync.Mutex
+	changes, version int
+	diary            *qedo.Tracer
+}
+
+// Edit opens the page, changes the text, and saves it.
+func (p *Page) Edit(writer int) int {
+	p.diary.Checkpoint(writer) // The other one may come in here.
+	p.lock.Lock()
+	text, seen := p.changes, p.version
+	p.log("open", writer)
+	p.lock.Unlock()
+	p.diary.Checkpoint(writer) // And here.
+	if !p.save(writer, text+1, seen) {
+		return 1
+	}
+	return 2
+}
+
+func (p *Page) save(writer, text, seen int) bool {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if seen != p.version {
+		return false
+	}
+	p.changes = text
+	p.version++
+	p.log("save", writer)
+	return true
+}
+
+func (p *Page) log(step string, writer int) {
+	entry := p.diary.Step(step).Actor("Writer", writer)
+	entry.Set("changes", p.changes).Set("version", p.version).Emit()
+}
+
+func TestSharedPage(t *testing.T) {
+	qedo.Explore(t, "shared-page.qed", func(diary *qedo.Tracer) qedo.System {
+		page := &Page{diary: diary}
+		return qedo.System{
+			Calls: []qedo.Call{
+				{Name: "Writer 1", Run: func() int { return page.Edit(1) }},
+				{Name: "Writer 2", Run: func() int { return page.Edit(2) }},
+			},
+			State: func() map[string]any {
+				return map[string]any{"changes": page.changes, "version": page.version}
+			},
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/page.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::Tracer;
+use serde_json::json;
+use std::sync::Mutex;
+
+/// The text is only a number here: how many changes are in it.
+#[derive(Default)]
+struct Text {
+    changes: i64,
+    version: i64,
+}
+
+struct Page {
+    text: Mutex<Text>,
+    diary: Tracer,
+}
+
+impl Page {
+    /// Opens the page, changes the text, and saves it.
+    fn edit(&self, writer: u32) -> usize {
+        self.diary.checkpoint(writer); // The other one may come in here.
+        let text = self.text.lock().unwrap();
+        let (copy, seen) = (text.changes, text.version);
+        self.log("open", writer, &text);
+        drop(text);
+        self.diary.checkpoint(writer); // And here.
+        if self.save(writer, copy + 1, seen) {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn save(&self, writer: u32, changes: i64, seen: i64) -> bool {
+        let mut text = self.text.lock().unwrap();
+        if seen != text.version {
+            return false;
+        }
+        text.changes = changes;
+        text.version += 1;
+        self.log("save", writer, &text);
+        true
+    }
+
+    fn log(&self, step: &str, writer: u32, text: &Text) {
+        let step = self.diary.step(step).actor("Writer", writer);
+        step.state("changes", text.changes).state("version", text.version).emit();
+    }
+}
+
+#[test]
+fn shared_page() {
+    let new_page = |diary| {
+        let text = Mutex::new(Text::default());
+        let state = |page: &Page| {
+            let text = page.text.lock().unwrap();
+            json!({"changes": text.changes, "version": text.version})
+        };
+        System::new(Page { text, diary }, state)
+            .call("Writer 1", |page| page.edit(1))
+            .call("Writer 2", |page| page.edit(2))
+    };
+    explore("shared-page.qed", new_page, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="page.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** The text of the page is only a number here: how many changes are in it. */
+class Page {
+  changes = 0;
+  version = 0;
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Opens the page, changes the text, and saves it. */
+  async edit(writer: number): Promise<number> {
+    await this.diary.checkpoint(writer); // The other one may come in here.
+    const copy = this.changes;
+    const seen = this.version;
+    this.log("open", writer);
+    await this.diary.checkpoint(writer); // And here.
+    return this.save(writer, copy + 1, seen) ? 2 : 1;
+  }
+
+  save(writer: number, text: number, seen: number): boolean {
+    if (seen !== this.version) return false;
+    this.changes = text;
+    this.version++;
+    this.log("save", writer);
+    return true;
+  }
+
+  log(step: string, writer: number) {
+    const { changes, version } = this;
+    this.diary
+      .step(step)
+      .actor("Writer", writer)
+      .set("changes", changes)
+      .set("version", version)
+      .emit();
+  }
+}
+
+it("never loses a change", async () => {
+  await explore("shared-page.qed", (diary) => {
+    const page = new Page(diary);
+    return {
+      calls: { "Writer 1": () => page.edit(1), "Writer 2": () => page.edit(2) },
+      state: () => ({ changes: page.changes, version: page.version }),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/PageTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class PageTest {
+  /** The text of the page is only a number here: how many changes are in it. */
+  static class Page {
+    int changes = 0;
+    int version = 0;
+    final Tracer diary;
+
+    Page(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Opens the page, changes the text, and saves it. */
+    int edit(int writer) {
+      diary.checkpoint(writer); // The other one may come in here.
+      int copy;
+      int seen;
+      synchronized (this) {
+        copy = changes;
+        seen = version;
+        log("open", writer);
+      }
+      diary.checkpoint(writer); // And here.
+      return save(writer, copy + 1, seen) ? 2 : 1;
+    }
+
+    synchronized boolean save(int writer, int text, int seen) {
+      if (seen != version) return false;
+      changes = text;
+      version++;
+      log("save", writer);
+      return true;
+    }
+
+    void log(String step, int writer) {
+      var entry = diary.step(step).actor("Writer", writer);
+      entry.set("changes", changes).set("version", version).emit();
+    }
+  }
+
+  @Test
+  void sharedPage() {
+    Explore.explore("shared-page.qed", diary -> {
+      var page = new Page(diary);
+      return new Explore.Calls(() -> Map.of("changes", page.changes, "version", page.version))
+          .steps("Writer 1", () -> page.edit(1))
+          .steps("Writer 2", () -> page.edit(2));
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/PageTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class PageTest {
+    /** The text of the page is only a number here: how many changes are in it. */
+    class Page(val diary: Tracer) {
+        var changes = 0
+        var version = 0
+
+        /** Opens the page, changes the text, and saves it. */
+        fun edit(writer: Int): Int {
+            diary.checkpoint(writer) // The other one may come in here.
+            val copy: Int
+            val seen: Int
+            synchronized(this) {
+                copy = changes
+                seen = version
+                log("open", writer)
+            }
+            diary.checkpoint(writer) // And here.
+            return if (save(writer, copy + 1, seen)) 2 else 1
+        }
+
+        @Synchronized
+        fun save(writer: Int, text: Int, seen: Int): Boolean {
+            if (seen != version) return false
+            changes = text
+            version++
+            log("save", writer)
+            return true
+        }
+
+        private fun log(step: String, writer: Int) {
+            val entry = diary.step(step).actor("Writer", writer)
+            entry.set("changes", changes).set("version", version).emit()
+        }
+    }
+
+    @Test
+    fun sharedPage() {
+        Explore.explore("shared-page.qed") { diary ->
+            val page = Page(diary)
+            Explore.Calls { mapOf("changes" to page.changes, "version" to page.version) }
+                .steps("Writer 1") { page.edit(1) }
+                .steps("Writer 2") { page.edit(2) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the other one can come in: before the page is opened, and while the person is writing.
+- `edit` returns how many steps of the model it took: two, or only one if the version didn’t fit. (In Java and Kotlin, such a call needs `steps` in place of `call`.)
+- The lock stands for the database: comparing and saving are one step. TypeScript needs none here: where there is no `await`, nobody can come in between.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run SharedPage .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test page
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run page.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests PageTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests PageTest
+```
+
+</TabItem>
+</Tabs>
+
+All 20 orders pass. Now save without comparing: in `save`, change the condition of the `if` to `false`, and run it again:
+
+```text
+explore: 12 of 20 orders fail.
+```
+
+In the first of them, both open the page, and then one saves over the other.
 
 ## Try it yourself
 

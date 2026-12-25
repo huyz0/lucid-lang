@@ -1,0 +1,25 @@
+model "Two people, one page"
+
+var changes: 0..2 = 0
+var version: 0..2 = 0
+
+actor Writer count 2:
+    var copy: 0..2 = 0
+    var seen: 0..2 = 0
+    var saved: bool = false
+
+    action open:
+        when not saved
+        copy = changes
+        seen = version
+
+    action save:
+        when not saved and seen == version
+        changes = copy + 1
+        version += 1
+        saved = true
+
+done when changes == 2
+
+expect "no change gets lost": always changes == version
+expect "both can get in": possible changes == 2

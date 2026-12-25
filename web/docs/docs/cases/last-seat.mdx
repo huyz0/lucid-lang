@@ -3,6 +3,9 @@ slug: /cases/last-seat
 sidebar_label: Don’t sell a seat twice
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t sell a seat twice
 
 **Use this when** somebody can keep a thing for some minutes while they pay: a seat, a hotel room, the last robot in the shop.
@@ -208,6 +211,8 @@ Each time, look how many rows were changed. If the second one changes none, look
 
 ## Check your code
 
+### One bad day by hand
+
 You need a make-believe bank that waits until your test tells it to go on. Then play the story from above:
 
 1. Zoe takes the seat and pays. The bank waits.
@@ -217,10 +222,577 @@ You need a make-believe bank that waits until your test tells it to go on. Then 
 
 Tim must have the seat, and the bank must have given Zoe’s money back.
 
+### Every order
+
+[Finding a race](../workflows/find-a-race.mdx) runs two guests and the clock in every order. Its model has one `action` for each step, and the guests are numbers. Seat 0 means that nobody has it:
+
+```qedo title="one-seat.qed"
+model "The last seat, one step at a time"
+
+var seat: 0..2 = 0
+var sold: bool = false
+var held: set of 1..2 = {}
+var paid: set of 1..2 = {}
+
+actor Guest count 2:
+    action take_seat:
+        when seat == 0
+        seat = me.id
+
+    action hold_money:
+        held = with(held, me.id)
+
+    action sell:
+        when me.id in held
+        if seat == me.id:
+            sold = true
+
+    action settle:
+        when me.id in held and (seat != me.id or sold)
+        if seat == me.id:
+            paid = with(paid, me.id)
+        held = without(held, me.id)
+
+action time_is_up:
+    when seat != 0 and not sold
+    seat = 0
+
+expect "only the owner of the seat pays": always (all g in paid: sold and seat == g)
+expect "a sold seat has a buyer": always (sold implies seat in held | paid)
+expect "somebody gets the seat": possible len(paid) == 1
+```
+
+- `me.id` is the number of the guest who takes the step.
+- `held | paid` is everybody who is in one of the two sets. So the second rule says: whoever has the sold seat has paid, or their money is held.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="seat_test.go"
+package cases
+
+import (
+	"slices"
+	"sync"
+	"testing"
+
+	qedo "github.com/huyz0/qedo/libs/go"
+)
+
+// A Theatre has one seat, and a bank that can hold money.
+type Theatre struct {
+	lock       sync.Mutex
+	seat       int // 0: nobody has it.
+	sold       bool
+	held, paid []int
+	diary      *qedo.Tracer
+}
+
+// Buy returns whether the guest got the seat. They may still lose it again.
+func (t *Theatre) Buy(guest int) bool {
+	t.diary.Checkpoint(guest) // The others may come in here.
+	if !t.takeSeat(guest) {
+		return false
+	}
+	t.diary.Checkpoint(guest) // And here, on the way to the bank.
+	t.holdMoney(guest)
+	t.diary.Checkpoint(guest) // And here, on the way back.
+	t.finish(guest)
+	return true
+}
+
+func (t *Theatre) takeSeat(guest int) bool {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	if t.seat != 0 {
+		return false
+	}
+	t.seat = guest
+	t.log(t.diary.Step("take_seat").Actor("Guest", guest))
+	return true
+}
+
+func (t *Theatre) holdMoney(guest int) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	t.held = append(t.held, guest)
+	t.log(t.diary.Step("hold_money").Actor("Guest", guest))
+}
+
+func (t *Theatre) finish(guest int) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	mine := t.seat == guest
+	if mine {
+		t.sold = true
+	}
+	t.log(t.diary.Step("sell").Actor("Guest", guest))
+
+	// Nobody can take a sold seat, so what we know stays true.
+	t.held = slices.DeleteFunc(t.held, func(other int) bool { return other == guest })
+	if mine {
+		t.paid = append(t.paid, guest)
+	}
+	t.log(t.diary.Step("settle").Actor("Guest", guest))
+}
+
+func (t *Theatre) TimeIsUp() bool {
+	t.diary.Checkpoint(3)
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	if t.seat == 0 || t.sold {
+		return false
+	}
+	t.seat = 0
+	t.log(t.diary.Step("time_is_up"))
+	return true
+}
+
+func (t *Theatre) state() map[string]any {
+	return map[string]any{"seat": t.seat, "sold": t.sold, "held": t.held, "paid": t.paid}
+}
+
+func (t *Theatre) log(entry *qedo.Event) {
+	for name, value := range t.state() {
+		entry.Set(name, value)
+	}
+	entry.Emit()
+}
+
+func TestOneSeat(t *testing.T) {
+	qedo.Explore(t, "one-seat.qed", func(diary *qedo.Tracer) qedo.System {
+		theatre := &Theatre{held: []int{}, paid: []int{}, diary: diary}
+		buy := func(guest int) func() int {
+			return func() int {
+				if theatre.Buy(guest) {
+					return 4
+				}
+				return 0
+			}
+		}
+		return qedo.System{
+			Calls: []qedo.Call{
+				{Name: "Guest 1", Run: buy(1)},
+				{Name: "Guest 2", Run: buy(2)},
+				qedo.OneStep("Clock", theatre.TimeIsUp),
+			},
+			State: theatre.state,
+		}
+	}, qedo.ExploreOptions{})
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/seat.rs"
+use qedo_trace::explore::{explore, Options, System};
+use qedo_trace::{Event, Tracer};
+use serde_json::json;
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// One seat, and a bank that can hold money. Seat 0: nobody has it.
+#[derive(Default)]
+struct Books {
+    seat: u32,
+    sold: bool,
+    held: BTreeSet<u32>,
+    paid: BTreeSet<u32>,
+}
+
+struct Theatre {
+    books: Mutex<Books>,
+    diary: Tracer,
+}
+
+impl Theatre {
+    /// Returns whether the guest got the seat. They may still lose it again.
+    fn buy(&self, guest: u32) -> bool {
+        self.diary.checkpoint(guest); // The others may come in here.
+        if !self.take_seat(guest) {
+            return false;
+        }
+        self.diary.checkpoint(guest); // And here, on the way to the bank.
+        self.hold_money(guest);
+        self.diary.checkpoint(guest); // And here, on the way back.
+        self.finish(guest);
+        true
+    }
+
+    fn take_seat(&self, guest: u32) -> bool {
+        let mut books = self.books.lock().unwrap();
+        if books.seat != 0 {
+            return false;
+        }
+        books.seat = guest;
+        log(self.diary.step("take_seat").actor("Guest", guest), &books);
+        true
+    }
+
+    fn hold_money(&self, guest: u32) {
+        let mut books = self.books.lock().unwrap();
+        books.held.insert(guest);
+        log(self.diary.step("hold_money").actor("Guest", guest), &books);
+    }
+
+    fn finish(&self, guest: u32) {
+        let mut books = self.books.lock().unwrap();
+        let mine = books.seat == guest;
+        if mine {
+            books.sold = true;
+        }
+        log(self.diary.step("sell").actor("Guest", guest), &books);
+
+        // Nobody can take a sold seat, so what we know stays true.
+        books.held.remove(&guest);
+        if mine {
+            books.paid.insert(guest);
+        }
+        log(self.diary.step("settle").actor("Guest", guest), &books);
+    }
+
+    fn time_is_up(&self) -> bool {
+        self.diary.checkpoint(3);
+        let mut books = self.books.lock().unwrap();
+        if books.seat == 0 || books.sold {
+            return false;
+        }
+        books.seat = 0;
+        log(self.diary.step("time_is_up"), &books);
+        true
+    }
+}
+
+fn log(entry: Event, books: &Books) {
+    let entry = entry.state("seat", books.seat).state("sold", books.sold);
+    entry.state("held", &books.held).state("paid", &books.paid).emit();
+}
+
+#[test]
+fn one_seat() {
+    let new_theatre = |diary| {
+        let state = |theatre: &Theatre| {
+            let books = theatre.books.lock().unwrap();
+            json!({"seat": books.seat, "sold": books.sold, "held": books.held, "paid": books.paid})
+        };
+        System::new(Theatre { books: Mutex::default(), diary }, state)
+            .call("Guest 1", |theatre| if theatre.buy(1) { 4 } else { 0 })
+            .call("Guest 2", |theatre| if theatre.buy(2) { 4 } else { 0 })
+            .call("Clock", |theatre| theatre.time_is_up())
+    };
+    explore("one-seat.qed", new_theatre, &Options::default());
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="seat.test.ts"
+import type { Tracer } from "@qedo/trace";
+import { explore } from "@qedo/trace/explore";
+import { it } from "vitest";
+
+/** One seat, and a bank that can hold money. Seat 0: nobody has it. */
+class Theatre {
+  seat = 0;
+  sold = false;
+  held = new Set<number>();
+  paid = new Set<number>();
+  diary: Tracer;
+
+  constructor(diary: Tracer) {
+    this.diary = diary;
+  }
+
+  /** Returns whether the guest got the seat. They may still lose it again. */
+  async buy(guest: number): Promise<boolean> {
+    await this.diary.checkpoint(guest); // The others may come in here.
+    if (this.seat !== 0) return false;
+    this.seat = guest;
+    this.log("take_seat", guest);
+
+    await this.diary.checkpoint(guest); // And here, on the way to the bank.
+    this.held.add(guest);
+    this.log("hold_money", guest);
+
+    await this.diary.checkpoint(guest); // And here, on the way back.
+    const mine = this.seat === guest;
+    if (mine) this.sold = true;
+    this.log("sell", guest);
+
+    // Nobody can take a sold seat, so what we know stays true.
+    this.held.delete(guest);
+    if (mine) this.paid.add(guest);
+    this.log("settle", guest);
+    return true;
+  }
+
+  async timeIsUp(): Promise<boolean> {
+    await this.diary.checkpoint(3);
+    if (this.seat === 0 || this.sold) return false;
+    this.seat = 0;
+    this.log("time_is_up");
+    return true;
+  }
+
+  state() {
+    return { seat: this.seat, sold: this.sold, held: [...this.held], paid: [...this.paid] };
+  }
+
+  log(step: string, guest?: number) {
+    const event = this.diary.step(step);
+    if (guest) event.actor("Guest", guest);
+    for (const [name, value] of Object.entries(this.state())) event.set(name, value);
+    event.emit();
+  }
+}
+
+it("sells the seat once", async () => {
+  await explore("one-seat.qed", (diary) => {
+    const theatre = new Theatre(diary);
+    return {
+      calls: {
+        "Guest 1": async () => ((await theatre.buy(1)) ? 4 : 0),
+        "Guest 2": async () => ((await theatre.buy(2)) ? 4 : 0),
+        Clock: () => theatre.timeIsUp(),
+      },
+      state: () => theatre.state(),
+    };
+  });
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/SeatTest.java"
+import io.github.huyz0.qedo.Explore;
+import io.github.huyz0.qedo.Tracer;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+class SeatTest {
+  /** One seat, and a bank that can hold money. Seat 0: nobody has it. */
+  static class Theatre {
+    int seat = 0;
+    boolean sold = false;
+    final Set<Integer> held = new TreeSet<>();
+    final Set<Integer> paid = new TreeSet<>();
+    final Tracer diary;
+
+    Theatre(Tracer diary) {
+      this.diary = diary;
+    }
+
+    /** Returns whether the guest got the seat. They may still lose it again. */
+    boolean buy(int guest) {
+      diary.checkpoint(guest); // The others may come in here.
+      if (!takeSeat(guest)) return false;
+      diary.checkpoint(guest); // And here, on the way to the bank.
+      holdMoney(guest);
+      diary.checkpoint(guest); // And here, on the way back.
+      finish(guest);
+      return true;
+    }
+
+    synchronized boolean takeSeat(int guest) {
+      if (seat != 0) return false;
+      seat = guest;
+      log(diary.step("take_seat").actor("Guest", guest));
+      return true;
+    }
+
+    synchronized void holdMoney(int guest) {
+      held.add(guest);
+      log(diary.step("hold_money").actor("Guest", guest));
+    }
+
+    synchronized void finish(int guest) {
+      boolean mine = seat == guest;
+      if (mine) sold = true;
+      log(diary.step("sell").actor("Guest", guest));
+
+      // Nobody can take a sold seat, so what we know stays true.
+      held.remove(guest);
+      if (mine) paid.add(guest);
+      log(diary.step("settle").actor("Guest", guest));
+    }
+
+    boolean timeIsUp() {
+      diary.checkpoint(3);
+      synchronized (this) {
+        if (seat == 0 || sold) return false;
+        seat = 0;
+        log(diary.step("time_is_up"));
+        return true;
+      }
+    }
+
+    void log(Tracer.Event entry) {
+      entry.set("seat", seat).set("sold", sold).set("held", held).set("paid", paid).emit();
+    }
+  }
+
+  @Test
+  void oneSeat() {
+    Explore.explore("one-seat.qed", diary -> {
+      var theatre = new Theatre(diary);
+      return new Explore.Calls(
+              () -> Map.of(
+                  "seat", theatre.seat, "sold", theatre.sold,
+                  "held", theatre.held, "paid", theatre.paid))
+          .steps("Guest 1", () -> theatre.buy(1) ? 4 : 0)
+          .steps("Guest 2", () -> theatre.buy(2) ? 4 : 0)
+          .call("Clock", () -> theatre.timeIsUp());
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/SeatTest.kt"
+import io.github.huyz0.qedo.Explore
+import io.github.huyz0.qedo.Tracer
+import org.junit.jupiter.api.Test
+
+class SeatTest {
+    /** One seat, and a bank that can hold money. Seat 0: nobody has it. */
+    class Theatre(val diary: Tracer) {
+        var seat = 0
+        var sold = false
+        val held = mutableSetOf<Int>()
+        val paid = mutableSetOf<Int>()
+
+        /** Returns whether the guest got the seat. They may still lose it again. */
+        fun buy(guest: Int): Boolean {
+            diary.checkpoint(guest) // The others may come in here.
+            if (!takeSeat(guest)) return false
+            diary.checkpoint(guest) // And here, on the way to the bank.
+            holdMoney(guest)
+            diary.checkpoint(guest) // And here, on the way back.
+            finish(guest)
+            return true
+        }
+
+        @Synchronized
+        private fun takeSeat(guest: Int): Boolean {
+            if (seat != 0) return false
+            seat = guest
+            log(diary.step("take_seat").actor("Guest", guest))
+            return true
+        }
+
+        @Synchronized
+        private fun holdMoney(guest: Int) {
+            held.add(guest)
+            log(diary.step("hold_money").actor("Guest", guest))
+        }
+
+        @Synchronized
+        private fun finish(guest: Int) {
+            val mine = seat == guest
+            if (mine) sold = true
+            log(diary.step("sell").actor("Guest", guest))
+
+            // Nobody can take a sold seat, so what we know stays true.
+            held.remove(guest)
+            if (mine) paid.add(guest)
+            log(diary.step("settle").actor("Guest", guest))
+        }
+
+        fun timeIsUp(): Boolean {
+            diary.checkpoint(3)
+            synchronized(this) {
+                if (seat == 0 || sold) return false
+                seat = 0
+                log(diary.step("time_is_up"))
+                return true
+            }
+        }
+
+        fun state() = mapOf("seat" to seat, "sold" to sold, "held" to held, "paid" to paid)
+
+        private fun log(entry: Tracer.Event) {
+            for ((name, value) in state()) entry.set(name, value)
+            entry.emit()
+        }
+    }
+
+    @Test
+    fun oneSeat() {
+        Explore.explore("one-seat.qed") { diary ->
+            val theatre = Theatre(diary)
+            Explore.Calls { theatre.state() }
+                .steps("Guest 1") { if (theatre.buy(1)) 4 else 0 }
+                .steps("Guest 2") { if (theatre.buy(2)) 4 else 0 }
+                .call("Clock") { theatre.timeIsUp() }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The `checkpoint` lines mark where the others can come in: at the start, and on the way to the bank and back.
+- `buy` returns whether the guest got the seat for a while. Then they must have taken all four steps, also the last one. So the test notices when somebody’s money stays on hold for ever. (In Java and Kotlin, a call that counts its steps needs `steps` in place of `call`.)
+- The lock stands for the database and for the bank. Nobody holds it for the whole purchase. TypeScript needs none here: where there is no `await`, nobody can come in between.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run OneSeat .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test seat
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run seat.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests SeatTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests SeatTest
+```
+
+</TabItem>
+</Tabs>
+
+All 990 orders pass. Now sell without looking: where `mine` is set, set it to `true`, and run it again:
+
+```text
+explore: 644 of 990 orders fail.
+```
+
 ## Try it yourself
 
-1. In the last model, let the guest mark the seat as sold without looking: delete the line `if seat == me:`, and take away the four extra spaces before `sold = true`. Which rule fails, and how?
-2. In the last model, delete the action `TimeIsUp`. Which rule fails? What does that mean for the guest?
+1. In the model of [the fix](#the-fix-hold-the-money-first), let the guest mark the seat as sold without looking: delete the line `if seat == me:`, and take away the four extra spaces before `sold = true`. Which rule fails, and how?
+2. In the same model, delete the action `TimeIsUp`. Which rule fails? What does that mean for the guest?
 
 <details>
 <summary>Answers</summary>

@@ -1,0 +1,33 @@
+model "The last seat, one step at a time"
+
+var seat: 0..2 = 0
+var sold: bool = false
+var held: set of 1..2 = {}
+var paid: set of 1..2 = {}
+
+actor Guest count 2:
+    action take_seat:
+        when seat == 0
+        seat = me.id
+
+    action hold_money:
+        held = with(held, me.id)
+
+    action sell:
+        when me.id in held
+        if seat == me.id:
+            sold = true
+
+    action settle:
+        when me.id in held and (seat != me.id or sold)
+        if seat == me.id:
+            paid = with(paid, me.id)
+        held = without(held, me.id)
+
+action time_is_up:
+    when seat != 0 and not sold
+    seat = 0
+
+expect "only the owner of the seat pays": always (all g in paid: sold and seat == g)
+expect "a sold seat has a buyer": always (sold implies seat in held | paid)
+expect "somebody gets the seat": possible len(paid) == 1
