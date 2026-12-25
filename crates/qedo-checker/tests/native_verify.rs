@@ -127,20 +127,37 @@ fn local_verification() {
     args.extend(["--actor-id", "teller", "-o", "Stage.java"]);
     run(&model, &args, true);
     let copy = fs::read_to_string(dir.join("Stage.java")).unwrap();
+    // The name of the model does not have to be one word.
+    let words = model.replace("model \"Bank\"", "@bind(\"Bank\")\nmodel \"2 big banks\"");
+    args.pop();
+    args.push("Words.java");
+    run(&words, &args, true);
+    assert_eq!(fs::read_to_string(dir.join("Words.java")).unwrap(), copy);
     assert!(copy.contains("this.available +") && copy.contains("\\\"alice\\\""));
     assert_eq!(fs::read_to_string(dir.join("Bank.java")).unwrap(), direct);
     if Command::new("z3").arg("--version").output().is_ok() {
         let mut args = vec!["prove"];
         args.extend(opts);
         run(&model, &args, true);
+        run(&words, &args, true);
     }
     fs::write(
         dir.join("bank.ts"),
         "export interface Bank {reset(alice:number, bob:number):void; observe():number[]; pay(t:number):boolean;}",
     )
     .unwrap();
-    assert!(run(&model.replace("Bank.java", "bank.ts"), bind, true).contains("./bank"));
+    assert!(run(&model.replace("Bank.java", "bank.ts"), bind, true).contains("\"./bank\""));
+    fs::rename(dir.join("bank.ts"), dir.join("my-bank.ts")).unwrap();
+    assert!(run(&model.replace("Bank.java", "my-bank.ts"), bind, true).contains("\"./my-bank\""));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_service_gets_the_name_of_the_model_as_one_word() {
+    let model = "@location(url=\"http://local\")\nmodel \"My bank \"\n";
+    let model = qedo_core::parse(model).model;
+    let config = qedo_checker::conform::native::service_config(&model, "http://local");
+    assert_eq!(config.unwrap(), "model: My_bank_\n");
 }
 
 #[test]

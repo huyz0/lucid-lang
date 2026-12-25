@@ -5,6 +5,7 @@ fn resolve_files_roots_and_packages() {
     let dir = std::env::temp_dir().join(format!("qedo-locations-{}", std::process::id()));
     fs::create_dir_all(dir.join("src/lib")).unwrap();
     fs::create_dir_all(dir.join("src/build")).unwrap();
+    fs::create_dir_all(dir.join("my-lib")).unwrap();
     let model = dir.join("demo.qed");
     for (name, body) in [
         (
@@ -15,6 +16,7 @@ fn resolve_files_roots_and_packages() {
         ("src/lib/C.go", "package lib\n"),
         ("src/lib/D.ts", "export class D {}"),
         ("src/lib/E.rs", "struct E;"),
+        ("my-lib/G.ts", "export class G {}"),
         ("src/build/I.java", "package demo.a;"),
         ("src/F.java", "// package demo.a;\nclass F {}"),
         ("src/ignored.qed", ""),
@@ -47,6 +49,7 @@ fn resolve_files_roots_and_packages() {
     for (tag, count) in [
         (r#"package="demo.a""#, 2),
         (r#""src",package="lib""#, 3),
+        (r#"package="my-lib""#, 1),
         (r#""src/A.java""#, 1),
     ] {
         let files = resolve(&format!("@location({tag})\nmodel \"M\"")).unwrap();

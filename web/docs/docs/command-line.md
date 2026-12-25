@@ -103,26 +103,26 @@ Its exit codes differ from those below: 1 means that it found such a run, 3 that
 
 Each command links to the page that explains it.
 
-| Command                                                               | What it does                                                                                  |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [`qedo verify`](connect/logs.mdx)                                     | Reads a log of what your program did, and checks that the model allows it.                    |
-| [`qedo tests`](connect/generate-tests.mdx)                            | Writes test cases from the model, and can run them on your code in the same command.          |
-| [`qedo prove`](connect/prove.mdx)                                     | Proves that a method does what an action says. Needs Z3 or cvc5.                              |
-| [`qedo service`](generated/attached-models.md#external-http-services) | Sends test requests to an HTTP service. It resets the data there, so use only a test service. |
+| Command                                                               | What it does                                                                                  | For example                                              |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| [`qedo verify`](connect/logs.mdx)                                     | Reads a log of what your program did, and checks that the model allows it.                    | `qedo verify jar.qed party.log`                          |
+| [`qedo tests`](connect/generate-tests.mdx)                            | Writes test cases from the model, and can run them on your code in the same command.          | `qedo tests --negative jar.qed -o tests.json`            |
+| [`qedo prove`](connect/prove.mdx)                                     | Proves that a method does what an action says. Needs Z3 or cvc5.                              | `qedo prove jar.qed --lower --action Kid.take`           |
+| [`qedo service`](generated/attached-models.md#external-http-services) | Sends test requests to an HTTP service. It resets the data there, so use only a test service. | `qedo service bank.qed --base-url http://localhost:8080` |
 
 These commands help you connect a model to code:
 
-| Command                                                                                                    | What it does                                                       |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [`qedo attach`](generated/attached-models.md)                                                              | Writes a file that says which method belongs to which action.      |
-| [`qedo bind`](connect/bind.mdx)                                                                            | Writes the adapter that runs generated tests against your code.    |
-| [`qedo instrument`](generated/attached-models.md#runtime-instrumentation)                                  | Adds the log lines that `verify` reads.                            |
-| [`qedo extract`](generated/implementation-bindings.md#using-a-contract)                                    | Prints the model that is written in the comments of a source file. |
-| [`qedo models`](generated/implementation-bindings.md#phase-18--model-discovery-and-filtering)              | Lists the models in a file or folder.                              |
-| [`qedo locations`](generated/native-annotations.md#finding-local-sources)                                  | Lists the source files that a model names.                         |
-| [`qedo bindings --resolve`](generated/native-annotations.md#inspecting-local-bindings)                     | Shows which method each action is connected to.                    |
-| [`qedo resolve`](generated/implementation-bindings.md#phase-10--compiler-backed-implementation-resolution) | Asks the compiler of the project which method that is.             |
-| [`qedo schedules`](generated/implementation-bindings.md#generating-and-running-schedules)                  | Lists orders in which a test can run two or more calls.            |
+| Command                                                                                                    | What it does                                                                                                 | For example                                                                                      |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| [`qedo attach`](generated/attached-models.md)                                                              | Writes a file that says which method belongs to which action, for a model without annotations.               | `qedo attach jar.qed --to jar.go -o jar.attach.yaml`                                             |
+| [`qedo bind`](connect/bind.mdx)                                                                            | Writes the adapter that runs generated tests against your code.                                              | `qedo bind jar.qed -o binding_test.go`                                                           |
+| [`qedo instrument`](generated/attached-models.md#runtime-instrumentation)                                  | Adds the log lines that `verify` reads.                                                                      | `qedo instrument bank.qed --impl Bank --action Teller.transfer --actor-id teller -o Staged.java` |
+| [`qedo extract`](generated/implementation-bindings.md#using-a-contract)                                    | Prints the model that is written in the comments of a source file.                                           | `qedo extract src -o bank.qed`                                                                   |
+| [`qedo models`](generated/implementation-bindings.md#phase-18--model-discovery-and-filtering)              | Lists the models in a file or folder.                                                                        | `qedo models src`                                                                                |
+| [`qedo locations`](generated/native-annotations.md#finding-local-sources)                                  | Lists the source files that a model names.                                                                   | `qedo locations jar.qed`                                                                         |
+| [`qedo bindings --resolve`](generated/native-annotations.md#inspecting-local-bindings)                     | Shows which method each action is connected to.                                                              | `qedo bindings jar.qed --resolve`                                                                |
+| [`qedo resolve`](generated/implementation-bindings.md#phase-10--compiler-backed-implementation-resolution) | Asks the compiler of the project which method an action belongs to, for a model in the comments of the code. | `qedo resolve src --impl Bank --action Teller.transfer`                                          |
+| [`qedo schedules`](generated/implementation-bindings.md#generating-and-running-schedules)                  | Lists orders in which a test can run two or more calls.                                                      | `qedo schedules jar.qed --action Kid.take`                                                       |
 
 ## Ready-made parts
 
@@ -133,12 +133,12 @@ These commands help you connect a model to code:
 
 ## Other tools
 
-| Command                                                       | What it does                                              |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| [`qedo export --tla`](generated/tla-export.md)                | Writes the model for TLC, the checker of TLA+.            |
-| [`qedo lsp`](generated/native-annotations.md#language-server) | Shows mistakes in your editor. The editor starts it.      |
-| [`qedo dap`](debug.md)                                        | Steps through a run in your editor. The editor starts it. |
-| [`qedo mcp`](ai.md#give-the-agent-tools)                      | Lets an AI agent use Qedo. The agent starts it.           |
+| Command                                                       | What it does                                              | For example                           |
+| ------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------- |
+| [`qedo export --tla`](generated/tla-export.md)                | Writes the model for TLC, the checker of TLA+.            | `qedo export --tla jar.qed --out tla` |
+| [`qedo lsp`](generated/native-annotations.md#language-server) | Shows mistakes in your editor. The editor starts it.      | none: another program starts it       |
+| [`qedo dap`](debug.md)                                        | Steps through a run in your editor. The editor starts it. | none: another program starts it       |
+| [`qedo mcp`](ai.md#give-the-agent-tools)                      | Lets an AI agent use Qedo. The agent starts it.           | none: another program starts it       |
 
 ## Exit codes
 

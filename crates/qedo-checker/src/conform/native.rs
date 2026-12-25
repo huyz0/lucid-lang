@@ -168,7 +168,7 @@ fn select(
             match key.as_ref().map(|k| k.name.as_str()) {
                 None => path = Some(value.value.as_str()),
                 Some("package") => {
-                    if !value.value.split('.').all(ident) {
+                    if !super::bind::module(&value.value) {
                         return Err(format!("invalid package {}", value.value));
                     }
                     package = Some(value.value.clone());

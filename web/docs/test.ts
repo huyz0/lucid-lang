@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -96,8 +97,13 @@ for (const page of [
   "cases/charge-twice",
   "cases/old-price",
   "cases/old-answer",
+  "generated/go",
+  "generated/jvm",
+  "generated/rust",
+  "generated/typescript",
 ]) {
-  const text = readFileSync(join(here, `docs/${page}.mdx`), "utf8");
+  const file = join(here, `docs/${page}.${page.startsWith("generated/") ? "md" : "mdx"}`);
+  const text = readFileSync(file, "utf8");
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     // Models that the case itself is about are only on the page.
     if (/^(robot|price-tag|typing)\.qed$/.test(title)) continue;
@@ -106,11 +112,11 @@ for (const page of [
         file.replaceAll("\\", "/").endsWith(`/${title}`) &&
         readFileSync(file, "utf8").replaceAll("\r\n", "\n") === body,
     );
-    assert.ok(same, `${page}.mdx: ${title} differs from the code in examples`);
+    assert.ok(same, `${page}: ${title} differs from the code in examples`);
     files++;
   }
 }
-assert.equal(files, 35);
+assert.equal(files, 45);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");
@@ -151,6 +157,60 @@ const adapters = [
 });
 assert.ok(adapters[0]?.includes("ShelfBinding"));
 assert.equal(new Set(adapters).size, 1);
+
+// Each annotation on its page connects the model with the Go code there.
+const notes = readFileSync(join(here, "docs/generated/native-annotations.md"), "utf8");
+const syntax = notes.slice(notes.indexOf("## Syntax"), notes.indexOf("## Finding local"));
+const kitchen = /^```go\n([\s\S]*?)^```$/m.exec(syntax)?.[1] ?? "";
+const annotatedModels = [...syntax.matchAll(/^```qedo\n([\s\S]*?)^```$/gm)].map((m) => m[1] ?? "");
+const places = [...syntax.matchAll(/^\| `(@location\((?!url).*?\))` \|/gm)].map((m) => m[1] ?? "");
+assert.ok(annotatedModels.length === 7 && places.length === 4, "The page about annotations");
+mkdirSync(join(folder, "src"));
+writeFileSync(join(folder, "src/kitchen.go"), kitchen);
+const [simple = ""] = annotatedModels;
+const elsewhere = places.map((place) => simple.replace('@location("src")', place));
+const inOne = simple
+  .replace('@location("src")', '@location("src")\n@bind("kitchen.Shelf")')
+  .replace("var cookies", '@field("inside")\nvar cookies')
+  .replace("    action", '    @bind("kitchen.go", "Shelf.Grab")\n    action');
+for (const model of [...annotatedModels, ...elsewhere, inOne]) {
+  const service = model.includes("url=");
+  writeFileSync(join(folder, "annotated.qed"), model);
+  const args = [service ? "check" : "bind", "annotated.qed"];
+  const { status, stdout, stderr } = spawnSync(qedo, args, { cwd: folder, encoding: "utf8" });
+  // The transfers of the service come to an end, which `check` calls a deadlock.
+  assert.ok(status === 0 || (service && status === 1), `${model}\n${stderr}`);
+  assert.ok(service || /a\.target\.(Take|Grab)\(s\.IntID\(\)\)/.test(stdout), stdout);
+}
+
+// The page about the mapping file: what `qedo attach` writes, and what it can say.
+const attached = readFileSync(join(here, "docs/generated/attached-models.md"), "utf8");
+const parts = [...attached.matchAll(/^```(?:go|yaml|qedo)\n([\s\S]*?)^```$/gm)].map(
+  (m) => m[1] ?? "",
+);
+assert.equal(parts.length, 5);
+const [goJar = "", plainJar = "", written = "", shelf = "", header = ""] = parts;
+const run = (...args: string[]) => {
+  const { status, stdout, stderr } = spawnSync(qedo, args, { cwd: folder, encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+  return stdout;
+};
+assert.ok(kitchen.startsWith(goJar), "Both pages have the same jar");
+writeFileSync(join(folder, "attached.qed"), plainJar);
+assert.equal(run("attach", "attached.qed", "--to", "src/kitchen.go"), written);
+const lines = run("attach", "attached.qed", "--to", "src/kitchen.go", "--inline");
+assert.equal(header, `${lines.trimEnd()}\n\n${plainJar}`);
+writeFileSync(join(folder, "header.qed"), header);
+writeFileSync(join(folder, "attached.yaml"), written);
+const adapter = run("bind", "header.qed");
+assert.equal(adapter, run("bind", "attached.qed", "--attach", "attached.yaml"));
+assert.ok(adapter.includes("a.target.Take(s.IntID())"));
+const counted = plainJar
+  .replace("actor", "var eaten: 0..3 = 0\n\nactor")
+  .replace("cookies -= 1", "cookies -= 1\n        eaten += 1");
+writeFileSync(join(folder, "counted.qed"), counted);
+writeFileSync(join(folder, "shelf.yaml"), shelf);
+assert.ok(run("bind", "counted.qed", "--attach", "shelf.yaml").includes("a.target.inside"));
 
 // Links to sections of the language reference still find them on its first page.
 const reference = readFileSync(join(here, "../../skills/qedo/references/language.md"), "utf8");

@@ -466,6 +466,11 @@ fn a_model_binds_directly_to_a_struct() {
     let text = run(&mut dir.prove(&["--lower"]), 1);
     assert!(text.contains("COUNTEREXAMPLE guard-1"), "{text}");
     assert!(text.ends_with("at acc.rs:5\n"), "{text}");
+    let one = MODEL.replace("acc.go", "acc.rs").replace("Take", "take");
+    let two = one.replace("model \"Acc\"", "model \"My account\"");
+    assert_ne!(one, two);
+    dir.write("acc.qed", &two);
+    assert_eq!(run(&mut dir.prove(&["--lower"]), 1), text);
     let mut bind = Command::new(env!("CARGO_BIN_EXE_qedo"));
     let text = run(bind.current_dir(&dir.0).args(["bind", "acc.qed"]), 0);
     assert!(text.contains("json!(self.0.n)"), "{text}");

@@ -70,7 +70,6 @@ command does not look for methods by itself here. Run `qedo bind jar.qed shelf.g
 
 **3. A [mapping file](attached-models.md).** The model and the code stay as they are. `qedo attach` writes a
 first version if methods and fields have the names of the actions and variables. Name the type with `--host` if it is not called like the model.
-For TypeScript, also name the module with `--package jar`, for a file `jar.ts`.
 If the other names differ too, write the file by hand. Run `qedo bind jar.qed --attach jar.attach.yaml`.
 
 ```yaml
@@ -97,7 +96,7 @@ This is how to say each thing:
 
 Each comment stands on a line of its own and starts with `//`. An action outside of actors has no prefix, as in
 `@qedo.action take Grab`. If the name of the model is not one word, write `_` for the other characters in a
-comment or a mapping file: `@qedo.model Lemonade_stand Stand`.
+comment or a mapping file: `@qedo.model Lemonade_stand Stand`. Write one more in front if it starts with a digit: `_3_jars`.
 
 Most code needs neither `state` nor `reset` nor `observe` for generated tests: see [State](#state).
 
@@ -107,7 +106,7 @@ The rest of this page is about generated tests. A proof needs less code but a mo
 is annotations with [`qedo prove MODEL --lower --action ACTION`](native-annotations.md#proofs-from-compiler-output):
 
 - Every variable needs a field, not a getter, with exactly its name or the name in `@field`. None can be ignored.
-- The name of the model must be one word, and the model must not take in others with `use`.
+- The model must not take in others with `use`.
 
 The other ways have more rules, and each has its own page:
 
@@ -119,7 +118,16 @@ The other ways have more rules, and each has its own page:
 
 ## Finding the code
 
-Every action must be bound to a method. With annotations or a mapping file the command stops
+The command has to find one type, and in it one method for each action. If it stops here, it did not find a name, or it found
+several things with this name. Naming the file and the method nearly always helps:
+
+| Qedo says | What to do |
+| --- | --- |
+| `missing method Shelf.Take` | The method has another name. Name it: `@bind("Grab")`. |
+| `no matching source for @location` | The path is wrong. It starts at the folder of the model. |
+| `provide exactly one attachment` | The model says nothing about the code yet. Begin with `@location`. |
+
+These are the exact rules. Every action must be bound to a method. With annotations or a mapping file the command stops
 if it does not find that method. With comments in the code it stops if an action has no `@qedo.action` line.
 It looks for the type and its methods in one file: the one that you name, or the one
 with the type that the annotations of the model lead to. In Go it reads every file of
@@ -146,13 +154,26 @@ and only the comparison of the first state can show that it failed.
 
 ## Arguments
 
-The names of the parameters decide which argument goes where, not their order. Upper
+An **argument** is a value that somebody gives to a method. Here a kid says how many cookies it takes, and whether it wants big ones:
+
+```qedo
+actor Kid count 2:
+    action take(n: 1..2, big: bool):
+        when cookies >= n
+        cookies -= n
+```
+
+```go
+func (j *Jar) Take(ctx context.Context, big bool, kid int, n Cookies) bool
+```
+
+The names decide which argument goes where, not their order. Upper
 case and `_` make no difference, so `theCoins` in the code is `the_coins` in the model.
 The generated adapter shows the result:
 
-    // model:  actor Kid count 2:  action take(n: 1..2, big: bool)
-    // code:   func (j *Jar) Take(ctx context.Context, big bool, kid int, n Cookies) bool
-    accepted = a.target.Take(context.Background(), s.Arg("big").(bool), s.IntID(), Cookies(s.Arg("n").(float64)))
+```go
+accepted = a.target.Take(context.Background(), s.Arg("big").(bool), s.IntID(), Cookies(s.Arg("n").(float64)))
+```
 
 | Parameter of the method | What it takes |
 | --- | --- |
@@ -200,8 +221,18 @@ other types in [Go](../libs/go/examples/wallet/wallet.go), [Rust](../crates/qedo
 
 ## State
 
-After each step the test compares the variables of the model with the code. The adapter
-needs no method for that. For a variable `now` it takes what the type has:
+The **state** is the values of all variables at one moment. After each step the test compares those of the model with those of the code.
+You need no method for that. The adapter reads them, if the names fit:
+
+| In the model | In the code | |
+| --- | --- | --- |
+| `var cookies` | a field `cookies` in Go, Rust or TypeScript | found |
+| `var cookies` | a method `getCookies()` in Java | found |
+| `var cookies` | a property `cookies` in Kotlin | found |
+| `var cookies` | a field `inside` | needs its name: [`@field("inside")`](native-annotations.md#field-a-field-with-another-name) |
+| `var eaten` | nothing | [`@ignore`](native-annotations.md#ignore-do-not-compare), and tests do not compare it |
+
+These are the exact rules. For a variable `now` the adapter takes what the type has:
 
 1. the field `now`
 2. or else a field or a method without parameters called `getNow` or `isNow`, or a field whose name differs only in
@@ -221,10 +252,12 @@ Members that a type inherits are not found, and two variables cannot come from o
 
 If a name differs, or the test should not look at a variable, say so:
 
-    // @qedo.model Help_desk Desk
-    // @qedo.field now helping
-    // @qedo.ignore helped
-    // @qedo.action join Join
+```go
+// @qedo.model Help_desk Desk
+// @qedo.field now helping
+// @qedo.ignore helped
+// @qedo.action join Join
+```
 
 `field` takes a variable and the very name of the field or method that holds it. `ignore` takes one or more variables.
 Tests then cannot find mistakes in them, and the adapter has a comment that names them.
@@ -257,8 +290,18 @@ whole numbers or names. `qedo bind` stops if a variable has several initial valu
 
 ## Refusals
 
-A generated test also takes steps that the model does not allow, and the code
-must refuse those. `qedo bind` reads from the declaration of a method how it says no.
+In the model, `when cookies > 0` says that nobody takes a cookie from an empty jar. With
+`qedo tests --negative jar.qed -o tests.json`, the generated tests try it all the same, and the code must say no: it **refuses**. Without
+`--negative`, no test tries this. Each of these methods can do that:
+
+```go
+func (j *Jar) Take(kid int) bool          // false means no
+func (j *Jar) Take(kid int) error         // an error means no
+func (j *Jar) Take(kid int) (int, error)  // the same, with a value beside it
+```
+
+`qedo bind` reads from the declaration of a method how it says no:
+
 | Language | Result of the method | The code refused if |
 | --- | --- | --- |
 | All | true or false | it is false |
@@ -298,8 +341,7 @@ In TypeScript a method without a declared result can return `undefined` in one c
 true in another. The adapter takes `undefined` as "it does not say". Declare the result
 as `boolean` so that the compiler finds the missing answer.
 
-`qedo bind` stops with a message at other results, because it cannot tell which
-values are refusals. Examples are an object of your own, two `bool` results in Go,
+**If `qedo bind` stops at a result,** it cannot tell which values mean no. Examples are an object of your own, two `bool` results in Go,
 an `Option` in a `Result` in Rust, and `boolean | undefined` in TypeScript. Bind a
 small method that returns true or false instead. The command also stops at methods
 that are `async` in Rust or `suspend` in Kotlin.
@@ -316,7 +358,8 @@ In TypeScript the adapter waits for its promise.
 
 ## Models that cannot be bound
 
-A model can have actions, and actors whose copies have numbers or names.
+A test calls one method at a time, and looks at the values afterwards. So the model must be made of actions, each of which one call
+can do. It can have actions, and actors whose copies have numbers or names.
 Variables that a method of reset takes, and parameters of actions, must be Boolean, names or integers, and
 their ranges and the configured bounds for plain integers
 must fit signed 32-bit values for portability.
@@ -339,6 +382,22 @@ You can also [write the adapter by hand](../skills/qedo/references/conformance.m
 
 ## Adapters
 
+The adapter is the file that `qedo bind` writes. It stands between the tests and your code, like a plug for another country. You do not
+have to change it, but you need to know its name and what it expects. In Go, a test uses it like this:
+
+```go
+func TestJar(t *testing.T) {
+	file, err := qedo.LoadTests("tests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newJar := func() qedo.Adapter { return JarBinding{&Jar{cookies: 3}} }
+	qedo.ForEach(t, file, newJar, qedo.Options{})
+}
+```
+
+[Generate tests](https://huyz0.github.io/qedo/docs/connect/generate-tests/#run-them) has this test in all five languages.
+
 `qedo bind` never makes an object of your type. The test does that, and gives a new one to the adapter for each case. So
 constructors, other objects that yours needs and cleaning up belong in the test.
 
@@ -351,10 +410,10 @@ constructors, other objects that yours needs and cleaning up belong in the test.
 | TypeScript | `BankBinding` | An exported interface or class. An array, also for one variable, and no promise. Methods of actions and of reset can return a promise. | `forEachTest` with Vitest |
 
 `Bank` in these names is the type in your code. Go, Java and Kotlin adapters use the
-package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript, comments in the code and the
-mapping file must name the module to import, without its extension: `// @qedo.package bank`
-or `package: bank` for a file `bank.ts` in the folder of the adapter. With annotations in the model
-it is the name of the file. The adapter goes in the same folder. The module name can have only letters, digits and `_`, so a file `my-bank.ts` does not work.
+package of the file that declares the type, unless `// @qedo.package` or `package:` names another. In TypeScript the adapter
+imports the file with the type, such as `./my-bank` for `my-bank.ts`, so it goes in the same folder. To import another module
+of that folder, name it without its extension: `// @qedo.package bank` or `package: bank`. Comments must do so
+if none of the files with them has the type, or several have one of its name. The name can have only letters, digits, `_`, `-` and `.`.
 
 A type in Go, Kotlin, Rust or TypeScript cannot have type
 parameters, except those with defaults. Rust uses the surrounding
@@ -384,4 +443,5 @@ Compile the adapter in the same CI job that runs the tests. `qedo bind` does not
 bodies of methods, and the compiler finds what it cannot see, such as a method that is not visible
 to the test. If a name is a reserved word of the language, wrap that method or type.
 
-If a model sweeps its constants, the adapter belongs to the first combination, and the command warns.
+If the model [tries several sizes](https://huyz0.github.io/qedo/docs/checking/#sweep), such as `Size in 1..3` below `check:`, the adapter belongs
+to the first of them, and the command warns.

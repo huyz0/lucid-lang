@@ -62,7 +62,8 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
                 _ => "balances",
             },
         ];
-        if ext != "rs" {
+        // The others say it in the source, or by the name of the file.
+        if matches!(ext, "java" | "kt") {
             args.extend(["--package", "bank"]);
         }
         let config = p.cli(&args, true);
@@ -266,10 +267,17 @@ fn discovery_requires_a_standalone_model_and_unique_methods() {
     );
     p.cli(&["bind", "bank.qed", "--model", "Bank"], false);
     p.cli(&["bind", "bank.qed", "bank.go", "--attach", "extra"], false);
-    p.write("bank.qed", &MODEL.replace("\"Bank\"", "\"Bank model\""));
-    assert!(p
-        .cli(&args, false)
-        .contains("name the type with --host, as the model has another name"));
+    for name in ["", "2banks", "Bank model"] {
+        p.write(
+            "bank.qed",
+            &MODEL.replace("\"Bank\"", &format!("\"{name}\"")),
+        );
+        let error = p.cli(&args, false);
+        assert!(
+            error.contains("name the type with --host, as the model has another name"),
+            "{error}"
+        );
+    }
     let mut named = args.to_vec();
     named.extend(["--host", "Bank"]);
     assert!(p.cli(&named, true).contains("model: Bank_model\n"));

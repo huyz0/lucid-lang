@@ -207,6 +207,40 @@ fn bind_says_what_it_cannot_do() {
     }
 }
 
+/// Comments can be in several files. The adapter imports the one with the type.
+#[test]
+fn an_adapter_for_typescript_finds_its_module() {
+    let vars = "// @qedo.var n: 0..3 = 3\n";
+    let action = "// @qedo.action take take\n// @qedo.enabled n > 0\n\
+                  // @qedo.ensures n == old(n) - 1\n";
+    let class = "export class Jar { n = 3; take(): boolean { return this.n-- > 0 } }\n";
+    for (root, part) in [(class, ""), ("", class), (class, class)] {
+        let p = Project::new("module");
+        p.write(
+            "my-jar.ts",
+            &format!("// @qedo.model My_jar Jar\n{action}{root}"),
+        );
+        p.write(
+            "the-rest.ts",
+            &format!("// @qedo.part My_jar\n{vars}{part}"),
+        );
+        if root == part {
+            let error = p.error(&["bind", "."], 2);
+            assert!(error.contains("the module of Jar is not known"), "{error}");
+            continue;
+        }
+        let out = p.run(&["bind", "."], 0);
+        let file = if part.is_empty() {
+            "my-jar"
+        } else {
+            "the-rest"
+        };
+        let import = format!("import type {{ Jar }} from \"./{file}\";");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.contains(&import), "{text}");
+    }
+}
+
 #[test]
 fn a_mapping_is_never_replaced() {
     let p = Project::new("mapping");

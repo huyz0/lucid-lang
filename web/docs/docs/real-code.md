@@ -441,11 +441,11 @@ After `--`, you can write a command that [runs the tests](#one-command-from-mode
 
 The tests don’t know your code. An **adapter** is a small piece of code in between, like a plug for another country. It does three things:
 
-| It has to…  | For the jar                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| **reset**   | put three cookies into a new jar, as the first step of the test says                                                |
-| **run**     | let a kid take a cookie, if the step is `take`. If the jar says no, tell the test.                                  |
-| **observe** | look into the jar and return the values, with the names from the model. Values that you leave out are not compared. |
+| It has to…  | For the jar                                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **reset**   | put three cookies into a new jar, as the first step of the test says                                                                     |
+| **run**     | let a kid take a cookie, if the step is `take`, and compare the jar’s yes or no with what the test wants. If they differ, stop the test. |
+| **observe** | look into the jar and return the values, with the names from the model. Values that you leave out are not compared.                      |
 
 You need not write it yourself: [`qedo bind`](connect/bind.mdx) makes it from marks in the model or in your code. If you want to, the pages for [Go](generated/go.md#running-generated-tests), [Java and Kotlin](generated/jvm.md#running-generated-tests), [Rust](generated/rust.md#running-generated-tests) and [TypeScript](generated/typescript.md#running-generated-tests) show one.
 

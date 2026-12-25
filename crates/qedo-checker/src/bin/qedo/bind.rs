@@ -23,17 +23,30 @@ pub(super) fn adapter(args: &Args, path: &str, source: &str) -> Result<String, E
     #[cfg(not(target_family = "wasm"))]
     let merged = binding_project(path, source, selected)?.map(|p| {
         let code = (0..p.files.len()).map(|i| p.text(i).to_owned()).collect();
-        (p.model, p.bindings, p.path, code)
+        (p.model, p.bindings, p.path, code, p.files)
     });
     #[cfg(target_family = "wasm")]
-    let merged: Option<(String, String, std::path::PathBuf, Vec<String>)> = None;
-    let (compiled, text, host, code) = if let Some((model, bindings, root, code)) = merged {
-        (compile_source(path, model), bindings, root, code)
-    } else {
-        let text = read(source)?;
-        let code = vec![text.clone()];
-        (model(path, selected), text, source.into(), code)
-    };
+    let merged: Option<(
+        String,
+        String,
+        std::path::PathBuf,
+        Vec<String>,
+        Vec<std::path::PathBuf>,
+    )> = None;
+    let (compiled, text, host, code, files) =
+        if let Some((model, bindings, root, code, files)) = merged {
+            (compile_source(path, model), bindings, root, code, files)
+        } else {
+            let text = read(source)?;
+            let code = vec![text.clone()];
+            (
+                model(path, selected),
+                text,
+                source.into(),
+                code,
+                vec![source.into()],
+            )
+        };
     let (_, m) = compiled?;
     let ext = host
         .extension()
@@ -45,7 +58,8 @@ pub(super) fn adapter(args: &Args, path: &str, source: &str) -> Result<String, E
         qedo_checker::conform::native::with_package(&host, &main, code)
     };
     let code: Vec<_> = code.iter().map(String::as_str).collect();
-    qedo_checker::conform::bind::generate_for(&m, ext, &text, &code).map_err(|e| {
+    let files: Vec<_> = files.iter().map(|file| file.as_path()).collect();
+    qedo_checker::conform::bind::generate_for(&m, ext, &text, &code, &files).map_err(|e| {
         eprintln!("{source}: {e}");
         ExitCode::from(2)
     })
