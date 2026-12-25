@@ -441,11 +441,18 @@ fn list(all: &[String], word: &str) -> Option<String> {
 
 /// A piece of a model in one line, without comments, and not too long.
 fn short(text: &str) -> String {
-    let code = text
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or_default());
-    let words: Vec<&str> = code.flat_map(str::split_whitespace).collect();
-    let line = words.join(" ");
+    let mut line = String::new();
+    for next in text.lines() {
+        let code = next.split('#').next().unwrap_or_default();
+        let words: Vec<&str> = code.split_whitespace().collect();
+        let code = words.join(" ");
+        // A bracket needs no space where a line ended.
+        let bracket = line.ends_with(['(', '[', '{']) || code.starts_with([')', ']', '}']);
+        if !(line.is_empty() || code.is_empty() || bracket) {
+            line.push(' ');
+        }
+        line.push_str(&code);
+    }
     match line.char_indices().nth(LONG) {
         Some((end, _)) => format!("{}…", &line[..end]),
         None => line,

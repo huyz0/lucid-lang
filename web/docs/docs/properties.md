@@ -591,7 +591,7 @@ action BenKnocks:
 Below the story, there is a line for each action, handler and process that could still do something. It says:
 
 - **Where it stops:** the condition that is false, with its line in the file. With several conditions joined by `and`, you see the first one that is false.
-- **What is there instead:** each value that Qedo read to find out, which step set it, and who took that step. Of many values you see three. If a step has several choices, you see only what is the same for all of them. Here, both wait because of `ana_waits`, which Ana set in step 1.
+- **What is there instead:** each value that Qedo read to find out, which step set it, and who took that step. Of many values you see three. If a step has several choices, you see only what is the same for all of them. For a message, you see what the step takes and what lies on top, but not the value of a variable written in it, as in `Data(n: want)`. Here, both wait because of `ana_waits`, which Ana set in step 1.
 
 A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. If there are many lines, Qedo shows ten and counts the rest.
 

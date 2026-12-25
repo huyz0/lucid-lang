@@ -265,6 +265,9 @@ fn long_text_is_cut_or_left_out() {
     let src = "var x: 0..9 = 0\naction A:\n    when (x == 1 # one\n        or\n          x == 2)\n";
     let line = "A waits for `(x == 1 or x == 2)` (line 3), but x = 0 since the start";
     assert_eq!(waiting(src), [line]);
+    let src = "var x: 0..9 = 0\naction A:\n    when (\n        # one\n        x == 1\n        \
+        # or two\n        or x == 2\n    )\n";
+    assert_eq!(waiting(src), [line]);
 
     // A value, a local and a message: `v = `, `w = ` and nothing before it.
     let value = |n: usize| {
