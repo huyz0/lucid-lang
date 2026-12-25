@@ -5,7 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 
 VARIABLES op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i
 vars == <<op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i>>

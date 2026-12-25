@@ -8,7 +8,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Client == 1..2
 
 VARIABLES lock, got, tries, pc, wire, seen, last

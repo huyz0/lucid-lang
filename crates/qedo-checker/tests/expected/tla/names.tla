@@ -12,8 +12,7 @@ NameOrder == <<"pale", "dark">>
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of a set as a sequence. TLC may compute an argument again
-\* wherever its name is used, but not what a bound name stands for.
+\* The members of a set as a sequence.
 Sorted(set, Less(_, _)) ==
     CHOOSE s \in {
         [i \in 1..Cardinality(S) |->

@@ -8,7 +8,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Server == {[n |-> 1, up |-> FALSE], [n |-> 2, up |-> FALSE]}
 Numbered == 1..2
 Idle == 1..2

@@ -1,0 +1,33 @@
+# TLC computes a value again for each use of its name. Here that would double
+# the work, or worse, with every round of a loop.
+model "Work once"
+var x: 0..3 = 0
+var n: 0..2 = 0
+var l: list of 0..2 max 3 = [0, 1, 2]
+var e: set of (0..5, 0..5) = {(i, i + 1) for i in 0..4}
+
+action InFold:
+    when n < 2
+    for i in 1..8:
+        x = fold t from 0 for j in 1..10 where j + i >= 0 and j <= 10 and t < 1000: (t + x + j) mod 4
+    n += 1
+action InSum (fair):
+    when n < 2
+    for i in 1..8:
+        x = (sum j in 1..4 where j + i >= 0 and j <= 4 and j * i < 1000000: (x + j) mod 4) mod 4
+    n += 1
+action Lists (fair):
+    when n < 2
+    for i in 1..20:
+        l = fold r from [] for y in l where y + i >= 0 and y <= 10 and i <= 24: [(y + 1) mod 3] + r
+    n += 1
+action Pairs (fair):
+    when n < 2 and len(closure(closure(closure(e)))) == 15
+    for i in 1..6:
+        x = min(max(min(max(x, i mod 3), 2), min(3, x)), max(x, 1))
+    n += 1
+
+expect "the end": eventually n == 2
+expect "all": always len(l) == 3
+check:
+    deadlock off

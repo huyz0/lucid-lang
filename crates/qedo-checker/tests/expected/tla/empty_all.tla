@@ -6,7 +6,7 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 W == 1..2
 
 VARIABLES x, d
@@ -94,7 +94,7 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 W == 1..2
 
 VARIABLES x, d

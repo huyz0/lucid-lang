@@ -5,8 +5,7 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-\* The members of a set as a sequence. TLC may compute an argument again
-\* wherever its name is used, but not what a bound name stands for.
+\* The members of a set as a sequence.
 Sorted(set, Less(_, _)) ==
     CHOOSE s \in {
         [i \in 1..Cardinality(S) |->
@@ -14,8 +13,10 @@ Sorted(set, Less(_, _)) ==
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 A == {1, 3}
 
 VARIABLES v

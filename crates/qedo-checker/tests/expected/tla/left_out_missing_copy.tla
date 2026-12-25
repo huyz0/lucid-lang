@@ -9,7 +9,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 C == {1}
 D == {"a", "b"}
 E == {10}
@@ -91,7 +91,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 C == 1..2
 D == {"a", "b"}
 E == {10, 20}

@@ -8,9 +8,8 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
-\* The members of a set as a sequence. TLC may compute an argument again
-\* wherever its name is used, but not what a bound name stands for.
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
+\* The members of a set as a sequence.
 Sorted(set, Less(_, _)) ==
     CHOOSE s \in {
         [i \in 1..Cardinality(S) |->

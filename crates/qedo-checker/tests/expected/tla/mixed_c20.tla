@@ -5,7 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 T == 1..2
 
 VARIABLES n, i, pc, loop, k

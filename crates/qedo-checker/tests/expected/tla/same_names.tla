@@ -9,14 +9,15 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 CONSTANT none
 
 NameOrder == <<"a", "b">>
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of a set as a sequence. TLC may compute an argument again
-\* wherever its name is used, but not what a bound name stands for.
+\* The members of a set as a sequence.
 Sorted(set, Less(_, _)) ==
     CHOOSE s \in {
         [i \in 1..Cardinality(S) |->
@@ -24,8 +25,10 @@ Sorted(set, Less(_, _)) ==
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 
 VARIABLES s, up, bids, top, some_f, was_up
 vars == <<s, up, bids, top, some_f, was_up>>

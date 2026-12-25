@@ -8,7 +8,7 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 W == 1..2
 
 VARIABLES k, c, matched, matched_2, matched_3, matched_4

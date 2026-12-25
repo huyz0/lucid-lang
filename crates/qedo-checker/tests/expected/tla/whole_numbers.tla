@@ -12,7 +12,7 @@ CONSTANT none
 Quot(n, d) ==
     LET q == (IF n < 0 THEN -n ELSE n) \div (IF d < 0 THEN -d ELSE d)
     IN  IF (n < 0) = (d < 0) THEN q ELSE -q
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 
 VARIABLES total, log, by_flag, pair, both, last_one, msg
 vars == <<total, log, by_flag, pair, both, last_one, msg>>

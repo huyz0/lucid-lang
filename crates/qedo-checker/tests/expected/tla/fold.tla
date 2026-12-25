@@ -8,10 +8,11 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-\* The members of a set as a sequence. TLC may compute an argument again
-\* wherever its name is used, but not what a bound name stands for.
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+\* The members of a set as a sequence.
 Sorted(set, Less(_, _)) ==
     CHOOSE s \in {
         [i \in 1..Cardinality(S) |->

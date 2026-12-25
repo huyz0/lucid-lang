@@ -8,8 +8,10 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 Actor1 == {1}
 
 VARIABLES v4, v5, w6, pc, crashed

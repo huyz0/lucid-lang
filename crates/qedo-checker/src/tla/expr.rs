@@ -137,7 +137,7 @@ impl Cx {
     }
 
     /// Whether something that may be written here mentions `name`.
-    pub(super) fn hides(&self, name: &str) -> bool {
+    fn hides(&self, name: &str) -> bool {
         let mut locals = self.locals.iter().flatten();
         // A name on its own is free again after its scope.
         locals.any(|x| x.s != name && super::step::mentions(&x.s, name))
@@ -1510,10 +1510,10 @@ impl Writer<'_> {
             let depth = cx.bound.len();
             let i = self.binder(cx, "i");
             cx.bound.truncate(depth);
-            let n = match row[0] {
-                1 => i.clone(),
-                from if from > 1 => format!("{i} + {}", from - 1),
-                from => format!("{i} - {}", 1 - from),
+            let n = match row[0] - 1 {
+                0 => i.clone(),
+                more @ 1.. => format!("{i} + {more}"),
+                less => format!("{i} - {}", -less),
             };
             return Some(format!("[{i} \\in 1..{} |-> {n}]", row.len()));
         }
@@ -1604,21 +1604,24 @@ impl Writer<'_> {
             };
             Ok((format!("LAMBDA {t}, {x}: {y}"), both))
         };
-        // The kind of the result so far is known once it stays the same.
+        // The kind of the result so far is known once it stays the same. What
+        // was written for another kind is dropped.
         let mut ty = self.widen(&first.ty);
         for _ in 0..KINDS {
             let mut trial = self.clone();
-            let now = step(&mut trial, &mut cx.clone(), &ty);
-            self.guessed |= trial.guessed;
-            self.fuel = trial.fuel;
-            let now = self.widen(&now?.1);
+            let done = step(&mut trial, &mut cx.clone(), &ty);
+            // Then it may be fine once all types are known.
+            self.guessed |= done.is_err() && trial.guessed;
+            let (step, now) = done?;
+            let now = self.widen(&now);
             if now == ty {
+                *self = trial;
                 let first = self.as_map(&first, &ty);
-                let (step, _) = step(self, cx, &ty)?;
                 let fold = self.helper(Helper::Fold);
                 let text = format!("{fold}({seq}, {}, {step})", first.s);
                 return Ok(X::tight(text, ty));
             }
+            self.fuel = trial.fuel;
             ty = now;
         }
         Err(super::Why::new(

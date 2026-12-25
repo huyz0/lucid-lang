@@ -5,11 +5,15 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 RECURSIVE Closure(_)
-Closure(R) ==
-    LET more == {<<p[1][1], p[2][2]>>: p \in {q \in R \X R: q[1][2] = q[2][1]}}
-    IN  IF more \subseteq R THEN R ELSE Closure(R \cup more)
+Closure(set) ==
+    CHOOSE C \in {
+        IF p[2] \subseteq p[1] THEN p[1] ELSE Closure(p[1] \cup p[2]):
+            p \in {
+                <<R, {<<q[1][1], q[2][2]>>: q \in {q \in R \X R: q[1][2] = q[2][1]}}>>:
+                    R \in {set}}}: TRUE
 
 VARIABLES e, n
 vars == <<e, n>>

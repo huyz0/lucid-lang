@@ -6,7 +6,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 Proc == 1..2
 
 VARIABLES choosing, number, unchecked, pc, loop, k
@@ -119,7 +120,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 Proc == 1..3
 
 VARIABLES choosing, number, unchecked, pc, loop, k

@@ -24,6 +24,9 @@ const LOOP: usize = 32;
 pub(super) const FUEL: usize = 20_000;
 /// How often TLC may compute one value again.
 const COSTLY: usize = 64;
+/// How often a name that stands inside of `fold`, `all` and the like is needed
+/// there, more or less.
+const MANY: usize = 5;
 const NO_VARIABLE: &str = "the actor has no such variable";
 const WATCHES: &str = "a monitor may only change its own variables";
 
@@ -57,7 +60,9 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
             Item::Let(name, value) | Item::Maybe(name, value, _) => {
                 let words = value.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
                 let all = words.filter_map(|w| costs.get(w));
-                let cost = all.fold(1, |n: usize, c| n.saturating_add(*c));
+                // Inside a `fold`, for example, a name is needed for each element.
+                let often = if binds(value) { MANY } else { 1 };
+                let cost = all.fold(1, |n: usize, c| n.saturating_add(c.saturating_mul(often)));
                 let whole = match item {
                     Item::Maybe(_, _, when) => {
                         (when.as_ref()).map(|w| format!("IF {w} THEN {value} ELSE none"))
@@ -66,7 +71,7 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
                 };
                 match whole {
                     Some(value) if cost > COSTLY => {
-                        costs.insert(name.clone(), 1);
+                        costs.insert(name.clone(), 0);
                         Item::Some(name.clone(), format!("{{{}}}", element_text(&value)))
                     }
                     _ => {
@@ -76,7 +81,7 @@ fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
                 }
             }
             Item::Some(name, _) => {
-                costs.insert(name.clone(), 1);
+                costs.insert(name.clone(), 0);
                 item.clone()
             }
             Item::If(c, a, b) => {
@@ -510,12 +515,15 @@ impl<'m> Writer<'m> {
         let mut name = base.clone();
         let mut k = self.step_names.get(&base).copied().unwrap_or(1);
         let used = |w: &Self, n: &str| w.step_names.contains_key(n) || w.taken.contains(n);
-        while used(self, &name) || cx.bound.contains(&name) || cx.hides(&name) {
+        while used(self, &name) {
             name = format!("{base}_{k}");
             k += 1;
         }
         self.step_names.insert(base, k);
-        self.binder(cx, &name)
+        // What is bound around it is one of these names, too.
+        let bound = self.binder(cx, &name);
+        debug_assert_eq!(bound, name);
+        bound
     }
 
     /// Replaces the place `at` of variable `var`.

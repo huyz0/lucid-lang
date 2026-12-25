@@ -5,7 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 Q == {1}
 
 VARIABLES s, n, m, h, pc, alive, loop, i
@@ -36,10 +37,10 @@ Loop ==
            x_2 == Min({y \in s: y >= 1} \cup {1})
            x_3 == Min({y \in s: y >= 2} \cup {2})
            new_n == ((IF 1 \in all THEN ((IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_2) % 4 ELSE IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_3) % 4
-           new_s == s \ {IF 2 \in all THEN new_n ELSE IF 1 \in all THEN ((IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_2) % 4 ELSE IF 0 \in all THEN (n + x_1) % 4 ELSE n}
-       IN  /\ s' = new_s
-           /\ n' = (IF 2 \in all THEN new_n ELSE IF 1 \in all THEN ((IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_2) % 4 ELSE IF 0 \in all THEN (n + x_1) % 4 ELSE n)
-           /\ UNCHANGED <<m, h, pc, alive, loop, i>>
+       IN  /\ \E new_s \in {s \ {IF 2 \in all THEN new_n ELSE IF 1 \in all THEN ((IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_2) % 4 ELSE IF 0 \in all THEN (n + x_1) % 4 ELSE n}}:
+                /\ s' = new_s
+                /\ n' = (IF 2 \in all THEN new_n ELSE IF 1 \in all THEN ((IF 0 \in all THEN (n + x_1) % 4 ELSE n) + x_2) % 4 ELSE IF 0 \in all THEN (n + x_1) % 4 ELSE n)
+                /\ UNCHANGED <<m, h, pc, alive, loop, i>>
 
 Place ==
     /\ m' = [m EXCEPT ![Min({2, 1})] = (Cardinality({i_1 \in s: i_1 > 0 /\ i_1 < 2 /\ n > 0}) + Cardinality({k \in s: k < n /\ k > 0})) % 3]

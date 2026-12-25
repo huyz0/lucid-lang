@@ -6,8 +6,9 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 CONSTANT none
 
 Abs(n) == IF n < 0 THEN -n ELSE n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 
 VARIABLES r, h, s, k
 vars == <<r, h, s, k>>
