@@ -25,7 +25,7 @@ The language reference is moving to pages of its own in `docs/language`, because
 
 The home page (`src/pages/index.tsx`) and the pages in `docs/`, outside `docs/generated`, are written for the site. The lessons in `docs/learn` teach the basics with one small world, a cookie jar. Those in `docs/connect` show the code of [`examples/cookie-jar`](../../examples/cookie-jar), and the tests compare the two. `sh examples/cookie-jar/test.sh` runs that code. In the same way, two pages in `docs/cases` show the code of [`examples/practical-cases`](../../examples/practical-cases).
 
-A `qedo` block that starts with `model "…"` gets an **Open in Studio** link. The tests check each of those models with `qedo check`. On the pages written for the site they also compare each `text` block that starts with ✓ or ✗ with what `qedo check` prints for the model above it.
+A `qedo` block that starts with `model "…"` gets an **Open in Studio** link, unless it uses another file or the library. The tests check each of those models with `qedo check`. On the pages written for the site they also compare each `text` block that starts with ✓ or ✗ with what `qedo check` prints for the model above it.
 
 The colours are Studio's greys with one blue accent, without green. They are in `src/css/custom.css` and `src/code-theme.ts`. The icon has its own colours, in `static/img/logo.svg`; `web/studio/index.html` holds two copies of that drawing.
 

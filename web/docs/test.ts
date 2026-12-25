@@ -255,6 +255,7 @@ try {
       "docs/language/types/",
       "docs/language/variables/",
       "docs/language/expressions/",
+      "docs/language/functions/",
       "docs/language/actions/",
       "docs/language/actors/",
       "docs/language/modules/",

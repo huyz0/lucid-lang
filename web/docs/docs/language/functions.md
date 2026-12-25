@@ -13,14 +13,14 @@ New to words such as `action` and `when`? See [Words in the examples](types.md#w
 
 ## Which one do I need? {#overview}
 
-| For                   | Functions                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------ |
-| any group             | [`len`](#len), [`min` and `max`](#min-max)                                                             |
-| numbers               | [`min` and `max`](#min-max), [`abs`](#abs)                                                             |
-| lists                 | [`first`, `last` and `rest`](#first-last-rest), [`append`](#append), [`range`](#range)                 |
-| sets                  | [`with` and `without`](#with-without), [`first` and `last`](#first-last-rest), [`powerset`](#powerset) |
-| maps                  | [`keys` and `values`](#keys-values)                                                                    |
-| arrows between things | [`closure` and `reachable`](#closure-reachable)                                                        |
+| For                            | Functions                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| any group                      | [`len`](#len)                                                                                          |
+| numbers, or a group of numbers | [`min` and `max`](#min-max), [`abs`](#abs)                                                             |
+| lists                          | [`first`, `last` and `rest`](#first-last-rest), [`append`](#append), [`range`](#range)                 |
+| sets                           | [`with` and `without`](#with-without), [`first` and `last`](#first-last-rest), [`powerset`](#powerset) |
+| maps                           | [`keys` and `values`](#keys-values)                                                                    |
+| arrows between things          | [`closure` and `reachable`](#closure-reachable)                                                        |
 
 You can write [your own](expressions.md#helpers) with `def`, and there are more in [the library](../generated/library.md).
 

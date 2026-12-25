@@ -81,6 +81,8 @@ expect "it gets empty": eventually jar == 0
 
 You can write two of them with a comma: `(unfair, progress)`. They only matter for rules about what must happen in the end. [Fairness](../generated/properties.md#fairness-what-liveness-assumes) and [Livelock](../generated/properties.md#livelock) have the details.
 
+**Watch out:** the promise is for the action, not for each value of a parameter or a [`pick`](#pick). `Eat(who: Names)` happens some day, but it may be Ana every time. If every kid must get a turn, use [an actor](actors.md): `actor Kid in Names`. Each copy has a promise of its own.
+
 ## All statements {#statements-in-an-action-handler-or-process-step}
 
 You can use these in an action, in a step of a process and when a message arrives.
@@ -155,7 +157,7 @@ On the left stands what you want to change: a variable, one key of a map, one pl
 
 ## Allow it only sometimes: `when` {#when}
 
-If the condition after `when` is false, the step can’t happen. Nothing in it is done, also not the lines above.
+If the condition after `when` is false, the step can’t happen. None of its lines change anything.
 
 ```qedo
 var jar: 0..3 = 3
@@ -171,7 +173,7 @@ done when jar == 0
 
 Two `when` lines mean that both must be true, just like `when open and jar > 0`.
 
-All `when` lines come before the first change. If you write one below, Qedo says `` `when` must come before any change in a step ``.
+All `when` lines come before the first change. If you write one below, Qedo says `` `when` must come before any change in a step ``. Write them at the top: an `assert` or a calculation above them that goes wrong is still an error, even if the step can’t happen.
 
 **Watch out:** `when` and `if` are different. With `when jar > 0`, the action **can’t happen** if the jar is empty. With `if jar > 0:`, it **does happen**, but skips the lines below the `if`.
 
@@ -196,9 +198,9 @@ done when all f in Flavour: jar[f] == 0
 expect "somebody can like lemon best": possible last == lemon and jar[chocolate] == 1
 ```
 
-You can pick from a set, a list, a range, a type with a small number of values, an actor, or a set that you build: `pick f from {f for f in Flavour if jar[f] > 0}`.
+You can pick from a set, a list, a range, a type that you named and that has a small number of values, an actor, or a set that you build: `pick f from {f for f in Flavour if jar[f] > 0}`.
 
-The name `f` lasts until the end of the step. You can’t change it.
+The name `f` lasts until the end of the step. If the `pick` stands in an indented part, such as below an `if`, the name ends with that part. You can’t change it.
 
 **Watch out:** if there is nothing to pick from, the step can’t happen. And `pick` is not luck: Qedo doesn’t throw a die, it looks at all the sides.
 
@@ -224,6 +226,8 @@ The first `let` takes [a tuple](types.md#tuple) apart and gives each part a name
 
 It keeps the old value. After `let before = jar` and `jar -= 1`, `before` is still what the jar had at first.
 
+**Watch out:** a name that you make in an indented part, such as below an `if`, ends with that part. So choose the value in one line: `let n = 1 if jar > 0 else 2`.
+
 ## One thing or another: `if`, `elif`, `else` {#if}
 
 ```qedo
@@ -247,7 +251,7 @@ expect "sad at the end": always (jar == 0 implies mood == 0)
 
 Qedo goes from the top and takes the first part whose condition is true. `elif` is short for “else, if”. `else` is for everything that is left. You can leave out both.
 
-If one line is enough, it can stand beside the condition: `if jar == 0: mood = 0`.
+If one line is enough, it can stand beside the condition: `if jar == 0: mood = 0`. This also works after `elif`, `else`, `case`, `for` and `loop`, but not after `action` or `process`.
 
 To choose between two values, there is [a shorter way](expressions.md#if-else): `mood = 1 if jar > 0 else 0`.
 
@@ -284,18 +288,19 @@ done when jar == 0
 
 What can stand after `case`:
 
-| Pattern             | Fits                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `Refill`            | this choice                                                                          |
-| `Order(gift: true)` | an order that is a gift. You can leave out the other fields.                         |
-| `Order(cookies: n)` | every order. `n` is a new name for the number of cookies, to use in the lines below. |
-| `none`              | nothing, for a type with [`or none`](types.md#optional)                              |
-| `n`                 | everything. `n` is a new name for the value.                                         |
-| `_`                 | everything, if you don’t need the value                                              |
+| Pattern                                  | Fits                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `Refill`                                 | this choice                                                                          |
+| `Order(gift: true)`                      | an order that is a gift. You can leave out the other fields.                         |
+| `Order(cookies: n)`                      | every order. `n` is a new name for the number of cookies, to use in the lines below. |
+| `0`, `true` or a constant such as `Size` | exactly this value                                                                   |
+| `none`                                   | nothing, for a type with [`or none`](types.md#optional)                              |
+| `n`                                      | everything. `n` is a new name for the value.                                         |
+| `_`                                      | everything, if you don’t need the value                                              |
 
 If no pattern fits, the step still happens, and `match` does nothing.
 
-**Watch out:** a word that is not one of the choices is a new name, and it fits everything. After a typo such as `case Refil:`, the cases below it are never used.
+**Watch out:** a word that is neither a choice nor a constant is a new name, and it fits everything. After a typo such as `case Refil:`, the cases below it are never used.
 
 ## Something for each: `for` {#for}
 
@@ -331,7 +336,7 @@ action WriteToFriends:
 done when letters[2] > 0
 ```
 
-**Watch out:** this is the one place where two names take a pair apart. After `all`, `some`, `sum` and in `{… for a, b in …}` they mean [every pair of two things](expressions.md#several-names).
+**Watch out:** `for` takes the pair apart, like `let (a, b) = …`. After `all`, `some`, `sum` and in `{… for a, b in …}`, two names mean [every pair of two things](expressions.md#several-names).
 
 To pick only one of them, use [`pick`](#pick).
 
@@ -388,6 +393,7 @@ Some mistakes stop a step in the middle. Qedo then shows the way there under `no
 - `first`, `last`, `rest`, `min` or `max` of something empty
 - a division by zero
 - `choose` finds nothing that fits
+- a value is of the wrong kind, such as `+= 1` on a set. Qedo notices some of these only when it gets there.
 
 ## Next {#next}
 

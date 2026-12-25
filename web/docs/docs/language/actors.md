@@ -171,9 +171,11 @@ expect "all orders get baked": eventually baked == 3
 - At first, no helper is there.
 - `spawn Helper(cookies: orders)` wakes one up. Variables that you don’t name get their first value.
 - If both are busy, `Call` can’t happen until one is free.
-- At the end of its process, or at `stop`, the helper leaves, forgets everything, and can be called again.
+- At the end of its process, or at `stop` in the process, the helper leaves, forgets everything, and can be called again.
 
 **Watch out:** a helper that isn’t there counts as [done](#places). So “all helpers are done” is also true before the first one comes. To know how much work is finished, count it, as `baked` does.
+
+**Watch out:** only the process can send a helper home. A helper that has actions and no process stays for ever. And `stop` in an action only skips the lines below it.
 
 ## One thing after another: a process {#processes}
 

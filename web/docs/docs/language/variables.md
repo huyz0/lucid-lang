@@ -13,15 +13,15 @@ New to words such as `action` and `when`? See [Words in the examples](types.md#w
 
 ## Which line do I need? {#variables-constants-initial-states}
 
-| I want to say…                                        | Write                           |
-| ----------------------------------------------------- | ------------------------------- |
-| [it starts like this, and can change](#var)           | `var jar: 0..3 = 3`             |
-| [it never changes](#const)                            | `const Size = 3`                |
-| [it could start with any value](#any)                 | `var jar: 0..3 = any`           |
-| [it could start with one of these](#any-of)           | `var jar: 0..3 = any of {1, 3}` |
-| [but not with these values together](#assume)         | `assume jar > spoons`           |
-| [each copy of an actor has its own](#actor-variables) | a `var` inside the actor        |
-| [try the check with several sizes](#sweep)            | `Size in 1..4` below `check:`   |
+| I want to say…                                | Write                           |
+| --------------------------------------------- | ------------------------------- |
+| [it starts like this, and can change](#var)   | `var jar: 0..3 = 3`             |
+| [it never changes](#const)                    | `const Size = 3`                |
+| [it could start with any value](#any)         | `var jar: 0..3 = any`           |
+| [it could start with one of these](#any-of)   | `var jar: 0..3 = any of {1, 3}` |
+| [but not with these values together](#assume) | `assume jar > spoons`           |
+| [everybody has their own](#actor-variables)   | a `var` inside the actor        |
+| [try the check with several sizes](#sweep)    | `Size in 1..4` below `check:`   |
 
 ## Something that changes: `var` {#var}
 
@@ -167,7 +167,7 @@ Model error: no initial state satisfies the `assume` conditions, so there is not
 
 ## One for each copy: a `var` in an actor {#actor-variables}
 
-A `var` inside an actor belongs to one copy. Every copy gets its own. Here both of them start with 0:
+An [actor](types.md#actor) is somebody who takes steps. `actor Kid count 2` makes two of them, `Kid[1]` and `Kid[2]`, and each one is called a **copy**. A `var` inside an actor belongs to one copy, so every copy has its own. Here both of them start with 0:
 
 ```qedo
 var jar: 0..4 = 4

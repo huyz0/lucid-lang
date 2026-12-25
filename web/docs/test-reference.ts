@@ -200,7 +200,9 @@ for (const page of reference) {
       if (block.title) writeFileSync(join(folder, block.title), block.body);
       const { compiles, printed } = example();
       // A mistake that Qedo finds before it checks also needs a block that shows it.
-      open = compiles ? complaints(printed) : [printed.slice(printed.indexOf("error:"))];
+      open = compiles
+        ? complaints(printed)
+        : printed.split("\n").filter((line) => line.startsWith("error:"));
       count.examples++;
       tried();
     }

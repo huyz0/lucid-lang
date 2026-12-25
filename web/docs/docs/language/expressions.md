@@ -155,7 +155,7 @@ var jar: 0..3 = 2
 | `1 if jar > 0 else 0`       | `1`     |
 | `(1 if jar > 5 else 0) + 5` | `5`     |
 
-There is always an `else`, because the expression needs a value in both cases. To _do_ one thing or another, use [the statement `if`](actions.md#statements-in-an-action-handler-or-process-step).
+There is always an `else`, because the expression needs a value in both cases. To _do_ one thing or another, use [the statement `if`](actions.md#if).
 
 ## Look inside a value {#inside}
 
@@ -229,7 +229,7 @@ var eaten: map Names to 0..3 = {ana: 2, ben: 1, cleo: 0}
 
 You choose the name, here `n`. It stands for one of them after the other.
 
-The group can be a set, a range, a list, the keys of a map, a type with a small number of values, or an actor: `all k in Kid: k.eaten > 0`.
+The group can be a set, a range, a list, the keys of a map, a type that you named and that has a small number of values, or an actor: `all k in Kid: k.eaten > 0`. For yes and no, write `{true, false}`.
 
 **Watch out:** if the group is empty, `all` is `true` and `some` is `false`. Nobody is there who could break it, and nobody who could do it.
 
@@ -305,7 +305,7 @@ action TakeSeat:
 done when len(taken) == 3
 ```
 
-**Watch out:** `choose` always gives the same answer. If anybody could take any free seat, use [`pick`](actions.md#statements-in-an-action-handler-or-process-step), because then Qedo tries all of them.
+**Watch out:** `choose` always gives the same answer. If anybody could take any free seat, use [`pick`](actions.md#pick), because then Qedo tries all of them.
 
 ## Build a set, list or map {#comprehensions}
 
@@ -335,7 +335,7 @@ action Eat(who: Names):
     hungry[who] = false
 ```
 
-**Watch out:** inside `{ }` and `[ ]` the filter is called `if`. Everywhere else, as in `all`, `sum`, `choose`, `fold` and `map … in`, it is called `where`. And if you know Python: `for a, b in …` makes pairs. It does not take a pair apart.
+**Watch out:** inside `{ }` and `[ ]` the filter is called `if`. After `all`, `some`, `count`, `sum`, `choose`, `fold` and `map … in`, it is called `where`. The statements [`pick`](actions.md#pick) and [`for`](actions.md#for) have no filter of their own, so build the smaller set first: `pick n from {n for n in 1..6 if n > 2}`. And if you know Python: `for a, b in …` makes pairs. It does not take a pair apart.
 
 ## Go through and keep a result: `fold` {#fold}
 
@@ -406,8 +406,8 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 | ----- | --------------------------------------------------------------------------------- | ----------------------------------- |
 | 1     | dot, square brackets, functions, `was`                                            | `mine.bites`, `len(ana)`, `was jar` |
 | 2     | minus before a number                                                             | `-jar`                              |
-| 3     | `*`, `/`, `mod`                                                                   | `2 * jar`                           |
-| 4     | `+`, `-`, and `\|`, `&`, `-` for sets                                             | `jar + 1`                           |
+| 3     | `*`, `/`, `mod`, and `&` for sets                                                 | `2 * jar`                           |
+| 4     | `+`, `-`, and `\|`, `-` for sets                                                  | `jar + 1`                           |
 | 5     | `..`                                                                              | `1..Size + 1`                       |
 | 6     | `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subset of`, `is at`, `is done` | `jar > 0`                           |
 | 7     | `not`                                                                             | `not open`                          |
@@ -422,12 +422,12 @@ When there are no parentheses, Qedo works from the top of this list to the botto
 | `2 + 3 * 4`            | `14`     | `*` goes before `+`                      |
 | `8 - 3 - 2`            | `3`      | from left to right                       |
 | `not 1 == 2`           | `true`   | `==` goes before `not`                   |
-| `{1, 2} & {2} \| {3}`  | `{2, 3}` | on the same line, so from left to right  |
+| `{1, 2} \| {2} & {3}`  | `{1, 2}` | `&` goes before `\|`                     |
 | `1 + 2 == 3 and 2 > 1` | `true`   | first `+`, then `==` and `>`, then `and` |
 
 If you have to think about it, add parentheses. The next reader has to think too.
 
-`was` is explained in [Properties](../generated/properties.md#safety-invariants-and-steps), and `is at` and `is done` in [Actors and processes](actors.md#processes).
+`was` is explained in [Properties](../generated/properties.md#safety-invariants-and-steps), and `is at` and `is done` in [Actors and processes](actors.md#places).
 
 ## Built-in functions {#built-ins}
 

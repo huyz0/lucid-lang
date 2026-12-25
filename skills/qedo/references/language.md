@@ -58,8 +58,8 @@ type Msg = Request(from: Client)
 
 1. `x.f`, `x[i]`, `f(x)`, `was x`
 2. unary `-`
-3. `*`, `/` (integer, truncating), `mod`
-4. `+`, `-`; sets: `|` union, `&` intersection, `-` difference; then `..`, so write `(1..3) - {2}`
+3. `*`, `/` (integer, truncating), `mod`; sets: `&` intersection
+4. `+`, `-`; sets: `|` union, `-` difference; then `..`, so write `(1..3) - {2}`
 5. `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`, `subset of`, `is at`, `is done` (no chaining)
 6. `not`
 7. `and`

@@ -51,7 +51,9 @@ expect "only with a spoon": always (last step is Kid[1].Eat implies Spoon.held =
 
 - `use "spoon.qed" as Spoon` takes the file. The path starts from the folder of your own file. `Spoon` is the name that you give it.
 - Everything from the file has this name in front: `Spoon.held`, `Spoon.free`.
-- `is Spoon.Owner` says that the kids are the owners. They can do what an `Owner` can, `Take` and `PutBack`, and also `Eat`.
+- `is Spoon.Owner` says that the kids are the owners. They can do what an `Owner` can, `Take` and `PutBack`, and also `Eat`. Without `count`, `in` or `pool`, there would be as many kids as owners in the file, here also two.
+
+A kid and an owner can’t both have a variable or an action with the same name. Qedo tells you if they do.
 
 There is no special kind of file for modules. Every model can be one.
 
@@ -178,10 +180,10 @@ Some words are planned, but the checker can’t run them. It tells you so if you
 
 | Not yet        | What it is meant for                             | What you can do now                                                                  |
 | -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `sync` channel | sender and receiver meet in one step             | one action that changes both, or a channel with `max 1`                              |
+| `sync` channel | sender and receiver meet in one step             | one action that changes both sides                                                   |
 | `defer`        | leave a message for later                        | a [`reorder`](../generated/messaging.md#channels) channel, or store it in a variable |
-| `urgent`       | something that has to happen before time goes on | a `when` line in the actions that must wait                                          |
+| `urgent`       | something that has to happen before time goes on | nothing does the same. `when` can hold back other actions, but not the time          |
 | `state` blocks | group what an actor does by the state it is in   | a variable with [a few choices](types.md#enum), and `when` lines                     |
-| `pause when`   | stop an actor for a while                        | a `bool` variable and a `when` line                                                  |
+| `pause when`   | stop a simulation at a certain moment            | a rule such as `never jar == 1`. Qedo shows how it comes to that.                    |
 
 Three things are accepted, but do not change a check for now: `weighted` after [`pick`](actions.md#pick), and `memory` and `strategy` in [the check block](../generated/checking.md#the-check-block). Qedo prints a note if you choose something with the last two that it doesn’t have.
