@@ -97,7 +97,7 @@ impl<'a> Parser<'a> {
             && !matches!(self.nth(1), T::Minus | T::LBracket)
             && !(self.nth(1) == T::Not && self.nth(2) == T::In)
             // `next(x)` calls a definition of that name.
-            && !(self.nth(1) == T::LParen && self.nth_touches(1) && self.defines_next)
+            && !(self.nth(1) == T::LParen && self.next_touches() && self.defines_next)
     }
 
     fn temporal_prefix(&self) -> Option<UnaryOp> {

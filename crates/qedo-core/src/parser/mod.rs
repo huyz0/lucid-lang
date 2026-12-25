@@ -136,10 +136,10 @@ impl<'a> Parser<'a> {
         &self.src[self.tokens[i].span.range()]
     }
 
-    /// Whether no space comes before the token `n` places on.
-    fn nth_touches(&self, n: usize) -> bool {
-        let i = (self.pos + n).min(self.tokens.len() - 1);
-        i > 0 && self.tokens[i - 1].span.end == self.tokens[i].span.start
+    /// Whether the next token follows without a space.
+    fn next_touches(&self) -> bool {
+        let next = self.tokens.get(self.pos + 1);
+        next.is_some_and(|t| t.span.start == self.span().end)
     }
 
     pub(crate) fn text(&self) -> &'a str {
