@@ -1306,6 +1306,9 @@ fn a_model_name_becomes_a_name_in_code() {
     for name in ["Jar", "Jar-2"] {
         assert_eq!(named(name).unwrap_err(), "expected model Jar_2");
     }
+    for (name, word) in [("", "_"), ("3", "_3"), ("é 1", "__1"), ("_x", "_x")] {
+        assert_eq!(bind::word(name), word);
+    }
 }
 
 #[test]

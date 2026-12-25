@@ -214,7 +214,7 @@ fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String
 pub fn word(name: &str) -> String {
     let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let word = name.replace(|c| !part(c), "_");
-    if word.starts_with(|c: char| c.is_ascii_digit()) {
+    if word.is_empty() || word.starts_with(|c: char| c.is_ascii_digit()) {
         return format!("_{word}");
     }
     word
