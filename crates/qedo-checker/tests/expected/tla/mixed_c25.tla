@@ -5,13 +5,17 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 A == 1..2
 
 VARIABLES g, v

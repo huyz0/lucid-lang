@@ -9,20 +9,26 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 CONSTANT none
 
 NameOrder == <<"red", "green">>
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 RECURSIVE Closure(_)
-Closure(R) ==
-    LET more == {<<p[1][1], p[2][2]>>: p \in {q \in R \X R: q[1][2] = q[2][1]}}
-    IN  IF more \subseteq R THEN R ELSE Closure(R \cup more)
+Closure(set) ==
+    CHOOSE C \in {
+        IF p[2] \subseteq p[1] THEN p[1] ELSE Closure(p[1] \cup p[2]):
+            p \in {
+                <<R, {<<q[1][1], q[2][2]>>: q \in {q \in R \X R: q[1][2] = q[2][1]}}>>:
+                    R \in {set}}}: TRUE
 
 VARIABLES v6, v7, v8, v9, w10, pc, net11, last, matched
 vars == <<v6, v7, v8, v9, w10, pc, net11, last, matched>>
@@ -86,13 +92,15 @@ Actor2_process ==
     \/ Actor2_s15
 
 Act18 ==
-    /\ LET new_v6 == IF Len(IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6) < 2 THEN Append(IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6, Min({Max({w10, 0}), 1})) ELSE IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6
-       IN  /\ Assert(Len((IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6)) <= 2 /\ (IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6) \in Seq(0..1), "v6 would leave its type")
-           /\ LET test == \E x20 \in {"red", "green"}: 0 # w10
-              IN  /\ v6' = new_v6
-                  /\ w10' = (IF test THEN IF 2 \notin {0, 2} THEN Min({Max({2, 1}), 2}) ELSE w10 ELSE w10)
-                  /\ UNCHANGED <<v7, v8, v9, pc, net11>>
-                  /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> 1, name |-> "Act18"]>>, FALSE)
+    /\ LET new_v6 == IF Len(v6) < 2 THEN Append(v6, Min({Max({w10, 0}), 1})) ELSE v6
+       IN  /\ \E new_v6_1 \in {IF Len(new_v6) < 2 THEN Append(new_v6, Min({Max({w10, 0}), 1})) ELSE new_v6}:
+                /\ Assert(Len(new_v6) <= 2 /\ new_v6 \in Seq(0..1), "v6 would leave its type")
+                /\ LET test == \E x20 \in {"red", "green"}: 0 # w10
+                       new_w10 == IF 2 \notin {0, 2} THEN Min({Max({2, 1}), 2}) ELSE w10
+                   IN  /\ v6' = new_v6_1
+                       /\ w10' = (IF test THEN new_w10 ELSE w10)
+                       /\ UNCHANGED <<v7, v8, v9, pc, net11>>
+                       /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> 1, name |-> "Act18"]>>, FALSE)
 
 Duplicate ==
     /\ Len(net11) < 1

@@ -29,53 +29,59 @@ Init ==
 P_start ==
     /\ pc = "start"
     /\ IF 1 \in t[1]
-       THEN /\ v' = 0
-            /\ pc' = "mid"
-            /\ loop' = <<1>>
-            /\ i' = 0
-            /\ P_loop' = SelectSeq(<<2, 3>>, LAMBDA x: x \in t[1])
-            /\ y' = 1
-            /\ UNCHANGED t
+       THEN /\ LET new_P_loop == SelectSeq(<<2, 3>>, LAMBDA x: x \in t[1])
+               IN  /\ v' = 0
+                   /\ pc' = "mid"
+                   /\ loop' = <<1>>
+                   /\ i' = 0
+                   /\ P_loop' = new_P_loop
+                   /\ y' = 1
+                   /\ UNCHANGED t
        ELSE /\ IF 2 \in t[1]
-               THEN /\ v' = 0
-                    /\ pc' = "mid"
-                    /\ loop' = <<1>>
-                    /\ i' = 0
-                    /\ P_loop' = SelectSeq(<<3>>, LAMBDA x: x \in t[1])
-                    /\ y' = 2
-                    /\ UNCHANGED t
+               THEN /\ LET new_P_loop_1 == SelectSeq(<<3>>, LAMBDA x: x \in t[1])
+                       IN  /\ v' = 0
+                           /\ pc' = "mid"
+                           /\ loop' = <<1>>
+                           /\ i' = 0
+                           /\ P_loop' = new_P_loop_1
+                           /\ y' = 2
+                           /\ UNCHANGED t
                ELSE /\ IF 3 \in t[1]
-                       THEN /\ v' = 0
-                            /\ pc' = "mid"
-                            /\ loop' = <<1>>
-                            /\ i' = 0
-                            /\ P_loop' = SelectSeq(<<>>, LAMBDA x: x \in t[1])
-                            /\ y' = 3
-                            /\ UNCHANGED t
+                       THEN /\ LET new_P_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in t[1])
+                               IN  /\ v' = 0
+                                   /\ pc' = "mid"
+                                   /\ loop' = <<1>>
+                                   /\ i' = 0
+                                   /\ P_loop' = new_P_loop_2
+                                   /\ y' = 3
+                                   /\ UNCHANGED t
                        ELSE /\ IF -3 \in t[2]
-                               THEN /\ v' = 0
-                                    /\ pc' = "mid"
-                                    /\ loop' = <<>>
-                                    /\ i' = 1
-                                    /\ P_loop' = SelectSeq(<<-2, -1>>, LAMBDA x: x \in t[2])
-                                    /\ y' = -3
-                                    /\ UNCHANGED t
+                               THEN /\ LET new_P_loop_3 == SelectSeq(<<-2, -1>>, LAMBDA x: x \in t[2])
+                                       IN  /\ v' = 0
+                                           /\ pc' = "mid"
+                                           /\ loop' = <<>>
+                                           /\ i' = 1
+                                           /\ P_loop' = new_P_loop_3
+                                           /\ y' = -3
+                                           /\ UNCHANGED t
                                ELSE /\ IF -2 \in t[2]
-                                       THEN /\ v' = 0
-                                            /\ pc' = "mid"
-                                            /\ loop' = <<>>
-                                            /\ i' = 1
-                                            /\ P_loop' = SelectSeq(<<-1>>, LAMBDA x: x \in t[2])
-                                            /\ y' = -2
-                                            /\ UNCHANGED t
+                                       THEN /\ LET new_P_loop_4 == SelectSeq(<<-1>>, LAMBDA x: x \in t[2])
+                                               IN  /\ v' = 0
+                                                   /\ pc' = "mid"
+                                                   /\ loop' = <<>>
+                                                   /\ i' = 1
+                                                   /\ P_loop' = new_P_loop_4
+                                                   /\ y' = -2
+                                                   /\ UNCHANGED t
                                        ELSE /\ IF -1 \in t[2]
-                                               THEN /\ v' = 0
-                                                    /\ pc' = "mid"
-                                                    /\ loop' = <<>>
-                                                    /\ i' = 1
-                                                    /\ P_loop' = SelectSeq(<<>>, LAMBDA x: x \in t[2])
-                                                    /\ y' = -1
-                                                    /\ UNCHANGED t
+                                               THEN /\ LET new_P_loop_5 == SelectSeq(<<>>, LAMBDA x: x \in t[2])
+                                                       IN  /\ v' = 0
+                                                           /\ pc' = "mid"
+                                                           /\ loop' = <<>>
+                                                           /\ i' = 1
+                                                           /\ P_loop' = new_P_loop_5
+                                                           /\ y' = -1
+                                                           /\ UNCHANGED t
                                                ELSE /\ pc' = "Done"
                                                     /\ loop' = none
                                                     /\ i' = none
@@ -95,61 +101,68 @@ P_mid ==
                     /\ y' = none
                     /\ UNCHANGED t
                ELSE /\ IF -3 \in t[Head(loop) + 1]
-                       THEN /\ v' = 0
-                            /\ pc' = "mid"
-                            /\ loop' = Tail(loop)
-                            /\ i' = Head(loop)
-                            /\ P_loop' = SelectSeq(<<-2, -1, 0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                            /\ y' = -3
-                            /\ UNCHANGED t
+                       THEN /\ LET new_P_loop_6 == SelectSeq(<<-2, -1, 0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                               IN  /\ v' = 0
+                                   /\ pc' = "mid"
+                                   /\ loop' = Tail(loop)
+                                   /\ i' = Head(loop)
+                                   /\ P_loop' = new_P_loop_6
+                                   /\ y' = -3
+                                   /\ UNCHANGED t
                        ELSE /\ IF -2 \in t[Head(loop) + 1]
-                               THEN /\ v' = 0
-                                    /\ pc' = "mid"
-                                    /\ loop' = Tail(loop)
-                                    /\ i' = Head(loop)
-                                    /\ P_loop' = SelectSeq(<<-1, 0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                    /\ y' = -2
-                                    /\ UNCHANGED t
+                               THEN /\ LET new_P_loop_7 == SelectSeq(<<-1, 0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                       IN  /\ v' = 0
+                                           /\ pc' = "mid"
+                                           /\ loop' = Tail(loop)
+                                           /\ i' = Head(loop)
+                                           /\ P_loop' = new_P_loop_7
+                                           /\ y' = -2
+                                           /\ UNCHANGED t
                                ELSE /\ IF -1 \in t[Head(loop) + 1]
-                                       THEN /\ v' = 0
-                                            /\ pc' = "mid"
-                                            /\ loop' = Tail(loop)
-                                            /\ i' = Head(loop)
-                                            /\ P_loop' = SelectSeq(<<0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                            /\ y' = -1
-                                            /\ UNCHANGED t
+                                       THEN /\ LET new_P_loop_8 == SelectSeq(<<0, 1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                               IN  /\ v' = 0
+                                                   /\ pc' = "mid"
+                                                   /\ loop' = Tail(loop)
+                                                   /\ i' = Head(loop)
+                                                   /\ P_loop' = new_P_loop_8
+                                                   /\ y' = -1
+                                                   /\ UNCHANGED t
                                        ELSE /\ IF 0 \in t[Head(loop) + 1]
-                                               THEN /\ v' = 0
-                                                    /\ pc' = "mid"
-                                                    /\ loop' = Tail(loop)
-                                                    /\ i' = Head(loop)
-                                                    /\ P_loop' = SelectSeq(<<1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                                    /\ y' = 0
-                                                    /\ UNCHANGED t
+                                               THEN /\ LET new_P_loop_9 == SelectSeq(<<1, 2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                                       IN  /\ v' = 0
+                                                           /\ pc' = "mid"
+                                                           /\ loop' = Tail(loop)
+                                                           /\ i' = Head(loop)
+                                                           /\ P_loop' = new_P_loop_9
+                                                           /\ y' = 0
+                                                           /\ UNCHANGED t
                                                ELSE /\ IF 1 \in t[Head(loop) + 1]
-                                                       THEN /\ v' = 0
-                                                            /\ pc' = "mid"
-                                                            /\ loop' = Tail(loop)
-                                                            /\ i' = Head(loop)
-                                                            /\ P_loop' = SelectSeq(<<2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                                            /\ y' = 1
-                                                            /\ UNCHANGED t
+                                                       THEN /\ LET new_P_loop_10 == SelectSeq(<<2, 3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                                               IN  /\ v' = 0
+                                                                   /\ pc' = "mid"
+                                                                   /\ loop' = Tail(loop)
+                                                                   /\ i' = Head(loop)
+                                                                   /\ P_loop' = new_P_loop_10
+                                                                   /\ y' = 1
+                                                                   /\ UNCHANGED t
                                                        ELSE /\ IF 2 \in t[Head(loop) + 1]
-                                                               THEN /\ v' = 0
-                                                                    /\ pc' = "mid"
-                                                                    /\ loop' = Tail(loop)
-                                                                    /\ i' = Head(loop)
-                                                                    /\ P_loop' = SelectSeq(<<3>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                                                    /\ y' = 2
-                                                                    /\ UNCHANGED t
+                                                               THEN /\ LET new_P_loop_11 == SelectSeq(<<3>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                                                       IN  /\ v' = 0
+                                                                           /\ pc' = "mid"
+                                                                           /\ loop' = Tail(loop)
+                                                                           /\ i' = Head(loop)
+                                                                           /\ P_loop' = new_P_loop_11
+                                                                           /\ y' = 2
+                                                                           /\ UNCHANGED t
                                                                ELSE /\ IF 3 \in t[Head(loop) + 1]
-                                                                       THEN /\ v' = 0
-                                                                            /\ pc' = "mid"
-                                                                            /\ loop' = Tail(loop)
-                                                                            /\ i' = Head(loop)
-                                                                            /\ P_loop' = SelectSeq(<<>>, LAMBDA x: x \in t[Head(loop) + 1])
-                                                                            /\ y' = 3
-                                                                            /\ UNCHANGED t
+                                                                       THEN /\ LET new_P_loop_12 == SelectSeq(<<>>, LAMBDA x: x \in t[Head(loop) + 1])
+                                                                               IN  /\ v' = 0
+                                                                                   /\ pc' = "mid"
+                                                                                   /\ loop' = Tail(loop)
+                                                                                   /\ i' = Head(loop)
+                                                                                   /\ P_loop' = new_P_loop_12
+                                                                                   /\ y' = 3
+                                                                                   /\ UNCHANGED t
                                                                        ELSE /\ v' = Quot(7, y)
                                                                             /\ pc' = "Done"
                                                                             /\ loop' = none

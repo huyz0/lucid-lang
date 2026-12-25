@@ -9,14 +9,15 @@ FieldOrder == [type |-> 0]
 CONSTANT none
 
 NameOrder == <<"pale", "dark">>
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 
 VARIABLES x, row, pairs, far
 vars == <<x, row, pairs, far>>
@@ -70,7 +71,7 @@ sum == down(2) >= 2
 
 \* Left out: "order of messages": this depends on the order of values that are not numbers or names.
 
-\* Left out: "pairs of a list": a list made from pairs of a list has no counterpart in TLA+.
+\* Left out: "pairs of a list": going through pairs of a list has no counterpart in TLA+.
 ========================================================
 
 ---- left_out.cfg
@@ -90,4 +91,4 @@ INVARIANT sum
 
 ---- left out: order of messages: this depends on the order of values that are not numbers or names
 
----- left out: pairs of a list: a list made from pairs of a list has no counterpart in TLA+
+---- left out: pairs of a list: going through pairs of a list has no counterpart in TLA+

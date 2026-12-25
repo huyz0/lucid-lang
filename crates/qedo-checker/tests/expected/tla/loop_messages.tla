@@ -31,14 +31,14 @@ T ==
                 test_4 == [type |-> "Go", n |-> 1].type = "Go"
                 test_5 == [type |-> "Go", n |-> 1].type = "Halt"
                 test_6 == [type |-> "Halt"] # [type |-> "Halt"]
-            IN  /\ \E new_n_3 \in {IF [type |-> "Halt"] \in s \cup {p} THEN IF test_6 THEN [type |-> "Halt"].n ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2 ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2}:
-                     /\ \E new_n_4 \in {IF [type |-> "Halt"] \in s \cup {p} THEN IF test_6 THEN [type |-> "Halt"].n ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2 ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2}:
-                          /\ LET test_7 == [type |-> "Go", n |-> 0] \in s \cup {p}
-                                 test_8 == [type |-> "Go", n |-> 0] # [type |-> "Halt"]
-                                 test_9 == [type |-> "Go", n |-> 1] \in s \cup {p}
-                                 test_10 == [type |-> "Go", n |-> 1] # [type |-> "Halt"]
-                             IN  /\ s' = s \cup {p}
-                                 /\ n' = (IF test_9 THEN IF test_10 THEN [type |-> "Go", n |-> 1].n ELSE IF test_7 THEN IF test_8 THEN [type |-> "Go", n |-> 0].n ELSE new_n_4 ELSE new_n_4 ELSE IF test_7 THEN IF test_8 THEN [type |-> "Go", n |-> 0].n ELSE new_n_4 ELSE new_n_4)
+                new_n_3 == IF [type |-> "Halt"] \in s \cup {p} THEN IF test_6 THEN [type |-> "Halt"].n ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2 ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2
+                new_n_4 == IF [type |-> "Halt"] \in s \cup {p} THEN IF test_6 THEN [type |-> "Halt"].n ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2 ELSE IF test_3 THEN IF test_4 THEN (new_n_2 + [type |-> "Go", n |-> 1].n) % 4 ELSE IF test_5 THEN 0 ELSE new_n_2 ELSE new_n_2
+                test_7 == [type |-> "Go", n |-> 0] \in s \cup {p}
+                test_8 == [type |-> "Go", n |-> 0] # [type |-> "Halt"]
+                test_9 == [type |-> "Go", n |-> 1] \in s \cup {p}
+                test_10 == [type |-> "Go", n |-> 1] # [type |-> "Halt"]
+            IN  /\ s' = s \cup {p}
+                /\ n' = (IF test_9 THEN IF test_10 THEN [type |-> "Go", n |-> 1].n ELSE IF test_7 THEN IF test_8 THEN [type |-> "Go", n |-> 0].n ELSE new_n_4 ELSE new_n_4 ELSE IF test_7 THEN IF test_8 THEN [type |-> "Go", n |-> 0].n ELSE new_n_4 ELSE new_n_4)
 
 Next ==
     \/ T

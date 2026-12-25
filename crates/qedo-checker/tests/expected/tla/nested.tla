@@ -14,25 +14,33 @@ Abs(n) == IF n < 0 THEN -n ELSE n
 Quot(n, d) ==
     LET q == (IF n < 0 THEN -n ELSE n) \div (IF d < 0 THEN -d ELSE d)
     IN  IF (n < 0) = (d < 0) THEN q ELSE -q
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 RECURSIVE Closure(_)
-Closure(R) ==
-    LET more == {<<p[1][1], p[2][2]>>: p \in {q \in R \X R: q[1][2] = q[2][1]}}
-    IN  IF more \subseteq R THEN R ELSE Closure(R \cup more)
+Closure(set) ==
+    CHOOSE C \in {
+        IF p[2] \subseteq p[1] THEN p[1] ELSE Closure(p[1] \cup p[2]):
+            p \in {
+                <<R, {<<q[1][1], q[2][2]>>: q \in {q \in R \X R: q[1][2] = q[2][1]}}>>:
+                    R \in {set}}}: TRUE
 
 VARIABLES shelf, by_name, spans, bag, deep, links, step, maybe, groups
 vars == <<shelf, by_name, spans, bag, deep, links, step, maybe, groups>>
@@ -139,7 +147,7 @@ pairs_of_names == Cardinality({<<a, b>> \in ({"ana", "ben"}) \X ({"ana", "ben"})
 sum_of_pairs == Sum([<<a, b>> \in (0..1) \X (0..1) |-> a * b]) = 1
 
 \* sorted
-sorted == (LET s == SelectSeq(Sorted({2, 0, 1}, LAMBDA a, b: a < b), LAMBDA n: n > 0) IN [i \in DOMAIN s |-> LET n_1 == s[i] IN n_1 * 2]) = <<2, 4>>
+sorted == (LET s == SelectSeq(<<0, 1, 2>>, LAMBDA n: n > 0) IN [i \in DOMAIN s |-> LET n_1 == s[i] IN n_1 * 2]) = <<2, 4>>
 
 \* pairs sorted
 pairs_sorted == (LET s == Sorted((0..1) \X (0..1), LAMBDA a, b: a[1] < b[1] \/ (a[1] = b[1] /\ a[2] < b[2])) IN [i \in DOMAIN s |-> LET t == s[i] IN t[1] + t[2]]) = <<0, 1, 1, 2>>

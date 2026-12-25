@@ -24,12 +24,12 @@ A ==
     /\ LET new_x == IF ((IF (x + a > 2 /\ x # 3) \/ (x = 0 /\ a = 1) THEN (((x + a) + 0) + l[1]) % 4 ELSE ((x + a) + 2) % 4) + a > 2 /\ (IF (x + a > 2 /\ x # 3) \/ (x = 0 /\ a = 1) THEN (((x + a) + 0) + l[1]) % 4 ELSE ((x + a) + 2) % 4) # 3) \/ ((IF (x + a > 2 /\ x # 3) \/ (x = 0 /\ a = 1) THEN (((x + a) + 0) + l[1]) % 4 ELSE ((x + a) + 2) % 4) = 0 /\ a = 1) THEN ((((IF (x + a > 2 /\ x # 3) \/ (x = 0 /\ a = 1) THEN (((x + a) + 0) + l[1]) % 4 ELSE ((x + a) + 2) % 4) + a) + 1) + l[1]) % 4 ELSE (((IF (x + a > 2 /\ x # 3) \/ (x = 0 /\ a = 1) THEN (((x + a) + 0) + l[1]) % 4 ELSE ((x + a) + 2) % 4) + a) + 2) % 4
            new_x_1 == IF (new_x + a > 2 /\ new_x # 3) \/ (new_x = 0 /\ a = 1) THEN (((new_x + a) + 2) + l[1]) % 4 ELSE ((new_x + a) + 2) % 4
            new_x_2 == IF (new_x_1 + a > 2 /\ new_x_1 # 3) \/ (new_x_1 = 0 /\ a = 1) THEN (((new_x_1 + a) + 3) + l[1]) % 4 ELSE ((new_x_1 + a) + 2) % 4
-           new_x_3 == IF c THEN IF a = 0 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 31)) + l[1]) + 1) % 4 ELSE IF a = 1 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 21)) + l[1]) + 2) % 4 ELSE (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 71)) + l[1]) + 1) % 4 ELSE ((((((x * x) + (a * 11)) + (Len(l) * 7)) + (x * 3)) + (a * a)) + 9) % 4
-           new_x_4 == IF c THEN IF a = 0 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 31)) + l[1]) + 1) % 4 ELSE IF a = 1 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 21)) + l[1]) + 2) % 4 ELSE (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 71)) + l[1]) + 1) % 4 ELSE ((((((x * x) + (a * 11)) + (Len(l) * 7)) + (x * 3)) + (a * a)) + 9) % 4
-       IN  /\ (c => l # <<>>)
-           /\ a' = (a + 1) % 4
-           /\ x' = new_x_4
-           /\ UNCHANGED <<c, l>>
+       IN  /\ \E new_x_3 \in {IF (c => l # <<>>) THEN IF c THEN IF a = 0 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 31)) + l[1]) + 1) % 4 ELSE IF a = 1 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 21)) + l[1]) + 2) % 4 ELSE (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 71)) + l[1]) + 1) % 4 ELSE ((((((x * x) + (a * 11)) + (Len(l) * 7)) + (x * 3)) + (a * a)) + 9) % 4 ELSE none}:
+                /\ \E new_x_4 \in {IF (c => l # <<>>) THEN IF c THEN IF a = 0 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 31)) + l[1]) + 1) % 4 ELSE IF a = 1 THEN (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 21)) + l[1]) + 2) % 4 ELSE (((((new_x_2 * new_x_2) + (new_x_2 * new_x_2)) + (a * 71)) + l[1]) + 1) % 4 ELSE ((((((x * x) + (a * 11)) + (Len(l) * 7)) + (x * 3)) + (a * a)) + 9) % 4 ELSE none}:
+                     /\ (c => l # <<>>)
+                     /\ a' = (a + 1) % 4
+                     /\ x' = new_x_4
+                     /\ UNCHANGED <<c, l>>
 
 B ==
     /\ c' = (~c)

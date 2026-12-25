@@ -1148,8 +1148,8 @@ refines \"simple.qed\" where busy means having(true)";
     assert_eq!(failed, ["each step is a step of simple.qed"], "{again}");
 }
 
-/// The copies of the detailed model stand for the members of the simpler one,
-/// also inside each kind of value.
+/// A variable that is given copies has the members of the simpler model, also
+/// inside each kind of collection.
 #[test]
 fn values_with_copies_for_members() {
     let model = |var: &str, change: &str| {

@@ -80,8 +80,9 @@ A path like `patterns/lock` names a [built-in model](patterns.md).
 - Names are in the order in which the detailed model first writes them. If that
   is another order than in the simpler model, `first`, `last`, `choose` and
   `fold` may give another value than they do in the simpler model alone.
-- Only two values that are compared directly are equal like that. A collection is
-  not looked through for the member of `Ids` that a copy equals. If the simpler
+- Only two values that are compared directly are equal like that, or the values in
+  a collection that a variable is given: `busy = {me}` is a step `busy = {me.id}`.
+  A set is not looked through for the member of `Ids` that a copy equals. If the simpler
   model has `busy: set of Ids` and the detailed one a `set of Client`, a rule
   fails where the simpler model looks for `me.id` in it or adds it. The meaning
   `busy means {c.id for c in busy}` has the members instead.

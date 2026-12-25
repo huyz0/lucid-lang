@@ -29,10 +29,11 @@ Cross ==
               /\ (missionaries[boat] - m = 0 \/ missionaries[boat] - m >= cannibals[boat] - c) = TRUE
               /\ (missionaries[other(boat)] + m = 0 \/ missionaries[other(boat)] + m >= cannibals[other(boat)] + c) = TRUE
               /\ Assert((missionaries[boat] - m) \in 0..3, "missionaries would leave its type")
-              /\ Assert((cannibals[boat] - c) \in 0..3, "cannibals would leave its type")
-              /\ boat' = other(boat)
-              /\ missionaries' = [missionaries EXCEPT ![boat] = missionaries[boat] - m, ![other(boat)] = [missionaries EXCEPT ![boat] = missionaries[boat] - m][other(boat)] + m]
-              /\ cannibals' = [cannibals EXCEPT ![boat] = cannibals[boat] - c, ![other(boat)] = [cannibals EXCEPT ![boat] = cannibals[boat] - c][other(boat)] + c]
+              /\ LET new_cannibals == [cannibals EXCEPT ![boat] = cannibals[boat] - c][other(boat)] + c
+                 IN  /\ Assert((cannibals[boat] - c) \in 0..3, "cannibals would leave its type")
+                     /\ boat' = other(boat)
+                     /\ missionaries' = [missionaries EXCEPT ![boat] = missionaries[boat] - m, ![other(boat)] = [missionaries EXCEPT ![boat] = missionaries[boat] - m][other(boat)] + m]
+                     /\ cannibals' = [cannibals EXCEPT ![boat] = cannibals[boat] - c, ![other(boat)] = new_cannibals]
 
 Next ==
     \/ Cross

@@ -315,7 +315,7 @@ jobs:
       - name: Compare exported models with TLC
         run: |
           python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo \
-            crates/qedo-core/tests/scenarios/*.qed crates/qedo-checker/tests/{cases,export,tlc}/*.qed \
+            crates/qedo-core/tests/scenarios/*.qed crates/qedo-checker/tests/{cases,export,tlc,tlc/examples}/*.qed \
             examples/*.qed examples/{modules,patterns}/*.qed skills/qedo/examples/*.qed
       - name: Compare random models with TLC
         run: python3 crates/qedo-checker/tests/tlc/export_check.py tla2tools.jar target/release/qedo --random 1 400

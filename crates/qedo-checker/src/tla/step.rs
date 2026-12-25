@@ -24,6 +24,19 @@ const LOOP: usize = 32;
 pub(super) const FUEL: usize = 20_000;
 /// How often TLC may compute one value again.
 const COSTLY: usize = 64;
+/// Operators that TLC computes from arguments that it needs once.
+const QUICK: [&str; 10] = [
+    "Append",
+    "Assert",
+    "BagCardinality",
+    "BagToSet",
+    "Cardinality",
+    "Head",
+    "Len",
+    "SetToBag",
+    "SubSeq",
+    "Tail",
+];
 const NO_VARIABLE: &str = "the actor has no such variable";
 const WATCHES: &str = "a monitor may only change its own variables";
 
@@ -32,9 +45,8 @@ const WATCHES: &str = "a monitor may only change its own variables";
 pub(super) enum Item {
     Is(String),
     Let(String, String),
-    /// A `Let` that makes sense only on this condition, or on one that cannot
-    /// be told.
-    Maybe(String, String, Option<String>),
+    /// A `Let` that makes sense only on this condition.
+    Maybe(String, String, String),
     /// The rest happens only if this is so. Otherwise the step leads nowhere.
     Unless(String),
     Some(String, String),
@@ -47,41 +59,52 @@ pub(super) fn print(items: &[Item], at: usize, out: &mut String) {
     lines(&once(items, &mut HashMap::new()), at, out);
 }
 
+/// What it takes TLC to compute a value that `LET` names, at each use.
+#[derive(Clone, Copy, Default)]
+struct Work {
+    /// How many named values go into it, each counted at each use.
+    values: usize,
+    /// Whether one of them, or the value itself, is heavy.
+    heavy: bool,
+}
+
 /// TLC computes what `LET` names again at each use, which doubles the work
 /// with every value that builds on the one before. Those that would take
 /// long are chosen from a set of one instead: that computes them once.
-fn once(items: &[Item], costs: &mut HashMap<String, usize>) -> Vec<Item> {
+fn once(items: &[Item], works: &mut HashMap<String, Work>) -> Vec<Item> {
     let mut out = vec![];
     for item in items {
         out.push(match item {
             Item::Let(name, value) | Item::Maybe(name, value, _) => {
-                let words = value.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-                let all = words.filter_map(|w| costs.get(w));
-                let cost = all.fold(1, |n: usize, c| n.saturating_add(*c));
-                let whole = match item {
-                    Item::Maybe(_, _, when) => {
-                        (when.as_ref()).map(|w| format!("IF {w} THEN {value} ELSE none"))
+                let mut values: usize = 1;
+                let mut inside = false;
+                for word in value.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                    if let Some(work) = works.get(word) {
+                        values = values.saturating_add(work.values);
+                        inside |= work.heavy;
                     }
-                    _ => Some(value.clone()),
-                };
-                match whole {
-                    Some(value) if cost > COSTLY => {
-                        costs.insert(name.clone(), 1);
-                        Item::Some(name.clone(), format!("{{{}}}", element_text(&value)))
-                    }
-                    _ => {
-                        costs.insert(name.clone(), cost);
-                        item.clone()
-                    }
+                }
+                let heavy = heavy(value);
+                if values <= COSTLY && !(heavy && inside) {
+                    let heavy = heavy || inside;
+                    works.insert(name.clone(), Work { values, heavy });
+                    item.clone()
+                } else {
+                    let value = match item {
+                        Item::Maybe(_, _, when) => format!("IF {when} THEN {value} ELSE none"),
+                        _ => value.clone(),
+                    };
+                    works.insert(name.clone(), Work::default());
+                    Item::Some(name.clone(), format!("{{{}}}", element_text(&value)))
                 }
             }
             Item::Some(name, _) => {
-                costs.insert(name.clone(), 1);
+                works.insert(name.clone(), Work::default());
                 item.clone()
             }
             Item::If(c, a, b) => {
-                let a = once(a, &mut costs.clone());
-                Item::If(c.clone(), a, once(b, &mut costs.clone()))
+                let a = once(a, &mut works.clone());
+                Item::If(c.clone(), a, once(b, &mut works.clone()))
             }
             Item::Is(_) | Item::Unless(_) => item.clone(),
         });
@@ -173,6 +196,17 @@ fn binds(s: &str) -> bool {
         })
 }
 
+/// Whether TLC may need a name in this expression again and again: for each
+/// element of a collection, or in a definition.
+fn heavy(s: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    binds(s)
+        || s.match_indices('(').any(|(i, _)| {
+            let start = s[..i].trim_end_matches(word).len();
+            start < i && !QUICK.contains(&&s[start..i])
+        })
+}
+
 /// Whether TLC tries the parts of this condition one by one when it stands as
 /// a line of an action, even those that make no sense after the others.
 fn falls_apart(s: &str, splits: &[String]) -> bool {
@@ -248,6 +282,13 @@ impl Val {
             }
         }
         X::tight(tight(&self.base) + &path.concat(), Ty::Bool)
+    }
+
+    /// All that is written in it.
+    fn texts(&self) -> impl Iterator<Item = &String> {
+        let places = self.places.iter();
+        let places = places.flat_map(|(at, v)| at.iter().chain([&v.0]));
+        places.chain([&self.base.0])
     }
 
     fn set(&mut self, path: Vec<String>, v: (String, u8)) {
@@ -403,6 +444,15 @@ impl Path {
         self.heads.push(to);
         new
     }
+
+    /// Whether `s` gets a name. Written out, values that build on each other
+    /// would grow, and TLC would do heavy work in each of them again: those of
+    /// the rounds of a loop, and those with the work of an earlier value.
+    fn grows(&self, s: &str) -> bool {
+        let again = |v: &Val| v.texts().any(|t| heavy(t) && s.contains(t));
+        let again = || !self.loops.is_empty() || self.cx.view.changes.values().any(again);
+        s.len() > LONG || heavy(s) && again()
+    }
 }
 
 /// What an instruction adds to the action.
@@ -410,9 +460,6 @@ impl Path {
 struct Sink {
     lets: Vec<Item>,
     conds: Vec<Cond>,
-    /// One side of a condition. What it names also stands around the texts of
-    /// the other side, and those written before.
-    side: bool,
 }
 
 /// A condition on the way through a step, and what happens if it is false.
@@ -442,9 +489,20 @@ impl Sink {
         self.cond(Or::Fail, s, TIGHT);
     }
 
-    /// Whether the instructions may have ended before the last value.
-    fn may_end(&self) -> bool {
-        self.conds.iter().any(|c| c.or != Or::Fail)
+    /// Names a value. It may make no sense where the step has ended before.
+    fn name(&mut self, name: String, value: String) {
+        self.push(vec![], name, value);
+    }
+
+    /// Names a value that makes sense only if all of `when` holds, too.
+    fn push(&mut self, when: Vec<String>, name: String, value: String) {
+        let ends = self.conds.iter().filter(|c| c.or != Or::Fail);
+        let mut all: Vec<String> = ends.map(|c| c.x.at(NOT)).collect();
+        all.extend(when);
+        self.lets.push(match all.is_empty() {
+            true => Item::Let(name, value),
+            false => Item::Maybe(name, value, all.join(" /\\ ")),
+        });
     }
 }
 
@@ -505,30 +563,43 @@ impl<'m> Writer<'m> {
         known.unwrap_or_else(|| Val::new(&self.vars[var].name))
     }
 
-    /// A name for a value of the step.
-    fn named(&mut self, cx: &mut Cx, sink: &Sink, base: &str) -> String {
-        let mut name = super::identifier(base);
-        if let (true, Some(mut k)) = (sink.side, self.step_names.get(&name).copied()) {
-            let mut other = format!("{name}_{k}");
-            while self.step_names.contains_key(&other) {
-                k += 1;
-                other = format!("{name}_{k}");
-            }
-            self.step_names.insert(name, k);
-            name = other;
+    /// A name for a value of the step. No other part of the step may use it:
+    /// what paths beside each other do is written in the scope of the names of
+    /// all of them.
+    fn named(&mut self, cx: &mut Cx, base: &str) -> String {
+        let base = super::identifier(base);
+        let mut name = base.clone();
+        let mut k = self.step_names.get(&base).copied().unwrap_or(1);
+        let used = |w: &Self, n: &str| w.step_names.contains_key(n) || w.taken.contains(n);
+        while used(self, &name) {
+            name = format!("{base}_{k}");
+            k += 1;
         }
-        self.binder(cx, &name)
+        self.step_names.insert(base, k);
+        // What is bound around it is one of these names, too.
+        let bound = self.binder(cx, &name);
+        debug_assert_eq!(bound, name);
+        bound
+    }
+
+    /// Names the next part of the place `at`, which is about to change.
+    fn place(&mut self, path: &mut Path, sink: &mut Sink, at: &[String], value: String) -> String {
+        path.cx.pending = at.to_vec();
+        let name = self.named(&mut path.cx, "at");
+        path.cx.pending.clear();
+        sink.name(name.clone(), value);
+        name
     }
 
     /// Replaces the place `at` of variable `var`.
     fn put(&mut self, path: &mut Path, sink: &mut Sink, var: usize, at: Vec<String>, x: &X) {
         let mut v = (x.s.clone(), x.level);
-        if v.0.len() > LONG {
+        if path.grows(&v.0) {
             let name = format!("new_{}", self.vars[var].name);
             path.cx.pending = at.clone();
-            let name = self.named(&mut path.cx, sink, &name);
+            let name = self.named(&mut path.cx, &name);
             path.cx.pending.clear();
-            sink.lets.push(Item::Let(name.clone(), v.0));
+            sink.name(name.clone(), v.0);
             v = (name, TIGHT);
         }
         let mut val = self.change(path, var);
@@ -716,6 +787,10 @@ impl<'m> Writer<'m> {
         span: Span,
     ) -> R<()> {
         self.settle(path, sink, Some(var))?;
+        let copy = copy.map(|c| match path.grows(&c) {
+            true => self.place(path, sink, &[], c),
+            false => c,
+        });
         let mut at: Vec<String> = copy.iter().map(|c| format!("[{c}]")).collect();
         let mut cur = self.read(var, copy.as_deref(), Src::Now, &path.cx.view.changes);
         let mut sure = true;
@@ -732,7 +807,10 @@ impl<'m> Writer<'m> {
             sure &= !matches!(cur.ty, Ty::Optional(_));
             let (next, key) = match step {
                 PathStep::Index(i) => {
-                    let i = self.expr(i, &mut path.cx, None)?;
+                    let mut i = self.expr(i, &mut path.cx, None)?;
+                    if path.grows(&i.s) {
+                        i = X::tight(self.place(path, sink, &at, i.s), i.ty);
+                    }
                     let next = self.element(cur.clone(), &i, span)?;
                     let bare = X::tight("", cur.ty.clone());
                     let key = self.element(bare, &i, span)?.s;
@@ -857,18 +935,21 @@ impl<'m> Writer<'m> {
         path.cx.checked = true;
         let mut x = self.expr(msg, &mut path.cx, Some(&ch.msg_ty))?;
         if (x.s.len() > LONG / 2 || binds(&x.s)) && (all || self.events) {
-            let name = self.named(&mut path.cx, sink, "msg");
-            sink.lets.push(Item::Let(name.clone(), x.s));
+            let name = self.named(&mut path.cx, "msg");
+            sink.name(name.clone(), x.s);
             x = X::tight(name, x.ty);
         }
         let (var, mut at) = self.queue(c, &mut path.cx, sink)?;
-        if let Some(to) = at.first_mut().filter(|to| to.contains("Assert(")) {
+        if let Some(to) = at
+            .first_mut()
+            .filter(|to| to.contains("Assert(") || path.grows(to))
+        {
             path.cx.pending = vec![x.s.clone()];
-            let name = self.named(&mut path.cx, sink, "to");
+            let name = self.named(&mut path.cx, "to");
             path.cx.pending.clear();
             let text = std::mem::replace(to, format!("[{name}]"));
             let text = text[1..text.len() - 1].to_string();
-            sink.lets.push(Item::Let(name, text));
+            sink.name(name, text);
         }
         self.doubt((path, sink), var, &x, &ch.msg_ty, "a message", msg.span)?;
         // A full queue stops the step here, so what came before is checked.
@@ -947,9 +1028,9 @@ impl<'m> Writer<'m> {
                 format!("a loop inside one step may go through at most {LOOP} elements, and there could be more here"),
             )
         };
-        if x.s.len() > 20 || binds(&x.s) {
-            let name = self.named(&mut path.cx, sink, "all");
-            sink.lets.push(Item::Let(name.clone(), x.s));
+        if x.s.len() > 20 || heavy(&x.s) {
+            let name = self.named(&mut path.cx, "all");
+            sink.name(name.clone(), x.s);
             x = X::tight(name, x.ty);
         }
         let ty = super::types::plain(self.m, &x.ty);
@@ -998,7 +1079,7 @@ impl<'m> Writer<'m> {
     }
 
     /// The elements of a collection that is the same in every state.
-    fn fixed(&self, e: &E) -> Option<Vec<Value>> {
+    pub(super) fn fixed(&self, e: &E) -> Option<Vec<Value>> {
         let (mut used, mut bound) = (BTreeSet::new(), BTreeSet::new());
         crate::visit::walk(e, &mut |x| match &x.k {
             K::Local(l) => {
@@ -1069,15 +1150,15 @@ impl<'m> Writer<'m> {
                     path.cx.set(*l, x);
                 } else {
                     let base = path.cx.name(*l);
-                    let name = self.named(&mut path.cx, sink, &base);
+                    let name = self.named(&mut path.cx, &base);
                     path.cx.set(*l, X::tight(name.clone(), x.ty));
-                    sink.lets.push(Item::Let(name, x.s));
+                    sink.name(name, x.s);
                 }
             }
             I::LetTuple(ls, e) => {
                 let x = self.expr(e, &mut path.cx, None)?;
-                let name = self.named(&mut path.cx, sink, "pair");
-                sink.lets.push(Item::Let(name.clone(), x.s));
+                let name = self.named(&mut path.cx, "pair");
+                sink.name(name.clone(), x.s);
                 self.step_loop(path, ls, X::tight(name, x.ty), span)?;
             }
             I::When(c) if !code.monitor => {
@@ -1193,18 +1274,14 @@ impl<'m> Writer<'m> {
         let base = no.1.clone();
         let around = base.cx.bound.clone();
         let mut c = c.clone();
-        let mut lets = vec![];
+        let mut test = None;
         let mut yes = yes;
-        if c.s.len() > LONG / 3 || binds(&c.s) {
-            let name = self.named(&mut yes.1.cx, sink, "test");
-            lets.push(Item::Let(name.clone(), c.s));
+        if c.s.len() > LONG / 3 || heavy(&c.s) {
+            let name = self.named(&mut yes.1.cx, "test");
+            test = Some((name.clone(), c.s));
             c = X::tight(name, Ty::Bool);
         }
-        let new = || Sink {
-            side: true,
-            ..Sink::default()
-        };
-        let (mut a, mut b) = (new(), new());
+        let (mut a, mut b) = (Sink::default(), Sink::default());
         let Some(p) = self.region(code, yes.0, join, yes.1, &mut a)? else {
             return Ok(None);
         };
@@ -1213,19 +1290,19 @@ impl<'m> Writer<'m> {
         let Some(q) = self.region(code, no.0, join, other, &mut b)? else {
             return Ok(None);
         };
-        sink.lets.extend(lets);
+        if let Some((name, value)) = test {
+            sink.name(name, value);
+        }
         let not = X::new(format!("~{}", c.atom()), NOT, Ty::Bool);
-        let may_end = a.may_end() || b.may_end();
         for (side, when) in [(&mut a, &c), (&mut b, &not)] {
-            let whole = !side.may_end();
-            sink.lets.extend(side.lets.drain(..).map(|l| match l {
-                Item::Let(name, value) => Item::Maybe(name, value, whole.then(|| when.at(NOT))),
-                Item::Maybe(name, value, Some(also)) => {
-                    let both = format!("{} /\\ {also}", when.at(NOT));
-                    Item::Maybe(name, value, whole.then_some(both))
+            for item in side.lets.drain(..) {
+                let when = when.at(NOT);
+                match item {
+                    Item::Let(name, value) => sink.push(vec![when], name, value),
+                    Item::Maybe(name, value, also) => sink.push(vec![when, also], name, value),
+                    _ => unreachable!("choices do not come together again"),
                 }
-                other => other,
-            }));
+            }
         }
         // A value from before that one side replaces is checked for both.
         let mut out = base;
@@ -1255,12 +1332,9 @@ impl<'m> Writer<'m> {
             let texts = v.places.iter().map(|p| &p.1).chain([&v.base]);
             if texts.map(|t| t.0.len()).max() > Some(3 * LONG) {
                 let name = format!("new_{}", self.vars[*var].name);
-                let name = self.named(&mut out.cx, sink, &name);
+                let name = self.named(&mut out.cx, &name);
                 let text = v.full().0;
-                sink.lets.push(match may_end {
-                    true => Item::Maybe(name.clone(), text, None),
-                    false => Item::Let(name.clone(), text),
-                });
+                sink.name(name.clone(), text);
                 v = Val::new(&name);
             }
             changes.insert(*var, v);
@@ -1636,7 +1710,7 @@ impl<'m> Writer<'m> {
         // The name is used below, so it has to come after the condition.
         let before = std::mem::take(sink);
         self.pour(before, &mut sink.lets);
-        sink.lets.push(Item::Let(new.clone(), text));
+        sink.name(new.clone(), text);
         self.put_own(path, sink, (a, alive, &new), &X::tight("TRUE", Ty::Bool));
         for (var, x) in values {
             let v = &self.m.actors[a as usize].vars[var as usize];
@@ -2163,3 +2237,63 @@ pub(super) enum Progress {
 
 /// The type of each variable that keeps a loop of a process between steps.
 pub(super) type Kept = HashMap<usize, Ty>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Which of these values TLC computes only once.
+    fn bound(lets: &[(&str, &str)]) -> Vec<String> {
+        let items: Vec<Item> = (lets.iter())
+            .map(|(name, value)| Item::Let(name.to_string(), value.to_string()))
+            .collect();
+        let items = once(&items, &mut HashMap::new());
+        let bound = items.iter().filter_map(|i| match i {
+            Item::Some(name, _) => Some(name.clone()),
+            _ => None,
+        });
+        bound.collect()
+    }
+
+    #[test]
+    fn long_work_is_done_once() {
+        // Each takes twice the work of the one before, and one more: 63 for f.
+        let mut lets = vec![
+            ("a", "x + 1"),
+            ("b", "a + a"),
+            ("c", "b * b"),
+            ("d", "c + c"),
+            ("e", "d * d"),
+            ("f", "e + e"),
+        ];
+        assert_eq!(bound(&lets), [""; 0]);
+        lets.push(("g", "f + 1"));
+        assert_eq!(bound(&lets), [""; 0]);
+        lets.extend([("h", "g + 1"), ("i", "h + h")]);
+        assert_eq!(bound(&lets), ["h"]);
+        // What a set or function is made of may need a name for each element.
+        let lets = [
+            ("a", "Sum([i \\in 1..9 |-> i])"),
+            ("b", "Sum([i \\in 1..9 |-> a])"),
+            ("c", "Sum([i \\in 1..9 |-> b])"),
+            ("d", "c + c"),
+            ("e", "Sum([i \\in 1..9 |-> d])"),
+        ];
+        assert_eq!(bound(&lets), ["b", "e"]);
+        // So may the argument of a definition.
+        let lets = [("a", "g(x)"), ("b", "a + 1"), ("c", "g(b)"), ("d", "g(c)")];
+        assert_eq!(bound(&lets), ["c"]);
+        let lets = [("a", "Len(x)"), ("b", "g(a)"), ("c", "Append(b, 1)")];
+        assert_eq!(bound(&lets), [""; 0]);
+    }
+
+    #[test]
+    fn heavy_work() {
+        for s in ["g(x)", "[i \\in 1..9 |-> i]", "1 + Fold(l, 0, op)"] {
+            assert!(heavy(s), "{s}");
+        }
+        for s in ["(x + 1) * 2", "Len(Tail(q))", "x \\in (a \\cup b)", "m[1]"] {
+            assert!(!heavy(s), "{s}");
+        }
+    }
+}

@@ -8,7 +8,7 @@ FieldOrder == [kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Elems(s) == {s[i]: i \in DOMAIN s}
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 
 VARIABLES more, F_w, F_pc, G_w, G_pc, n, H_pc, c, loop, i, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2, last, was_F_w, was_G_w
 vars == <<more, F_w, F_pc, G_w, G_pc, n, H_pc, c, loop, i, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2, last, was_F_w, was_G_w>>
@@ -67,17 +67,19 @@ F_on_ ==
     /\ F_pc = "on_"
     /\ \E v \in {0, 1}:
          /\ IF 0 \in more
-            THEN /\ F_pc' = "again_"
-                 /\ loop' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-                 /\ i' = 0
-                 /\ UNCHANGED <<more, F_w, G_w, G_pc, n, H_pc, c, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2>>
-                 /\ Record(<<[kind |-> "step", actor |-> "F", id |-> 1, name |-> "on_"]>>, FALSE)
+            THEN /\ LET new_loop == SelectSeq(<<1>>, LAMBDA x: x \in more)
+                    IN  /\ F_pc' = "again_"
+                        /\ loop' = new_loop
+                        /\ i' = 0
+                        /\ UNCHANGED <<more, F_w, G_w, G_pc, n, H_pc, c, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2>>
+                        /\ Record(<<[kind |-> "step", actor |-> "F", id |-> 1, name |-> "on_"]>>, FALSE)
             ELSE /\ IF 1 \in more
-                    THEN /\ F_pc' = "again_"
-                         /\ loop' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                         /\ i' = 1
-                         /\ UNCHANGED <<more, F_w, G_w, G_pc, n, H_pc, c, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2>>
-                         /\ Record(<<[kind |-> "step", actor |-> "F", id |-> 1, name |-> "on_"]>>, FALSE)
+                    THEN /\ LET new_loop_1 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                            IN  /\ F_pc' = "again_"
+                                /\ loop' = new_loop_1
+                                /\ i' = 1
+                                /\ UNCHANGED <<more, F_w, G_w, G_pc, n, H_pc, c, G_loop, G_i, H_loop, H_i, H_loop_2, H_i_2>>
+                                /\ Record(<<[kind |-> "step", actor |-> "F", id |-> 1, name |-> "on_"]>>, FALSE)
                     ELSE /\ F_pc' = "start"
                          /\ loop' = none
                          /\ i' = none
@@ -118,19 +120,21 @@ G_on_ ==
     /\ LET msg == Head(c)
        IN  /\ msg = "Ping"
            /\ IF 0 \in more
-              THEN /\ G_pc' = "again_"
-                   /\ c' = Tail(c)
-                   /\ G_loop' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-                   /\ G_i' = 0
-                   /\ UNCHANGED <<more, F_w, F_pc, G_w, n, H_pc, loop, i, H_loop, H_i, H_loop_2, H_i_2>>
-                   /\ Record(<<[kind |-> "step", actor |-> "G", id |-> 1, name |-> "on_"], [kind |-> "receive", actor |-> "G", id |-> 1, channel |-> "c", msg |-> msg]>>, FALSE)
+              THEN /\ LET new_G_loop == SelectSeq(<<1>>, LAMBDA x: x \in more)
+                      IN  /\ G_pc' = "again_"
+                          /\ c' = Tail(c)
+                          /\ G_loop' = new_G_loop
+                          /\ G_i' = 0
+                          /\ UNCHANGED <<more, F_w, F_pc, G_w, n, H_pc, loop, i, H_loop, H_i, H_loop_2, H_i_2>>
+                          /\ Record(<<[kind |-> "step", actor |-> "G", id |-> 1, name |-> "on_"], [kind |-> "receive", actor |-> "G", id |-> 1, channel |-> "c", msg |-> msg]>>, FALSE)
               ELSE /\ IF 1 \in more
-                      THEN /\ G_pc' = "again_"
-                           /\ c' = Tail(c)
-                           /\ G_loop' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                           /\ G_i' = 1
-                           /\ UNCHANGED <<more, F_w, F_pc, G_w, n, H_pc, loop, i, H_loop, H_i, H_loop_2, H_i_2>>
-                           /\ Record(<<[kind |-> "step", actor |-> "G", id |-> 1, name |-> "on_"], [kind |-> "receive", actor |-> "G", id |-> 1, channel |-> "c", msg |-> msg]>>, FALSE)
+                      THEN /\ LET new_G_loop_1 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                              IN  /\ G_pc' = "again_"
+                                  /\ c' = Tail(c)
+                                  /\ G_loop' = new_G_loop_1
+                                  /\ G_i' = 1
+                                  /\ UNCHANGED <<more, F_w, F_pc, G_w, n, H_pc, loop, i, H_loop, H_i, H_loop_2, H_i_2>>
+                                  /\ Record(<<[kind |-> "step", actor |-> "G", id |-> 1, name |-> "on_"], [kind |-> "receive", actor |-> "G", id |-> 1, channel |-> "c", msg |-> msg]>>, FALSE)
                       ELSE /\ G_pc' = "start"
                            /\ c' = Tail(c)
                            /\ G_loop' = none
@@ -160,41 +164,45 @@ G_process ==
 H_start ==
     /\ H_pc = "start"
     /\ IF 0 \in more
-       THEN /\ n' = 1
-            /\ H_pc' = "again_"
-            /\ H_loop' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-            /\ H_i' = 0
-            /\ H_loop_2' = none
-            /\ H_i_2' = none
-            /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
-            /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
+       THEN /\ LET new_H_loop == SelectSeq(<<1>>, LAMBDA x: x \in more)
+               IN  /\ n' = 1
+                   /\ H_pc' = "again_"
+                   /\ H_loop' = new_H_loop
+                   /\ H_i' = 0
+                   /\ H_loop_2' = none
+                   /\ H_i_2' = none
+                   /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
+                   /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
        ELSE /\ IF 1 \in more
-               THEN /\ n' = 1
-                    /\ H_pc' = "again_"
-                    /\ H_loop' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                    /\ H_i' = 1
-                    /\ H_loop_2' = none
-                    /\ H_i_2' = none
-                    /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
-                    /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
+               THEN /\ LET new_H_loop_1 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                       IN  /\ n' = 1
+                           /\ H_pc' = "again_"
+                           /\ H_loop' = new_H_loop_1
+                           /\ H_i' = 1
+                           /\ H_loop_2' = none
+                           /\ H_i_2' = none
+                           /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
+                           /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
                ELSE /\ IF 0 \in more
-                       THEN /\ n' = 1
-                            /\ H_pc' = "again_ 2"
-                            /\ H_loop' = none
-                            /\ H_i' = none
-                            /\ H_loop_2' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-                            /\ H_i_2' = 0
-                            /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
-                            /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
+                       THEN /\ LET new_H_loop_2 == SelectSeq(<<1>>, LAMBDA x: x \in more)
+                               IN  /\ n' = 1
+                                   /\ H_pc' = "again_ 2"
+                                   /\ H_loop' = none
+                                   /\ H_i' = none
+                                   /\ H_loop_2' = new_H_loop_2
+                                   /\ H_i_2' = 0
+                                   /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
+                                   /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
                        ELSE /\ IF 1 \in more
-                               THEN /\ n' = 1
-                                    /\ H_pc' = "again_ 2"
-                                    /\ H_loop' = none
-                                    /\ H_i' = none
-                                    /\ H_loop_2' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                                    /\ H_i_2' = 1
-                                    /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
-                                    /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
+                               THEN /\ LET new_H_loop_2_1 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                                       IN  /\ n' = 1
+                                           /\ H_pc' = "again_ 2"
+                                           /\ H_loop' = none
+                                           /\ H_i' = none
+                                           /\ H_loop_2' = new_H_loop_2_1
+                                           /\ H_i_2' = 1
+                                           /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, c, loop, i, G_loop, G_i>>
+                                           /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "start"]>>, FALSE)
                                ELSE /\ n' = 1
                                     /\ H_pc' = "line 31"
                                     /\ H_loop' = none
@@ -207,37 +215,41 @@ H_start ==
 H_line_31 ==
     /\ H_pc = "line 31"
     /\ IF 0 \in more
-       THEN /\ H_pc' = "again_"
-            /\ H_loop' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-            /\ H_i' = 0
-            /\ H_loop_2' = none
-            /\ H_i_2' = none
-            /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-            /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
+       THEN /\ LET new_H_loop_3 == SelectSeq(<<1>>, LAMBDA x: x \in more)
+               IN  /\ H_pc' = "again_"
+                   /\ H_loop' = new_H_loop_3
+                   /\ H_i' = 0
+                   /\ H_loop_2' = none
+                   /\ H_i_2' = none
+                   /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                   /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
        ELSE /\ IF 1 \in more
-               THEN /\ H_pc' = "again_"
-                    /\ H_loop' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                    /\ H_i' = 1
-                    /\ H_loop_2' = none
-                    /\ H_i_2' = none
-                    /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-                    /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
+               THEN /\ LET new_H_loop_4 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                       IN  /\ H_pc' = "again_"
+                           /\ H_loop' = new_H_loop_4
+                           /\ H_i' = 1
+                           /\ H_loop_2' = none
+                           /\ H_i_2' = none
+                           /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                           /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
                ELSE /\ IF 0 \in more
-                       THEN /\ H_pc' = "again_ 2"
-                            /\ H_loop' = none
-                            /\ H_i' = none
-                            /\ H_loop_2' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-                            /\ H_i_2' = 0
-                            /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-                            /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
+                       THEN /\ LET new_H_loop_2_2 == SelectSeq(<<1>>, LAMBDA x: x \in more)
+                               IN  /\ H_pc' = "again_ 2"
+                                   /\ H_loop' = none
+                                   /\ H_i' = none
+                                   /\ H_loop_2' = new_H_loop_2_2
+                                   /\ H_i_2' = 0
+                                   /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                                   /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
                        ELSE /\ IF 1 \in more
-                               THEN /\ H_pc' = "again_ 2"
-                                    /\ H_loop' = none
-                                    /\ H_i' = none
-                                    /\ H_loop_2' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                                    /\ H_i_2' = 1
-                                    /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-                                    /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
+                               THEN /\ LET new_H_loop_2_3 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                                       IN  /\ H_pc' = "again_ 2"
+                                           /\ H_loop' = none
+                                           /\ H_i' = none
+                                           /\ H_loop_2' = new_H_loop_2_3
+                                           /\ H_i_2' = 1
+                                           /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                                           /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "line 31"]>>, FALSE)
                                ELSE /\ H_pc' = "line 31"
                                     /\ H_loop' = none
                                     /\ H_i' = none
@@ -268,21 +280,23 @@ H_again_ ==
     /\ H_pc = "again_"
     /\ IF H_loop = <<>>
        THEN /\ IF 0 \in more
-               THEN /\ H_pc' = "again_ 2"
-                    /\ H_loop' = none
-                    /\ H_i' = none
-                    /\ H_loop_2' = SelectSeq(<<1>>, LAMBDA x: x \in more)
-                    /\ H_i_2' = 0
-                    /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-                    /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "again_"]>>, FALSE)
+               THEN /\ LET new_H_loop_2_4 == SelectSeq(<<1>>, LAMBDA x: x \in more)
+                       IN  /\ H_pc' = "again_ 2"
+                           /\ H_loop' = none
+                           /\ H_i' = none
+                           /\ H_loop_2' = new_H_loop_2_4
+                           /\ H_i_2' = 0
+                           /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                           /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "again_"]>>, FALSE)
                ELSE /\ IF 1 \in more
-                       THEN /\ H_pc' = "again_ 2"
-                            /\ H_loop' = none
-                            /\ H_i' = none
-                            /\ H_loop_2' = SelectSeq(<<>>, LAMBDA x: x \in more)
-                            /\ H_i_2' = 1
-                            /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
-                            /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "again_"]>>, FALSE)
+                       THEN /\ LET new_H_loop_2_5 == SelectSeq(<<>>, LAMBDA x: x \in more)
+                               IN  /\ H_pc' = "again_ 2"
+                                   /\ H_loop' = none
+                                   /\ H_i' = none
+                                   /\ H_loop_2' = new_H_loop_2_5
+                                   /\ H_i_2' = 1
+                                   /\ UNCHANGED <<more, F_w, F_pc, G_w, G_pc, n, c, loop, i, G_loop, G_i>>
+                                   /\ Record(<<[kind |-> "step", actor |-> "H", id |-> 1, name |-> "again_"]>>, FALSE)
                        ELSE /\ H_pc' = "line 31"
                             /\ H_loop' = none
                             /\ H_i' = none

@@ -8,7 +8,8 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 Proc == 1..3
 
 VARIABLES clock, queue, acks, pc, net

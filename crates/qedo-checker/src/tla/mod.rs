@@ -73,12 +73,14 @@ enum Helper {
     Elems,
     Before,
     Sorted,
+    First,
+    Fold,
     Sum,
     Closure,
 }
 
 impl Helper {
-    const ALL: [Helper; 9] = [
+    const ALL: [Helper; 11] = [
         Helper::Abs,
         Helper::Quot,
         Helper::Min,
@@ -86,6 +88,8 @@ impl Helper {
         Helper::Elems,
         Helper::Before,
         Helper::Sorted,
+        Helper::First,
+        Helper::Fold,
         Helper::Sum,
         Helper::Closure,
     ];
@@ -99,6 +103,8 @@ impl Helper {
             Helper::Elems => "Elems",
             Helper::Before => "Before",
             Helper::Sorted => "Sorted",
+            Helper::First => "First",
+            Helper::Fold => "Fold",
             Helper::Sum => "Sum",
             Helper::Closure => "Closure",
         }
@@ -113,32 +119,61 @@ impl Helper {
                  LET q == (IF n < 0 THEN -n ELSE n) \\div (IF d < 0 THEN -d ELSE d)\n    \
                  IN  IF (n < 0) = (d < 0) THEN q ELSE -q\n"
             }
-            Helper::Min => "Min(S) == CHOOSE m \\in S: \\A n \\in S: m <= n\n",
-            Helper::Max => "Max(S) == CHOOSE m \\in S: \\A n \\in S: m >= n\n",
-            Helper::Elems => "Elems(s) == {s[i]: i \\in DOMAIN s}\n",
+            // TLC may compute an argument again wherever its name is used, but
+            // not what a bound name stands for. So most helpers bind theirs.
+            Helper::Min => {
+                "Min(set) ==\n    \
+                 CHOOSE x \\in {CHOOSE m \\in S: \\A n \\in S: m <= n: S \\in {set}}: TRUE\n"
+            }
+            Helper::Max => {
+                "Max(set) ==\n    \
+                 CHOOSE x \\in {CHOOSE m \\in S: \\A n \\in S: m >= n: S \\in {set}}: TRUE\n"
+            }
+            Helper::Elems => "Elems(seq) == UNION {{s[i]: i \\in DOMAIN s}: s \\in {seq}}\n",
             Helper::Before => {
                 "Before(a, b) ==\n    \
                  \\E i, j \\in DOMAIN NameOrder:\n        \
                  i < j /\\ NameOrder[i] = a /\\ NameOrder[j] = b\n"
             }
             Helper::Sorted => {
-                "\\* The members of S as a sequence.\n\
-                 Sorted(S, Less(_, _)) ==\n    \
-                 [i \\in 1..Cardinality(S) |->\n        \
-                 CHOOSE x \\in S: Cardinality({y \\in S: Less(y, x)}) = i - 1]\n"
+                "\\* The members of a set as a sequence.\n\
+                 Sorted(set, Less(_, _)) ==\n    \
+                 CHOOSE s \\in {\n        \
+                 [i \\in 1..Cardinality(S) |->\n            \
+                 CHOOSE x \\in S: Cardinality({y \\in S: Less(y, x)}) = i - 1]: S \\in {set}}: TRUE\n"
+            }
+            Helper::First => {
+                "\\* The first element of a sequence that fits. SubSeq computes all elements.\n\
+                 First(seq, Fits(_)) ==\n    \
+                 CHOOSE x \\in {\n        \
+                 s[CHOOSE i \\in DOMAIN s: Fits(s[i]) /\\ \\A j \\in 1..(i - 1): ~Fits(s[j])]:\n            \
+                 s \\in {SubSeq(seq, 1, Len(seq))}}: TRUE\n"
+            }
+            Helper::Fold => {
+                "\\* The last of the results: each comes from the one before and an element.\n\
+                 Fold(seq, start, Step(_, _)) ==\n    \
+                 CHOOSE x \\in {\n        \
+                 LET f[i \\in 0..Len(s)] ==\n            \
+                 IF i = 0 THEN start ELSE CHOOSE y \\in {Step(t, s[i]): t \\in {f[i - 1]}}: TRUE\n        \
+                 IN  f[Len(s)]: s \\in {SubSeq(seq, 1, Len(seq))}}: TRUE\n"
             }
             Helper::Sum => {
                 "RECURSIVE SumOver(_, _)\n\
                  SumOver(f, S) ==\n    \
                  IF S = {} THEN 0\n    \
-                 ELSE LET x == CHOOSE x \\in S: TRUE IN f[x] + SumOver(f, S \\ {x})\n\
-                 Sum(f) == SumOver(f, DOMAIN f)\n"
+                 ELSE CHOOSE n \\in {\n        \
+                 f[p[1]] + SumOver(f, p[2]):\n            \
+                 p \\in {LET x == CHOOSE x \\in S: TRUE IN <<x, S \\ {x}>>}}: TRUE\n\
+                 Sum(fun) == CHOOSE n \\in {SumOver(f, DOMAIN f): f \\in {fun}}: TRUE\n"
             }
             Helper::Closure => {
                 "RECURSIVE Closure(_)\n\
-                 Closure(R) ==\n    \
-                 LET more == {<<p[1][1], p[2][2]>>: p \\in {q \\in R \\X R: q[1][2] = q[2][1]}}\n    \
-                 IN  IF more \\subseteq R THEN R ELSE Closure(R \\cup more)\n"
+                 Closure(set) ==\n    \
+                 CHOOSE C \\in {\n        \
+                 IF p[2] \\subseteq p[1] THEN p[1] ELSE Closure(p[1] \\cup p[2]):\n            \
+                 p \\in {\n                \
+                 <<R, {<<q[1][1], q[2][2]>>: q \\in {q \\in R \\X R: q[1][2] = q[2][1]}}>>:\n                    \
+                 R \\in {set}}}: TRUE\n"
             }
         }
     }
@@ -775,7 +810,7 @@ impl<'m> Writer<'m> {
 
     /// The type to write a definition for, given that of an argument: wide
     /// enough for other calls too.
-    fn widen(&self, t: &Ty) -> Ty {
+    pub(super) fn widen(&self, t: &Ty) -> Ty {
         let t = types::plain(self.m, t).unwrap_or_else(|| t.clone());
         let wide = |t: &Ty| Box::new(self.widen(t));
         match &t {

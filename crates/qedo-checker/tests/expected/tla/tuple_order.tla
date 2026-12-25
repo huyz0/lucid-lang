@@ -5,10 +5,11 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 
 VARIABLES a, b, flags, on_
 vars == <<a, b, flags, on_>>
@@ -37,9 +38,10 @@ Down ==
 
 Drop ==
     /\ flags # {}
-    /\ flags' = flags \ {Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]}
-    /\ on_' = Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]
-    /\ UNCHANGED <<a, b>>
+    /\ LET new_flags == flags \ {Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]}
+       IN  /\ flags' = new_flags
+           /\ on_' = Sorted(flags, LAMBDA a_1, b_1: ~a_1 /\ b_1)[1]
+           /\ UNCHANGED <<a, b>>
 
 Next ==
     \/ Up

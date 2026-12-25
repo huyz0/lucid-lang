@@ -6,20 +6,24 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 CONSTANT none
 
 NameOrder == <<"red", "green">>
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Before(a, b) ==
     \E i, j \in DOMAIN NameOrder:
         i < j /\ NameOrder[i] = a /\ NameOrder[j] = b
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 
 VARIABLES rs, best, m
 vars == <<rs, best, m>>
@@ -58,10 +62,10 @@ B ==
 
 D ==
     /\ LET r == [c |-> "green", n |-> Sum([i \in DOMAIN rs |-> LET x == rs[i] IN x.n]) % 4]
-           test == \E x \in Elems(<<r, rs[1]>>): x.n = 3 /\ x.c = "red"
-       IN  /\ rs' = <<r, rs[1]>>
-           /\ m' = (IF test THEN [x \in {"red", "green"} |-> IF x = "red" THEN <<r, rs[1]>>[1] ELSE <<r, rs[1]>>[2]] ELSE m)
-           /\ UNCHANGED best
+       IN  /\ \E test \in {\E x \in Elems(<<r, rs[1]>>): x.n = 3 /\ x.c = "red"}:
+                /\ rs' = <<r, rs[1]>>
+                /\ m' = (IF test THEN [x \in {"red", "green"} |-> IF x = "red" THEN <<r, rs[1]>>[1] ELSE <<r, rs[1]>>[2]] ELSE m)
+                /\ UNCHANGED best
 
 Next ==
     \/ A

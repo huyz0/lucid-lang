@@ -8,12 +8,15 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-\* The members of S as a sequence.
-Sorted(S, Less(_, _)) ==
-    [i \in 1..Cardinality(S) |->
-        CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+\* The members of a set as a sequence.
+Sorted(set, Less(_, _)) ==
+    CHOOSE s \in {
+        [i \in 1..Cardinality(S) |->
+            CHOOSE x \in S: Cardinality({y \in S: Less(y, x)}) = i - 1]: S \in {set}}: TRUE
 Actor1 == 1..2
 
 VARIABLES v5, v6, w7, pc, alive
@@ -86,9 +89,9 @@ Act9(self) ==
                            /\ UNCHANGED <<v5, pc>>
                ELSE /\ (\E c \in Actor1: ~alive[c]) = TRUE
                     /\ LET new == Min({c \in Actor1: ~alive[c]})
-                           new_w7 == [w7 EXCEPT ![new] = w7[self]][1] \/ (IF [w7 EXCEPT ![new] = w7[self]][2] \/ 0 > -1 THEN "green" ELSE "red") # "red"
-                       IN  /\ v6' = {new_w7}
-                           /\ w7' = [w7 EXCEPT ![new] = w7[self], ![self] = new_w7]
+                           new_w7_1 == [w7 EXCEPT ![new] = w7[self]][1] \/ (IF [w7 EXCEPT ![new] = w7[self]][2] \/ 0 > -1 THEN "green" ELSE "red") # "red"
+                       IN  /\ v6' = {new_w7_1}
+                           /\ w7' = [w7 EXCEPT ![new] = w7[self], ![self] = new_w7_1]
                            /\ alive' = [alive EXCEPT ![new] = TRUE]
                            /\ UNCHANGED <<v5, pc>>
 

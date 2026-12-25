@@ -1,0 +1,40 @@
+# Names of `let` and of `count` on paths side by side. The paths become one
+# value, so no name may be bound again where another one holds.
+model "Names beside"
+var j: 0..1 = 0
+var new_msg: 0..1 = 0
+var msg: 0..9 = 0
+actor A count 2:
+    action Up:
+        when msg < 5
+        if msg != 1:
+            if msg == me.id:
+                j = 0
+            else:
+                msg = min((count j in 0..1: msg >= 2), 2)
+        elif msg == 3:
+            let j = msg mod 3
+        msg += 1
+    action Down:
+        when msg < 5
+        if msg == 1:
+            let j = msg mod 3
+            msg = msg + j - j
+        elif msg == 3:
+            let j = msg mod 2
+            msg = msg + j - j
+        else:
+            msg = min((count j in 0..1: msg >= 2), 2) + (0 if (all j in 0..1: j < 2) else 1)
+        msg += 1
+    # The value of all paths gets a name after the `sum`, which stays inside.
+    action Long:
+        when msg < 5
+        if msg == 1:
+            msg = min((sum new_msg in {0, 1}: min(new_msg, 1)), 5)
+        elif msg == 2:
+            msg = min((count i in 0..1: msg >= i), 5) + (0 if msg < 9 else 1)
+        elif msg == 3:
+            msg = min((count i in 0..1: j >= i), 5) + (0 if msg < 8 else 1)
+        else:
+            msg = min((count i in 0..1: msg + 1 >= i), 5) + (0 if msg < 7 else 1)
+        msg = min(msg + 1, 5)

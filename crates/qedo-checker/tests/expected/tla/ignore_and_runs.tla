@@ -18,7 +18,7 @@ Init ==
     /\ a = FALSE
     /\ b = FALSE
 
-First ==
+First_2 ==
     /\ noted' = 1
     /\ a' = TRUE
     /\ UNCHANGED b
@@ -29,12 +29,12 @@ Second ==
     /\ UNCHANGED a
 
 Next ==
-    \/ First
+    \/ First_2
     \/ Second
 
 \* A step that would change nothing counts as taken.
 Fairness ==
-    /\ WF_vars(First /\ ~ENABLED (First /\ UNCHANGED vars))
+    /\ WF_vars(First_2 /\ ~ENABLED (First_2 /\ UNCHANGED vars))
     /\ WF_vars(Second /\ ~ENABLED (Second /\ UNCHANGED vars))
 
 Spec == Init /\ [][Next]_vars /\ Fairness

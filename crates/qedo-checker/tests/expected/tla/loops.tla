@@ -8,7 +8,8 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 
 VARIABLES todo, row, done, turn, sum, pc, loop, n, Walker_loop, job, Walker_loop_2, k
 vars == <<todo, row, done, turn, sum, pc, loop, n, Walker_loop, job, Walker_loop_2, k>>
@@ -37,35 +38,38 @@ Init ==
 Walker_start ==
     /\ pc = "start"
     /\ IF 1 \in todo
-       THEN /\ sum' = sum + 1
-            /\ pc' = "between"
-            /\ loop' = SelectSeq(<<2, 3>>, LAMBDA x: x \in todo)
-            /\ n' = 1
-            /\ Walker_loop' = none
-            /\ job' = none
-            /\ Walker_loop_2' = none
-            /\ k' = none
-            /\ UNCHANGED <<todo, row, done, turn>>
+       THEN /\ LET new_loop == SelectSeq(<<2, 3>>, LAMBDA x: x \in todo)
+               IN  /\ sum' = sum + 1
+                   /\ pc' = "between"
+                   /\ loop' = new_loop
+                   /\ n' = 1
+                   /\ Walker_loop' = none
+                   /\ job' = none
+                   /\ Walker_loop_2' = none
+                   /\ k' = none
+                   /\ UNCHANGED <<todo, row, done, turn>>
        ELSE /\ IF 2 \in todo
-               THEN /\ sum' = sum + 2
-                    /\ pc' = "between"
-                    /\ loop' = SelectSeq(<<3>>, LAMBDA x: x \in todo)
-                    /\ n' = 2
-                    /\ Walker_loop' = none
-                    /\ job' = none
-                    /\ Walker_loop_2' = none
-                    /\ k' = none
-                    /\ UNCHANGED <<todo, row, done, turn>>
+               THEN /\ LET new_loop_1 == SelectSeq(<<3>>, LAMBDA x: x \in todo)
+                       IN  /\ sum' = sum + 2
+                           /\ pc' = "between"
+                           /\ loop' = new_loop_1
+                           /\ n' = 2
+                           /\ Walker_loop' = none
+                           /\ job' = none
+                           /\ Walker_loop_2' = none
+                           /\ k' = none
+                           /\ UNCHANGED <<todo, row, done, turn>>
                ELSE /\ IF 3 \in todo
-                       THEN /\ sum' = sum + 3
-                            /\ pc' = "between"
-                            /\ loop' = SelectSeq(<<>>, LAMBDA x: x \in todo)
-                            /\ n' = 3
-                            /\ Walker_loop' = none
-                            /\ job' = none
-                            /\ Walker_loop_2' = none
-                            /\ k' = none
-                            /\ UNCHANGED <<todo, row, done, turn>>
+                       THEN /\ LET new_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in todo)
+                               IN  /\ sum' = sum + 3
+                                   /\ pc' = "between"
+                                   /\ loop' = new_loop_2
+                                   /\ n' = 3
+                                   /\ Walker_loop' = none
+                                   /\ job' = none
+                                   /\ Walker_loop_2' = none
+                                   /\ k' = none
+                                   /\ UNCHANGED <<todo, row, done, turn>>
                        ELSE /\ pc' = "rest"
                             /\ loop' = none
                             /\ n' = none
@@ -125,15 +129,16 @@ Walker_between ==
     /\ IF 1 <= Len(row)
        THEN /\ turn
             /\ IF row[1].type = "Dry"
-               THEN /\ sum' = Min({sum + row[1].minutes, 12})
-                    /\ pc' = "dried"
-                    /\ loop' = loop
-                    /\ n' = n
-                    /\ Walker_loop' = SubSeq(row, 2, Len(row))
-                    /\ job' = row[1]
-                    /\ Walker_loop_2' = none
-                    /\ k' = none
-                    /\ UNCHANGED <<todo, row, done, turn>>
+               THEN /\ LET new_sum_2 == Min({sum + row[1].minutes, 12})
+                       IN  /\ sum' = new_sum_2
+                           /\ pc' = "dried"
+                           /\ loop' = loop
+                           /\ n' = n
+                           /\ Walker_loop' = SubSeq(row, 2, Len(row))
+                           /\ job' = row[1]
+                           /\ Walker_loop_2' = none
+                           /\ k' = none
+                           /\ UNCHANGED <<todo, row, done, turn>>
                ELSE /\ IF row[1].type = "Wash"
                        THEN /\ pc' = "washed"
                             /\ loop' = loop
@@ -146,15 +151,16 @@ Walker_between ==
                        ELSE /\ IF 2 <= Len(row)
                                THEN /\ turn
                                     /\ IF row[2].type = "Dry"
-                                       THEN /\ sum' = Min({sum + row[2].minutes, 12})
-                                            /\ pc' = "dried"
-                                            /\ loop' = loop
-                                            /\ n' = n
-                                            /\ Walker_loop' = SubSeq(row, 3, Len(row))
-                                            /\ job' = row[2]
-                                            /\ Walker_loop_2' = none
-                                            /\ k' = none
-                                            /\ UNCHANGED <<todo, row, done, turn>>
+                                       THEN /\ LET new_sum_5 == Min({sum + row[2].minutes, 12})
+                                               IN  /\ sum' = new_sum_5
+                                                   /\ pc' = "dried"
+                                                   /\ loop' = loop
+                                                   /\ n' = n
+                                                   /\ Walker_loop' = SubSeq(row, 3, Len(row))
+                                                   /\ job' = row[2]
+                                                   /\ Walker_loop_2' = none
+                                                   /\ k' = none
+                                                   /\ UNCHANGED <<todo, row, done, turn>>
                                        ELSE /\ IF row[2].type = "Wash"
                                                THEN /\ pc' = "washed"
                                                     /\ loop' = loop
@@ -183,15 +189,16 @@ Walker_between ==
        ELSE /\ IF 2 <= Len(row)
                THEN /\ turn
                     /\ IF row[2].type = "Dry"
-                       THEN /\ sum' = Min({sum + row[2].minutes, 12})
-                            /\ pc' = "dried"
-                            /\ loop' = loop
-                            /\ n' = n
-                            /\ Walker_loop' = SubSeq(row, 3, Len(row))
-                            /\ job' = row[2]
-                            /\ Walker_loop_2' = none
-                            /\ k' = none
-                            /\ UNCHANGED <<todo, row, done, turn>>
+                       THEN /\ LET new_sum_8 == Min({sum + row[2].minutes, 12})
+                               IN  /\ sum' = new_sum_8
+                                   /\ pc' = "dried"
+                                   /\ loop' = loop
+                                   /\ n' = n
+                                   /\ Walker_loop' = SubSeq(row, 3, Len(row))
+                                   /\ job' = row[2]
+                                   /\ Walker_loop_2' = none
+                                   /\ k' = none
+                                   /\ UNCHANGED <<todo, row, done, turn>>
                        ELSE /\ IF row[2].type = "Wash"
                                THEN /\ pc' = "washed"
                                     /\ loop' = loop

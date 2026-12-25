@@ -8,7 +8,8 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 
 VARIABLES n, l, m, s, o, g, gs
 vars == <<n, l, m, s, o, g, gs>>

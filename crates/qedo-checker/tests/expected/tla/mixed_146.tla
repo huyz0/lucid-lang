@@ -8,13 +8,16 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 Actor1 == {1}
 
 VARIABLES v5, v6, w7, crashed, seen, matched, matched_2
@@ -46,8 +49,9 @@ Act8 ==
     /\ (3 >= v5 => v6 # v6)
     /\ LET event == [kind |-> "step", actor |-> none, id |-> none, name |-> "Act8"]
            test == event.kind = "step" /\ event.name = "Act10" /\ event.actor = none
+           new_seen == Min({seen + 1, 2})
        IN  /\ v6' = "red"
-           /\ seen' = (IF test THEN Min({seen + 1, 2}) ELSE seen)
+           /\ seen' = (IF test THEN new_seen ELSE seen)
            /\ UNCHANGED <<v5, w7, crashed>>
            /\ Record(<<event>>, FALSE)
 

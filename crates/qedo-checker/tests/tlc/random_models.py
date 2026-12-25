@@ -236,6 +236,14 @@ class Model:
             found = self.picked(scope, lambda u: u == t)
             if found:
                 return found
+        if self.often(6):
+            found = self.chosen(t, scope, d)
+            if found:
+                return found
+        if self.often(5):
+            found = self.folded(t, scope, d)
+            if found:
+                return found
         if self.often(10):
             c = self.bool(scope, d)
             return f"({self.expr(t, scope, d)} if {c} else {self.expr(t, scope, d)})"
@@ -368,6 +376,41 @@ class Model:
             return None
         text, name, t = self.one(some)
         return f"({text} if len({name}) > 0 else {self.literal(t.of[0])})"
+
+    def chosen(self, t, scope, d):
+        """The first of some values that fits."""
+        some = [n for n, u in scope.reads if u.kind in ("list", "set") and u.of[0] == t]
+        if t.kind in ("range", "names", "ref", "bool"):
+            some.append(self.domain(t))
+        if not some:
+            return None
+        s, x = self.one(some), self.local("x", scope)
+        fits = self.bool(scope.plus(x, t), d)
+        if self.often(30):
+            fits = f"{self.bool(scope.plus(x, t), 0)}: {fits}"
+            choice, there = f"choose {x} in {s} where {fits}", f"some {x} in {s} where {fits}"
+        else:
+            choice, there = f"choose {x} in {s}: {fits}", f"some {x} in {s}: {fits}"
+        # Sometimes nothing fits, but not where the value may go unused, since
+        # TLC does not look at it there.
+        if self.often(10) and not self.unused:
+            return f"({choice})"
+        return f"(({choice}) if ({there}) else {self.literal(t)})"
+
+    def folded(self, t, scope, d):
+        """A value that is worked out from one element after the other."""
+        some = [(n, u.of[0]) for n, u in scope.reads if u.kind in ("list", "set")]
+        few = self.one([BOOL, between(0, 2), self.small()])
+        some.append((self.domain(few), few))
+        (s, u), x = self.one(some), self.local("x", scope)
+        first, r = self.expr(t, scope, d), self.local("r", scope.plus(x, u))
+        inner = scope.plus(x, u).plus(r, t).plus(r, t)
+        where = f" where {self.bool(inner, 0)}" if self.often(30) else ""
+        # The start and the element may go unused.
+        self.unused += 1
+        step = self.expr(t, inner, d)
+        self.unused -= 1
+        return f"(fold {r} from {first} for {x} in {s}{where}: {step})"
 
     def members(self, scope, d):
         """A new name, a set or list to take it from, and its type."""
@@ -903,7 +946,10 @@ class Model:
             scope = scope.plus("K", INT)
         for _ in range(self.one([0, 0, 1])):
             name, t = self.fresh("def"), self.one([BOOL, INT, self.small()])
+            # Whoever calls it may not use the value.
+            self.unused += 1
             self.line(0, f"def {name} = {self.expr(t, scope, 2)}")
+            self.unused -= 1
             scope = Scope(scope.reads + [(name, t)], scope.writes)
         for _ in range(self.one([2, 3, 3, 4]) if not self.actors or self.often(60) else 0):
             self.action(0, scope)

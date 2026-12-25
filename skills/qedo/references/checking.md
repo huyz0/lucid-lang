@@ -59,7 +59,7 @@ Checking "Two transfers"
 
 ## A second opinion from TLC
 
-`qedo export --tla model.qed --out tla` writes `model.tla`, a `model.cfg` with the rules that must hold, and one `model_<rule>.cfg` for each `possible` rule and scenario. A sweep gives one numbered module for each combination. Run TLC with `java -cp tla2tools.jar tlc2.TLC -config model.cfg model.tla`. For a `possible` rule, TLC must report its invariant as violated: that run shows how it happens. `always possible`, `next` and `until` cannot be said in TLA+, and `enabled`, `fold`, `choose` and rules that look into a channel have no translation yet: such rules are left out, with a line `LEFT OUT` for each. TLC may count more states, because the module remembers the last step for rules that ask about it, and because TLC does not follow `symmetry auto` or `skip orders on`.
+`qedo export --tla model.qed --out tla` writes `model.tla`, a `model.cfg` with the rules that must hold, and one `model_<rule>.cfg` for each `possible` rule and scenario. A sweep gives one numbered module for each combination. Run TLC with `java -cp tla2tools.jar tlc2.TLC -config model.cfg model.tla`. For a `possible` rule, TLC must report its invariant as violated: that run shows how it happens. `always possible`, `next` and `until` cannot be said in TLA+, and `enabled` and rules that look into a channel have no translation yet: such rules are left out, with a line `LEFT OUT` for each. TLC may count more states, because the module remembers the last step for rules that ask about it, and because TLC does not follow `symmetry auto` or `skip orders on`.
 
 ## Following a simpler model
 

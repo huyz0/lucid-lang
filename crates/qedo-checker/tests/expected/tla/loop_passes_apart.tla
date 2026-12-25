@@ -5,7 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets, Bags, TLC
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 
 VARIABLES op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i
 vars == <<op, lock_a, lock_b, more, x, A_uses, A_pc, B_uses, B_pc, C_pc, D_pc, loop, i, C_loop, C_i, D_loop, D_i>>
@@ -54,19 +55,21 @@ A_start ==
 A_critical ==
     /\ A_pc = "critical"
     /\ IF 0 \in more
-       THEN /\ lock_a' = FALSE
-            /\ A_uses' = Min({A_uses + 1, 2})
-            /\ A_pc' = "again_"
-            /\ loop' = SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
-            /\ i' = 0
-            /\ UNCHANGED <<op, lock_b, more, x, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
+       THEN /\ LET new_loop == SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
+               IN  /\ lock_a' = FALSE
+                   /\ A_uses' = Min({A_uses + 1, 2})
+                   /\ A_pc' = "again_"
+                   /\ loop' = new_loop
+                   /\ i' = 0
+                   /\ UNCHANGED <<op, lock_b, more, x, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
        ELSE /\ IF 1 \in more
-               THEN /\ lock_a' = FALSE
-                    /\ A_uses' = Min({A_uses + 1, 2})
-                    /\ A_pc' = "again_"
-                    /\ loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
-                    /\ i' = 1
-                    /\ UNCHANGED <<op, lock_b, more, x, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
+               THEN /\ LET new_loop_1 == SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
+                       IN  /\ lock_a' = FALSE
+                           /\ A_uses' = Min({A_uses + 1, 2})
+                           /\ A_pc' = "again_"
+                           /\ loop' = new_loop_1
+                           /\ i' = 1
+                           /\ UNCHANGED <<op, lock_b, more, x, B_uses, B_pc, C_pc, D_pc, C_loop, C_i, D_loop, D_i>>
                ELSE /\ lock_a' = FALSE
                     /\ A_uses' = Min({A_uses + 1, 2})
                     /\ A_pc' = "start"
@@ -131,17 +134,19 @@ C_start ==
 C_on_ ==
     /\ C_pc = "on_"
     /\ IF 0 \in more
-       THEN /\ x' = (IF op = "down" THEN 1 ELSE x)
-            /\ C_pc' = "again_"
-            /\ C_loop' = SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
-            /\ C_i' = 0
-            /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, D_pc, loop, i, D_loop, D_i>>
+       THEN /\ LET new_C_loop == SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
+               IN  /\ x' = (IF op = "down" THEN 1 ELSE x)
+                   /\ C_pc' = "again_"
+                   /\ C_loop' = new_C_loop
+                   /\ C_i' = 0
+                   /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, D_pc, loop, i, D_loop, D_i>>
        ELSE /\ IF 1 \in more
-               THEN /\ x' = (IF op = "down" THEN 1 ELSE x)
-                    /\ C_pc' = "again_"
-                    /\ C_loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
-                    /\ C_i' = 1
-                    /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, D_pc, loop, i, D_loop, D_i>>
+               THEN /\ LET new_C_loop_1 == SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
+                       IN  /\ x' = (IF op = "down" THEN 1 ELSE x)
+                           /\ C_pc' = "again_"
+                           /\ C_loop' = new_C_loop_1
+                           /\ C_i' = 1
+                           /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, D_pc, loop, i, D_loop, D_i>>
                ELSE /\ x' = (IF op = "down" THEN 1 ELSE x)
                     /\ C_pc' = "start"
                     /\ C_loop' = none
@@ -176,17 +181,19 @@ D_start ==
 D_on_ ==
     /\ D_pc = "on_"
     /\ IF 0 \in more
-       THEN /\ x' = (IF 1 \in more THEN 1 ELSE IF 0 \in more THEN 1 ELSE x)
-            /\ D_pc' = "again_"
-            /\ D_loop' = SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
-            /\ D_i' = 0
-            /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, C_pc, loop, i, C_loop, C_i>>
+       THEN /\ LET new_D_loop == SelectSeq(<<1>>, LAMBDA x_1: x_1 \in more)
+               IN  /\ x' = (IF 1 \in more THEN 1 ELSE IF 0 \in more THEN 1 ELSE x)
+                   /\ D_pc' = "again_"
+                   /\ D_loop' = new_D_loop
+                   /\ D_i' = 0
+                   /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, C_pc, loop, i, C_loop, C_i>>
        ELSE /\ IF 1 \in more
-               THEN /\ x' = (IF 1 \in more THEN 1 ELSE IF 0 \in more THEN 1 ELSE x)
-                    /\ D_pc' = "again_"
-                    /\ D_loop' = SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
-                    /\ D_i' = 1
-                    /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, C_pc, loop, i, C_loop, C_i>>
+               THEN /\ LET new_D_loop_1 == SelectSeq(<<>>, LAMBDA x_1: x_1 \in more)
+                       IN  /\ x' = (IF 1 \in more THEN 1 ELSE IF 0 \in more THEN 1 ELSE x)
+                           /\ D_pc' = "again_"
+                           /\ D_loop' = new_D_loop_1
+                           /\ D_i' = 1
+                           /\ UNCHANGED <<op, lock_a, lock_b, more, A_uses, A_pc, B_uses, B_pc, C_pc, loop, i, C_loop, C_i>>
                ELSE /\ x' = (IF 1 \in more THEN 1 ELSE IF 0 \in more THEN 1 ELSE x)
                     /\ D_pc' = "start"
                     /\ D_loop' = none

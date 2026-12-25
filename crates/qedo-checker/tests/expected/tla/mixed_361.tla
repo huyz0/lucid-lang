@@ -8,14 +8,18 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 RECURSIVE SumOver(_, _)
 SumOver(f, S) ==
     IF S = {} THEN 0
-    ELSE LET x == CHOOSE x \in S: TRUE IN f[x] + SumOver(f, S \ {x})
-Sum(f) == SumOver(f, DOMAIN f)
+    ELSE CHOOSE n \in {
+        f[p[1]] + SumOver(f, p[2]):
+            p \in {LET x == CHOOSE x \in S: TRUE IN <<x, S \ {x}>>}}: TRUE
+Sum(fun) == CHOOSE n \in {SumOver(f, DOMAIN f): f \in {fun}}: TRUE
 Actor1 == {"red", "green"}
 Actor2 == {"red", "green"}
 
@@ -83,25 +87,28 @@ Actor2_start(self) ==
     /\ self \notin {self}
     /\ IF 1 <= Len(v6)
        THEN /\ \E p20 \in {2} \cup {1, 3}:
-                 /\ v7' = [v7 EXCEPT ![v5] = Min({Max({0, -1}), 1})]
-                 /\ pc' = [pc EXCEPT ![self] = "s24"]
-                 /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
-                 /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "start"]>>, FALSE)
-       ELSE /\ v7' = [v7 EXCEPT ![v5] = Min({Max({0, -1}), 1})]
-            /\ pc' = [pc EXCEPT ![self] = "s24"]
-            /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
-            /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "start"]>>, FALSE)
+                 /\ LET new_v7 == Min({Max({0, -1}), 1})
+                    IN  /\ v7' = [v7 EXCEPT ![v5] = new_v7]
+                        /\ pc' = [pc EXCEPT ![self] = "s24"]
+                        /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
+                        /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "start"]>>, FALSE)
+       ELSE /\ LET new_v7_1 == Min({Max({0, -1}), 1})
+               IN  /\ v7' = [v7 EXCEPT ![v5] = new_v7_1]
+                   /\ pc' = [pc EXCEPT ![self] = "s24"]
+                   /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
+                   /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "start"]>>, FALSE)
 
 Actor2_s24(self) ==
     /\ ~Actor2_crashed[self]
     /\ pc[self] = "s24"
     /\ (\E x25 \in Elems(v6): self = "red") = TRUE
-    /\ LET new_v7 == [k27_1 \in {TRUE, FALSE} |-> Min({Max({[k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})][FALSE], -1}), 1})]
-       IN  /\ Assert([k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})] \in [BOOLEAN -> -1..1], "v7 would leave its type")
-           /\ v7' = new_v7
-           /\ pc' = [pc EXCEPT ![self] = "start"]
-           /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
-           /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "s24"]>>, FALSE)
+    /\ LET new_v7_2 == [k27 \in {TRUE, FALSE} |-> Min({Max({v7[FALSE], -1}), 1})]
+       IN  /\ \E new_v7_3 \in {[k27 \in {TRUE, FALSE} |-> Min({Max({new_v7_2[FALSE], -1}), 1})]}:
+                /\ Assert(new_v7_2 \in [BOOLEAN -> -1..1], "v7 would leave its type")
+                /\ v7' = new_v7_3
+                /\ pc' = [pc EXCEPT ![self] = "start"]
+                /\ UNCHANGED <<v5, v6, w8, Actor1_crashed, w9, Actor2_crashed>>
+                /\ Record(<<[kind |-> "step", actor |-> "Actor2", id |-> self, name |-> "s24"]>>, FALSE)
 
 Actor2_process(self) ==
     \/ Actor2_start(self)

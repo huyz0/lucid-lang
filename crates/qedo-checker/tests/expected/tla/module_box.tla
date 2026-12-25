@@ -8,8 +8,9 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Elems(s) == {s[i]: i \in DOMAIN s}
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Elems(seq) == UNION {{s[i]: i \in DOMAIN s}: s \in {seq}}
 Worker == {1}
 
 VARIABLES held, rec, m, busy, t, pc, wire, n, loop, i, matched
@@ -49,10 +50,11 @@ Record(events, progress) ==
 
 Fill ==
     /\ \E q \in {0, 1}:
-         /\ held' = more_(held)
-         /\ rec' = [rec EXCEPT !.left = IF q = 1 THEN deep(more_(held)) ELSE 0]
-         /\ UNCHANGED <<m, busy, t, pc, wire, n, loop, i>>
-         /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Fill"]>>, FALSE)
+         /\ LET new_rec == IF q = 1 THEN deep(more_(held)) ELSE 0
+            IN  /\ held' = more_(held)
+                /\ rec' = [rec EXCEPT !.left = new_rec]
+                /\ UNCHANGED <<m, busy, t, pc, wire, n, loop, i>>
+                /\ Record(<<[kind |-> "step", actor |-> none, id |-> none, name |-> "Fill"]>>, FALSE)
 
 Sender ==
     /\ \E p \in {[type |-> "Put", n |-> 0], [type |-> "Take"]}:
@@ -97,13 +99,13 @@ Worker_again_(self) ==
                IN  /\ msg.type = "Put"
                    /\ \E kk \in {"small", "big"}:
                         /\ LET event == [kind |-> "receive", actor |-> "Worker", id |-> self, channel |-> "wire", msg |-> msg]
-                               test == event.kind = "receive" /\ event.actor = "Worker" /\ event.msg.type = "Take"
+                               test_1 == event.kind = "receive" /\ event.actor = "Worker" /\ event.msg.type = "Take"
                            IN  /\ m' = [m EXCEPT ![kk] = 1 - m[kk]]
                                /\ busy' = [busy EXCEPT ![self] = TRUE]
                                /\ t' = [t EXCEPT ![self] = 1]
                                /\ pc' = [pc EXCEPT ![self] = "rest"]
                                /\ wire' = Tail(wire)
-                               /\ n' = (IF test THEN 1 ELSE n)
+                               /\ n' = (IF test_1 THEN 1 ELSE n)
                                /\ loop' = [loop EXCEPT ![self] = none]
                                /\ i' = [i EXCEPT ![self] = none]
                                /\ UNCHANGED <<held, rec>>

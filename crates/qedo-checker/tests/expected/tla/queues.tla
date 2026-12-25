@@ -8,7 +8,8 @@ FieldOrder == [type |-> 0, kind |-> 0, actor |-> 0, channel |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
 Hand == 1..2
 
 VARIABLES worked, stopped, signals, inbox, open
@@ -50,15 +51,15 @@ On_go ==
     /\ LET msg == Head(signals)
        IN  /\ msg = "go"
            /\ LET new_inbox == [q \in Hand |-> IF BagCardinality(inbox[q]) < 1 THEN inbox[q] (+) SetToBag({[type |-> "Work", n |-> 0]}) ELSE inbox[q]]
-                  new_inbox_1 == [q \in Hand |-> IF BagCardinality(new_inbox[q]) < 1 THEN new_inbox[q] (+) SetToBag({[type |-> "Work", n |-> 1]}) ELSE new_inbox[q]]
-                  event == [kind |-> "receive", actor |-> "Boss", id |-> 1, channel |-> "signals", msg |-> msg]
-                  test == event.kind = "receive" /\ event.actor = "Boss" /\ event.id = 1 /\ event.channel \in {"signals"} /\ event.msg = "go"
-                  test_1 == event.kind = "receive" /\ event.actor = "Hand" /\ event.channel \in {"inbox"} /\ event.msg.type = "Work"
-              IN  /\ (test_1 => Assert((IF event.msg.n = 1 /\ event.id > 0 THEN 0 ELSE IF test THEN Min({open + 1, 2}) ELSE open) < 3, "few at once"))
-                  /\ signals' = Tail(signals)
-                  /\ inbox' = new_inbox_1
-                  /\ open' = (IF test_1 THEN IF event.msg.n = 1 /\ event.id > 0 THEN 0 ELSE IF test THEN Min({open + 1, 2}) ELSE open ELSE IF test THEN Min({open + 1, 2}) ELSE open)
-                  /\ UNCHANGED <<worked, stopped>>
+              IN  /\ \E new_inbox_1 \in {[q \in Hand |-> IF BagCardinality(new_inbox[q]) < 1 THEN new_inbox[q] (+) SetToBag({[type |-> "Work", n |-> 1]}) ELSE new_inbox[q]]}:
+                       /\ LET event == [kind |-> "receive", actor |-> "Boss", id |-> 1, channel |-> "signals", msg |-> msg]
+                              test == event.kind = "receive" /\ event.actor = "Boss" /\ event.id = 1 /\ event.channel \in {"signals"} /\ event.msg = "go"
+                              test_1 == event.kind = "receive" /\ event.actor = "Hand" /\ event.channel \in {"inbox"} /\ event.msg.type = "Work"
+                          IN  /\ (test_1 => Assert((IF event.msg.n = 1 /\ event.id > 0 THEN 0 ELSE IF test THEN Min({open + 1, 2}) ELSE open) < 3, "few at once"))
+                              /\ signals' = Tail(signals)
+                              /\ inbox' = new_inbox_1
+                              /\ open' = (IF test_1 THEN IF event.msg.n = 1 /\ event.id > 0 THEN 0 ELSE IF test THEN Min({open + 1, 2}) ELSE open ELSE IF test THEN Min({open + 1, 2}) ELSE open)
+                              /\ UNCHANGED <<worked, stopped>>
 
 On_halt ==
     /\ signals # <<>>

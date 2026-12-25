@@ -8,8 +8,10 @@ FieldOrder == [type |-> 0]
 
 CONSTANT none
 
-Min(S) == CHOOSE m \in S: \A n \in S: m <= n
-Max(S) == CHOOSE m \in S: \A n \in S: m >= n
+Min(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m <= n: S \in {set}}: TRUE
+Max(set) ==
+    CHOOSE x \in {CHOOSE m \in S: \A n \in S: m >= n: S \in {set}}: TRUE
 Actor1 == {1}
 
 VARIABLES v4, v5, w6, pc, crashed
@@ -34,9 +36,12 @@ Act8 ==
     /\ Cardinality(DOMAIN v4) <= v4["blue"]
     /\ Assert([v4 EXCEPT ![w6[1]] = v4["green"]] = ("blue" :> 0) @@ ("green" :> 0) @@ ("red" :> 0) /\ v5 >= def7, "checked")
     /\ LET all == {x10 \in {"red", "green", "blue"}: def7 >= v5}
-           new_v4 == [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"], !["blue"] = IF "blue" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"]]["blue"]]
-           new_v4_1 == [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"], !["blue"] = IF "blue" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN Min({Max({def7, -1}), 0}) ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"]]["blue"]]
-       IN  /\ v4' = new_v4_1
+           new_v4 == Min({Max({def7, -1}), 0})
+           new_v4_1 == Min({Max({def7, -1}), 0})
+           new_v4_2 == Min({Max({def7, -1}), 0})
+           new_v4_3 == [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN new_v4_1 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"], !["blue"] = IF "blue" \in all THEN new_v4_2 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN new_v4_1 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"]]["blue"]]
+           new_v4_4 == [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN new_v4_1 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"], !["blue"] = IF "blue" \in all THEN new_v4_2 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"], !["green"] = IF "green" \in all THEN new_v4_1 ELSE [v4 EXCEPT ![w6[1]] = v4["green"], !["red"] = IF "red" \in all THEN new_v4 ELSE [v4 EXCEPT ![w6[1]] = v4["green"]]["red"]]["green"]]["blue"]]
+       IN  /\ v4' = new_v4_4
            /\ UNCHANGED <<v5, w6, pc, crashed>>
 
 Act11 ==

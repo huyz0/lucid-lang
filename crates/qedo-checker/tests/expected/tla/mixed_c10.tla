@@ -68,38 +68,41 @@ W_start(self) ==
                             /\ b' = [b EXCEPT ![self] = none]
                             /\ UNCHANGED <<todo, l>>
                        ELSE /\ IF "ana" \in todo
-                               THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                                    /\ loop' = [loop EXCEPT ![self] = none]
-                                    /\ i' = [i EXCEPT ![self] = none]
-                                    /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<"ben", "cid">>, LAMBDA x: x \in todo)]
-                                    /\ n' = [n EXCEPT ![self] = "ana"]
-                                    /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                                    /\ a' = [a EXCEPT ![self] = none]
-                                    /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                                    /\ b' = [b EXCEPT ![self] = none]
-                                    /\ UNCHANGED <<todo, l, got>>
+                               THEN /\ LET new_W_loop == SelectSeq(<<"ben", "cid">>, LAMBDA x: x \in todo)
+                                       IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                                           /\ loop' = [loop EXCEPT ![self] = none]
+                                           /\ i' = [i EXCEPT ![self] = none]
+                                           /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop]
+                                           /\ n' = [n EXCEPT ![self] = "ana"]
+                                           /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                                           /\ a' = [a EXCEPT ![self] = none]
+                                           /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                                           /\ b' = [b EXCEPT ![self] = none]
+                                           /\ UNCHANGED <<todo, l, got>>
                                ELSE /\ IF "ben" \in todo
-                                       THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                                            /\ loop' = [loop EXCEPT ![self] = none]
-                                            /\ i' = [i EXCEPT ![self] = none]
-                                            /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<"cid">>, LAMBDA x: x \in todo)]
-                                            /\ n' = [n EXCEPT ![self] = "ben"]
-                                            /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                                            /\ a' = [a EXCEPT ![self] = none]
-                                            /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                                            /\ b' = [b EXCEPT ![self] = none]
-                                            /\ UNCHANGED <<todo, l, got>>
+                                       THEN /\ LET new_W_loop_1 == SelectSeq(<<"cid">>, LAMBDA x: x \in todo)
+                                               IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                                                   /\ loop' = [loop EXCEPT ![self] = none]
+                                                   /\ i' = [i EXCEPT ![self] = none]
+                                                   /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop_1]
+                                                   /\ n' = [n EXCEPT ![self] = "ben"]
+                                                   /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                                                   /\ a' = [a EXCEPT ![self] = none]
+                                                   /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                                                   /\ b' = [b EXCEPT ![self] = none]
+                                                   /\ UNCHANGED <<todo, l, got>>
                                        ELSE /\ IF "cid" \in todo
-                                               THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                                                    /\ loop' = [loop EXCEPT ![self] = none]
-                                                    /\ i' = [i EXCEPT ![self] = none]
-                                                    /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<>>, LAMBDA x: x \in todo)]
-                                                    /\ n' = [n EXCEPT ![self] = "cid"]
-                                                    /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                                                    /\ a' = [a EXCEPT ![self] = none]
-                                                    /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                                                    /\ b' = [b EXCEPT ![self] = none]
-                                                    /\ UNCHANGED <<todo, l, got>>
+                                               THEN /\ LET new_W_loop_2 == SelectSeq(<<>>, LAMBDA x: x \in todo)
+                                                       IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                                                           /\ loop' = [loop EXCEPT ![self] = none]
+                                                           /\ i' = [i EXCEPT ![self] = none]
+                                                           /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop_2]
+                                                           /\ n' = [n EXCEPT ![self] = "cid"]
+                                                           /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                                                           /\ a' = [a EXCEPT ![self] = none]
+                                                           /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                                                           /\ b' = [b EXCEPT ![self] = none]
+                                                           /\ UNCHANGED <<todo, l, got>>
                                                ELSE /\ IF 1 <= Len(<<0, 1>>)
                                                        THEN /\ pc' = [pc EXCEPT ![self] = "inner"]
                                                             /\ loop' = [loop EXCEPT ![self] = none]
@@ -297,38 +300,41 @@ W_next(self) ==
     /\ (got[self] = i[self] \/ self = 1) = TRUE
     /\ IF loop[self] = <<>>
        THEN /\ IF "ana" \in todo
-               THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                    /\ loop' = [loop EXCEPT ![self] = none]
-                    /\ i' = [i EXCEPT ![self] = none]
-                    /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<"ben", "cid">>, LAMBDA x: x \in todo)]
-                    /\ n' = [n EXCEPT ![self] = "ana"]
-                    /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                    /\ a' = [a EXCEPT ![self] = none]
-                    /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                    /\ b' = [b EXCEPT ![self] = none]
-                    /\ UNCHANGED <<todo, l, got>>
+               THEN /\ LET new_W_loop_3 == SelectSeq(<<"ben", "cid">>, LAMBDA x: x \in todo)
+                       IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                           /\ loop' = [loop EXCEPT ![self] = none]
+                           /\ i' = [i EXCEPT ![self] = none]
+                           /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop_3]
+                           /\ n' = [n EXCEPT ![self] = "ana"]
+                           /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                           /\ a' = [a EXCEPT ![self] = none]
+                           /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                           /\ b' = [b EXCEPT ![self] = none]
+                           /\ UNCHANGED <<todo, l, got>>
                ELSE /\ IF "ben" \in todo
-                       THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                            /\ loop' = [loop EXCEPT ![self] = none]
-                            /\ i' = [i EXCEPT ![self] = none]
-                            /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<"cid">>, LAMBDA x: x \in todo)]
-                            /\ n' = [n EXCEPT ![self] = "ben"]
-                            /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                            /\ a' = [a EXCEPT ![self] = none]
-                            /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                            /\ b' = [b EXCEPT ![self] = none]
-                            /\ UNCHANGED <<todo, l, got>>
+                       THEN /\ LET new_W_loop_4 == SelectSeq(<<"cid">>, LAMBDA x: x \in todo)
+                               IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                                   /\ loop' = [loop EXCEPT ![self] = none]
+                                   /\ i' = [i EXCEPT ![self] = none]
+                                   /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop_4]
+                                   /\ n' = [n EXCEPT ![self] = "ben"]
+                                   /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                                   /\ a' = [a EXCEPT ![self] = none]
+                                   /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                                   /\ b' = [b EXCEPT ![self] = none]
+                                   /\ UNCHANGED <<todo, l, got>>
                        ELSE /\ IF "cid" \in todo
-                               THEN /\ pc' = [pc EXCEPT ![self] = "took"]
-                                    /\ loop' = [loop EXCEPT ![self] = none]
-                                    /\ i' = [i EXCEPT ![self] = none]
-                                    /\ W_loop' = [W_loop EXCEPT ![self] = SelectSeq(<<>>, LAMBDA x: x \in todo)]
-                                    /\ n' = [n EXCEPT ![self] = "cid"]
-                                    /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
-                                    /\ a' = [a EXCEPT ![self] = none]
-                                    /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
-                                    /\ b' = [b EXCEPT ![self] = none]
-                                    /\ UNCHANGED <<todo, l, got>>
+                               THEN /\ LET new_W_loop_5 == SelectSeq(<<>>, LAMBDA x: x \in todo)
+                                       IN  /\ pc' = [pc EXCEPT ![self] = "took"]
+                                           /\ loop' = [loop EXCEPT ![self] = none]
+                                           /\ i' = [i EXCEPT ![self] = none]
+                                           /\ W_loop' = [W_loop EXCEPT ![self] = new_W_loop_5]
+                                           /\ n' = [n EXCEPT ![self] = "cid"]
+                                           /\ W_loop_2' = [W_loop_2 EXCEPT ![self] = none]
+                                           /\ a' = [a EXCEPT ![self] = none]
+                                           /\ W_loop_3' = [W_loop_3 EXCEPT ![self] = none]
+                                           /\ b' = [b EXCEPT ![self] = none]
+                                           /\ UNCHANGED <<todo, l, got>>
                                ELSE /\ IF 1 <= Len(<<0, 1>>)
                                        THEN /\ pc' = [pc EXCEPT ![self] = "inner"]
                                             /\ loop' = [loop EXCEPT ![self] = none]

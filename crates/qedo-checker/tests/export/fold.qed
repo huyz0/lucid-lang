@@ -1,0 +1,54 @@
+# `fold` in every place. `Fold`, `t` and `s` are names of the model, too.
+model "Fold"
+
+const Names = {ana, ben}
+type Box = {n: 0..9, by: W or none}
+
+var Fold: 0..3 = 0
+var s: list of 0..2 max 3 = [2, 0, 1]
+var t: Box = Box{n: 0, by: none}
+var free: set of 0..3 = {0, 1, 2, 3}
+
+actor W in Names:
+    var turn: 0..2 = 0
+    action Take:
+        when (fold sum from 0 for w in W: sum + w.turn) < 3
+        turn = min(turn + 1, 2)
+        t = fold b from t for w in W where w.turn > 0: Box{n: min(b.n + w.turn, 9), by: w}
+    process:
+        loop:
+            when (fold t from false for x in s where x > 0: t or x == turn)
+            s = fold r from [] for x in s: [x] + r
+            then back
+            t.n = fold t from t.n for x in s: (t + x) mod 4
+
+action Up:
+    Fold = (fold x from Fold for i in 1..3 where x < 3: x + i mod 2) if Fold < 3 else 0
+
+# TLC takes forever here if it computes a result again for each use of its name.
+action Empty (fair):
+    when Fold == 3 and len(free) == 4
+    for i in 1..2:
+        free = fold f from free for x in free where len(f) > 2 - i: f - {x} if len(f) > 1 else f | {i}
+    free = {0, 1, 2, 3}
+
+def down(k: 0..3) = fold r from [] for i in 1..k: [i] + r
+def tree(k: 0..3) = 1 if k == 0 else (fold r from 0 for i in 0..k - 1: r + tree(i))
+def total(items: list of 0..2 max 3) = fold r from (0, none) for x in items: (r[0] + x, x)
+
+assume (fold x from 1 for i in 1..3: x * i) == 6
+
+expect "calls": always len(down(Fold)) == Fold and (Fold == 0 or down(Fold)[0] == Fold)
+expect "calls itself": always tree(Fold) == (1 if Fold == 0 else (1 if Fold == 1 else (2 if Fold == 2 else 4)))
+expect "two results": always total(s)[0] == 3 and total(s)[1] != none
+expect "before": always was t.n <= (fold m from was t.n for x in was s: max(m, x))
+expect "all": always all w in W: (fold r from w for v in W where v.turn >= r.turn: v).turn >= w.turn
+expect "wrong": always (fold r from 0 for w in W: r + w.turn) <= 2
+expect "a map": always (fold m from {i: 0 for i in 0..2} for x in s: {i: m[i] + (1 if i == x else 0) for i in 0..2}) == {i: 1 for i in 0..2}
+expect "later": always (eventually Fold == (fold x from 0 for i in 1..2: i))
+expect "keeps": conserved (fold x from 0 for i in s: x + i)
+expect "a kind that shows late": always (fold x from none for w in W where w.turn == 2: w) != W[ben]
+expect "nested": always (fold x from 0 for i in 1..3: (fold y from x for j in s: x + y + j)) >= 0
+expect "sets": always (fold x from {} for i in s: x | {i}) == {0, 1, 2}
+expect "a map from nothing": always (fold m from {} for x in s where x < Fold: {i: x for i in 1..2}) != {1: 2, 2: 2}
+expect "pairs": always (fold n from 0 for a, b in free where a < b: n + 1) == 6

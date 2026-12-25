@@ -21,9 +21,10 @@ Init ==
 
 Go ==
     /\ n < 3
-    /\ LET new_seen == (IF "b" \in {turn(n + 1)[1]} THEN (IF "a" \in {turn(n + 1)[1]} THEN seen \cup {"a"} ELSE seen) \cup {"b"} ELSE IF "a" \in {turn(n + 1)[1]} THEN seen \cup {"a"} ELSE seen) \cup {"c"}
+    /\ LET all == {turn(n + 1)[1]}
+           new_seen == (IF "b" \in all THEN (IF "a" \in all THEN seen \cup {"a"} ELSE seen) \cup {"b"} ELSE IF "a" \in all THEN seen \cup {"a"} ELSE seen) \cup {"c"}
        IN  /\ n' = n + 1
-           /\ seen' = (IF "c" \in {turn(n + 1)[1]} THEN new_seen ELSE IF "b" \in {turn(n + 1)[1]} THEN (IF "a" \in {turn(n + 1)[1]} THEN seen \cup {"a"} ELSE seen) \cup {"b"} ELSE IF "a" \in {turn(n + 1)[1]} THEN seen \cup {"a"} ELSE seen)
+           /\ seen' = (IF "c" \in all THEN new_seen ELSE IF "b" \in all THEN (IF "a" \in all THEN seen \cup {"a"} ELSE seen) \cup {"b"} ELSE IF "a" \in all THEN seen \cup {"a"} ELSE seen)
 
 Next ==
     \/ Go
