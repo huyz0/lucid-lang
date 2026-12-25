@@ -115,17 +115,17 @@ S_start ==
     /\ S_v > 0
     /\ IF \A z \in B: B_v[z] < 2
        THEN /\ LET event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "start"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_1 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ ks' = ks
                    /\ pc' = "Done"
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_1 THEN {} ELSE ms)
                    /\ UNCHANGED <<g, fr, seen, mk, opt, steps, A_v, B_v, S_v, c0, mc>>
                    /\ Record(<<event>>, FALSE)
        ELSE /\ LET event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "start"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_2 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ ks' = ks
                    /\ pc' = "l2"
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_2 THEN {} ELSE ms)
                    /\ UNCHANGED <<g, fr, seen, mk, opt, steps, A_v, B_v, S_v, c0, mc>>
                    /\ Record(<<event>>, FALSE)
 
@@ -133,20 +133,20 @@ S_l2 ==
     /\ pc = "l2"
     /\ IF {ks} # {}
        THEN /\ LET event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "l2"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_3 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ seen' = seen \cup {1}
                    /\ S_v' = Min({g + 1, 2})
                    /\ pc' = "l3"
                    /\ c0' = [c0 EXCEPT ![2] = IF Len(c0[2]) < 1 THEN Append(c0[2], none) ELSE c0[2]]
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_3 THEN {} ELSE ms)
                    /\ UNCHANGED <<g, ks, fr, mk, opt, steps, A_v, B_v, mc>>
                    /\ Record(<<event, [kind |-> "send", actor |-> "S", id |-> 1, channel |-> "c0", msg |-> none]>>, FALSE)
        ELSE /\ LET new_c0 == IF Len([q \in B |-> IF Len(c0[q]) < 1 THEN Append(c0[q], [type |-> "Nak"]) ELSE c0[q]][2]) < 1 THEN Append([q \in B |-> IF Len(c0[q]) < 1 THEN Append(c0[q], [type |-> "Nak"]) ELSE c0[q]][2], none) ELSE [q \in B |-> IF Len(c0[q]) < 1 THEN Append(c0[q], [type |-> "Nak"]) ELSE c0[q]][2]
                    event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "l2"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_4 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ pc' = "l3"
                    /\ c0' = [[q \in B |-> IF Len(c0[q]) < 1 THEN Append(c0[q], [type |-> "Nak"]) ELSE c0[q]] EXCEPT ![2] = new_c0]
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_4 THEN {} ELSE ms)
                    /\ UNCHANGED <<g, ks, fr, seen, mk, opt, steps, A_v, B_v, S_v, mc>>
                    /\ Record(<<event, [kind |-> "send", actor |-> "S", id |-> 1, channel |-> "c0", msg |-> [type |-> "Nak"]], [kind |-> "send", actor |-> "S", id |-> 1, channel |-> "c0", msg |-> none]>>, FALSE)
 
@@ -154,19 +154,19 @@ S_l3 ==
     /\ pc = "l3"
     /\ IF S_v = 1
        THEN /\ LET event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "l3"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_5 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ S_v' = S_v
                    /\ pc' = "start"
                    /\ c0' = [c0 EXCEPT ![2] = IF Len(c0[2]) < 1 THEN Append(c0[2], none) ELSE c0[2]]
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_5 THEN {} ELSE ms)
                    /\ UNCHANGED <<g, ks, fr, seen, mk, opt, steps, A_v, B_v, mc>>
                    /\ Record(<<event, [kind |-> "send", actor |-> "S", id |-> 1, channel |-> "c0", msg |-> none]>>, FALSE)
        ELSE /\ LET event == [kind |-> "step", actor |-> "S", id |-> 1, name |-> "l3"]
-                   test == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
+                   test_6 == event.kind = "step" /\ event.name = "Act5" /\ event.actor = "B" /\ event.id = 1
                IN  /\ g' = (IF TRUE THEN S_v ELSE g)
                    /\ S_v' = S_v
                    /\ pc' = "start"
-                   /\ ms' = (IF test THEN {} ELSE ms)
+                   /\ ms' = (IF test_6 THEN {} ELSE ms)
                    /\ UNCHANGED <<ks, fr, seen, mk, opt, steps, A_v, B_v, c0, mc>>
                    /\ Record(<<event>>, FALSE)
 

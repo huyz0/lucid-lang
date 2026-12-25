@@ -86,44 +86,44 @@ On_B(self) ==
               IN  /\ IF event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "A"
                      THEN /\ IF event.id = 2
                              THEN /\ IF h # <<>>
-                                     THEN /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                             IN  /\ (test => Assert(t # 2, "after two"))
+                                     THEN /\ LET test_4 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                             IN  /\ (test_4 => Assert(t # 2, "after two"))
                                                  /\ x' = (x + 1) % 3
                                                  /\ s' = [s EXCEPT ![self] = 0]
                                                  /\ d' = [d EXCEPT ![self] = Tail(d[self])]
                                                  /\ h' = (IF (x + 1) % 3 # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE Tail(h) ELSE Tail(h))
                                                  /\ k' = (IF (x + 1) % 3 # x THEN Max({k - 1, 0}) ELSE k)
-                                                 /\ t' = (IF test THEN 0 ELSE t)
+                                                 /\ t' = (IF test_4 THEN 0 ELSE t)
                                                  /\ UNCHANGED c
                                                  /\ Record(<<event>>, FALSE)
-                                     ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                             IN  /\ (test => Assert(t # 2, "after two"))
+                                     ELSE /\ LET test_3 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                             IN  /\ (test_3 => Assert(t # 2, "after two"))
                                                  /\ x' = (x + 1) % 3
                                                  /\ s' = [s EXCEPT ![self] = 0]
                                                  /\ d' = [d EXCEPT ![self] = Tail(d[self])]
                                                  /\ h' = (IF (x + 1) % 3 # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                                  /\ k' = (IF (x + 1) % 3 # x THEN Max({k - 1, 0}) ELSE k)
-                                                 /\ t' = (IF test THEN 0 ELSE t)
+                                                 /\ t' = (IF test_3 THEN 0 ELSE t)
                                                  /\ UNCHANGED c
                                                  /\ Record(<<event>>, FALSE)
-                             ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                     IN  /\ (test => Assert(t # 2, "after two"))
+                             ELSE /\ LET test_2 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                     IN  /\ (test_2 => Assert(t # 2, "after two"))
                                          /\ x' = (x + 1) % 3
                                          /\ s' = [s EXCEPT ![self] = 0]
                                          /\ d' = [d EXCEPT ![self] = Tail(d[self])]
                                          /\ h' = (IF (x + 1) % 3 # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                          /\ k' = (IF (x + 1) % 3 # x THEN Max({k - 1, 0}) ELSE k)
-                                         /\ t' = (IF test THEN 0 ELSE t)
+                                         /\ t' = (IF test_2 THEN 0 ELSE t)
                                          /\ UNCHANGED c
                                          /\ Record(<<event>>, FALSE)
-                     ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                             IN  /\ (test => Assert(t # 2, "after two"))
+                     ELSE /\ LET test_1 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                             IN  /\ (test_1 => Assert(t # 2, "after two"))
                                  /\ x' = (x + 1) % 3
                                  /\ s' = [s EXCEPT ![self] = 0]
                                  /\ d' = [d EXCEPT ![self] = Tail(d[self])]
                                  /\ h' = (IF (x + 1) % 3 # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                  /\ k' = (IF (x + 1) % 3 # x THEN Max({k - 1, 0}) ELSE k)
-                                 /\ t' = (IF test THEN 0 ELSE t)
+                                 /\ t' = (IF test_1 THEN 0 ELSE t)
                                  /\ UNCHANGED c
                                  /\ Record(<<event>>, FALSE)
 
@@ -142,82 +142,82 @@ On_A(self) ==
                                      THEN /\ IF (IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h) # <<>>
                                              THEN /\ (test => Assert(Len(Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n)) <= 2 /\ Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) \in Seq(0..1), "h would leave its type"))
                                                   /\ LET new_k_3 == Max({(IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k) - 1, 0})
-                                                         test_2 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                                     IN  /\ (test_2 => Assert(t # 2, "after two"))
+                                                         test_6 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                                     IN  /\ (test_6 => Assert(t # 2, "after two"))
                                                          /\ c' = Tail(c)
                                                          /\ d' = [d EXCEPT ![3 - self] = IF Len(d[3 - self]) < 1 THEN Append(d[3 - self], [type |-> "B"]) ELSE d[3 - self]]
                                                          /\ h' = (IF x # x THEN IF new_k_3 = 2 THEN <<>> ELSE Tail(IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h) ELSE Tail(IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h))
                                                          /\ k' = (IF x # x THEN new_k_3 ELSE IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k)
-                                                         /\ t' = (IF test_2 THEN 0 ELSE t)
+                                                         /\ t' = (IF test_6 THEN 0 ELSE t)
                                                          /\ UNCHANGED <<x, s>>
                                                          /\ Record(<<event, event_1>>, FALSE)
                                              ELSE /\ LET new_k_2 == Max({(IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k) - 1, 0})
                                                      IN  /\ (test => Assert(Len(Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n)) <= 2 /\ Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) \in Seq(0..1), "h would leave its type"))
-                                                         /\ LET test_2 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                                            IN  /\ (test_2 => Assert(t # 2, "after two"))
+                                                         /\ LET test_5 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                                            IN  /\ (test_5 => Assert(t # 2, "after two"))
                                                                 /\ c' = Tail(c)
                                                                 /\ d' = [d EXCEPT ![3 - self] = IF Len(d[3 - self]) < 1 THEN Append(d[3 - self], [type |-> "B"]) ELSE d[3 - self]]
                                                                 /\ h' = (IF x # x THEN IF new_k_2 = 2 THEN <<>> ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h)
                                                                 /\ k' = (IF x # x THEN new_k_2 ELSE IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k)
-                                                                /\ t' = (IF test_2 THEN 0 ELSE t)
+                                                                /\ t' = (IF test_5 THEN 0 ELSE t)
                                                                 /\ UNCHANGED <<x, s>>
                                                                 /\ Record(<<event, event_1>>, FALSE)
                                      ELSE /\ LET new_k_1 == Max({(IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k) - 1, 0})
                                              IN  /\ (test => Assert(Len(Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n)) <= 2 /\ Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) \in Seq(0..1), "h would leave its type"))
-                                                 /\ LET test_2 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                                    IN  /\ (test_2 => Assert(t # 2, "after two"))
+                                                 /\ LET test_4 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                                    IN  /\ (test_4 => Assert(t # 2, "after two"))
                                                         /\ c' = Tail(c)
                                                         /\ d' = [d EXCEPT ![3 - self] = IF Len(d[3 - self]) < 1 THEN Append(d[3 - self], [type |-> "B"]) ELSE d[3 - self]]
                                                         /\ h' = (IF x # x THEN IF new_k_1 = 2 THEN <<>> ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h)
                                                         /\ k' = (IF x # x THEN new_k_1 ELSE IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k)
-                                                        /\ t' = (IF test_2 THEN 0 ELSE t)
+                                                        /\ t' = (IF test_4 THEN 0 ELSE t)
                                                         /\ UNCHANGED <<x, s>>
                                                         /\ Record(<<event, event_1>>, FALSE)
                              ELSE /\ LET new_k == Max({(IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k) - 1, 0})
                                      IN  /\ (test => Assert(Len(Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n)) <= 2 /\ Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) \in Seq(0..1), "h would leave its type"))
-                                         /\ LET test_2 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                            IN  /\ (test_2 => Assert(t # 2, "after two"))
+                                         /\ LET test_3 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                            IN  /\ (test_3 => Assert(t # 2, "after two"))
                                                 /\ c' = Tail(c)
                                                 /\ d' = [d EXCEPT ![3 - self] = IF Len(d[3 - self]) < 1 THEN Append(d[3 - self], [type |-> "B"]) ELSE d[3 - self]]
                                                 /\ h' = (IF x # x THEN IF new_k = 2 THEN <<>> ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h ELSE IF test THEN Append(IF Len(h) < 2 THEN h ELSE Tail(h), event_1.msg.n) ELSE h)
                                                 /\ k' = (IF x # x THEN new_k ELSE IF test_1 THEN IF event_1.id = 1 THEN 0 ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k ELSE IF test THEN Min({k + event_1.id, 3}) ELSE k)
-                                                /\ t' = (IF test_2 THEN 0 ELSE t)
+                                                /\ t' = (IF test_3 THEN 0 ELSE t)
                                                 /\ UNCHANGED <<x, s>>
                                                 /\ Record(<<event, event_1>>, FALSE)
               ELSE /\ LET event == [kind |-> "receive", actor |-> "W", id |-> self, channel |-> "c", msg |-> msg]
                       IN  /\ IF event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "A"
                              THEN /\ IF event.id = 2
                                      THEN /\ IF h # <<>>
-                                             THEN /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                                     IN  /\ (test => Assert(t # 2, "after two"))
+                                             THEN /\ LET test_11 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                                     IN  /\ (test_11 => Assert(t # 2, "after two"))
                                                          /\ c' = Tail(c)
                                                          /\ h' = (IF x # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE Tail(h) ELSE Tail(h))
                                                          /\ k' = (IF x # x THEN Max({k - 1, 0}) ELSE k)
-                                                         /\ t' = (IF test THEN 0 ELSE t)
+                                                         /\ t' = (IF test_11 THEN 0 ELSE t)
                                                          /\ UNCHANGED <<x, s, d>>
                                                          /\ Record(<<event>>, FALSE)
-                                             ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                                     IN  /\ (test => Assert(t # 2, "after two"))
+                                             ELSE /\ LET test_10 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                                     IN  /\ (test_10 => Assert(t # 2, "after two"))
                                                          /\ c' = Tail(c)
                                                          /\ h' = (IF x # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                                          /\ k' = (IF x # x THEN Max({k - 1, 0}) ELSE k)
-                                                         /\ t' = (IF test THEN 0 ELSE t)
+                                                         /\ t' = (IF test_10 THEN 0 ELSE t)
                                                          /\ UNCHANGED <<x, s, d>>
                                                          /\ Record(<<event>>, FALSE)
-                                     ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                             IN  /\ (test => Assert(t # 2, "after two"))
+                                     ELSE /\ LET test_9 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                             IN  /\ (test_9 => Assert(t # 2, "after two"))
                                                  /\ c' = Tail(c)
                                                  /\ h' = (IF x # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                                  /\ k' = (IF x # x THEN Max({k - 1, 0}) ELSE k)
-                                                 /\ t' = (IF test THEN 0 ELSE t)
+                                                 /\ t' = (IF test_9 THEN 0 ELSE t)
                                                  /\ UNCHANGED <<x, s, d>>
                                                  /\ Record(<<event>>, FALSE)
-                             ELSE /\ LET test == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
-                                     IN  /\ (test => Assert(t # 2, "after two"))
+                             ELSE /\ LET test_8 == event.kind = "receive" /\ event.actor = "W" /\ event.msg.type = "B"
+                                     IN  /\ (test_8 => Assert(t # 2, "after two"))
                                          /\ c' = Tail(c)
                                          /\ h' = (IF x # x THEN IF Max({k - 1, 0}) = 2 THEN <<>> ELSE h ELSE h)
                                          /\ k' = (IF x # x THEN Max({k - 1, 0}) ELSE k)
-                                         /\ t' = (IF test THEN 0 ELSE t)
+                                         /\ t' = (IF test_8 THEN 0 ELSE t)
                                          /\ UNCHANGED <<x, s, d>>
                                          /\ Record(<<event>>, FALSE)
 

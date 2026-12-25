@@ -410,9 +410,6 @@ impl Path {
 struct Sink {
     lets: Vec<Item>,
     conds: Vec<Cond>,
-    /// One side of a condition. What it names also stands around the texts of
-    /// the other side, and those written before.
-    side: bool,
 }
 
 /// A condition on the way through a step, and what happens if it is false.
@@ -505,18 +502,19 @@ impl<'m> Writer<'m> {
         known.unwrap_or_else(|| Val::new(&self.vars[var].name))
     }
 
-    /// A name for a value of the step.
-    fn named(&mut self, cx: &mut Cx, sink: &Sink, base: &str) -> String {
-        let mut name = super::identifier(base);
-        if let (true, Some(mut k)) = (sink.side, self.step_names.get(&name).copied()) {
-            let mut other = format!("{name}_{k}");
-            while self.step_names.contains_key(&other) {
-                k += 1;
-                other = format!("{name}_{k}");
-            }
-            self.step_names.insert(name, k);
-            name = other;
+    /// A name for a value of the step. No other part of the step may use it:
+    /// what paths beside each other do is written in the scope of the names of
+    /// all of them.
+    fn named(&mut self, cx: &mut Cx, base: &str) -> String {
+        let base = super::identifier(base);
+        let mut name = base.clone();
+        let mut k = self.step_names.get(&base).copied().unwrap_or(1);
+        let used = |w: &Self, n: &str| w.step_names.contains_key(n) || w.taken.contains(n);
+        while used(self, &name) || cx.bound.contains(&name) || cx.hides(&name) {
+            name = format!("{base}_{k}");
+            k += 1;
         }
+        self.step_names.insert(base, k);
         self.binder(cx, &name)
     }
 
@@ -526,7 +524,7 @@ impl<'m> Writer<'m> {
         if v.0.len() > LONG {
             let name = format!("new_{}", self.vars[var].name);
             path.cx.pending = at.clone();
-            let name = self.named(&mut path.cx, sink, &name);
+            let name = self.named(&mut path.cx, &name);
             path.cx.pending.clear();
             sink.lets.push(Item::Let(name.clone(), v.0));
             v = (name, TIGHT);
@@ -857,14 +855,14 @@ impl<'m> Writer<'m> {
         path.cx.checked = true;
         let mut x = self.expr(msg, &mut path.cx, Some(&ch.msg_ty))?;
         if (x.s.len() > LONG / 2 || binds(&x.s)) && (all || self.events) {
-            let name = self.named(&mut path.cx, sink, "msg");
+            let name = self.named(&mut path.cx, "msg");
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
         }
         let (var, mut at) = self.queue(c, &mut path.cx, sink)?;
         if let Some(to) = at.first_mut().filter(|to| to.contains("Assert(")) {
             path.cx.pending = vec![x.s.clone()];
-            let name = self.named(&mut path.cx, sink, "to");
+            let name = self.named(&mut path.cx, "to");
             path.cx.pending.clear();
             let text = std::mem::replace(to, format!("[{name}]"));
             let text = text[1..text.len() - 1].to_string();
@@ -948,7 +946,7 @@ impl<'m> Writer<'m> {
             )
         };
         if x.s.len() > 20 || binds(&x.s) {
-            let name = self.named(&mut path.cx, sink, "all");
+            let name = self.named(&mut path.cx, "all");
             sink.lets.push(Item::Let(name.clone(), x.s));
             x = X::tight(name, x.ty);
         }
@@ -1069,14 +1067,14 @@ impl<'m> Writer<'m> {
                     path.cx.set(*l, x);
                 } else {
                     let base = path.cx.name(*l);
-                    let name = self.named(&mut path.cx, sink, &base);
+                    let name = self.named(&mut path.cx, &base);
                     path.cx.set(*l, X::tight(name.clone(), x.ty));
                     sink.lets.push(Item::Let(name, x.s));
                 }
             }
             I::LetTuple(ls, e) => {
                 let x = self.expr(e, &mut path.cx, None)?;
-                let name = self.named(&mut path.cx, sink, "pair");
+                let name = self.named(&mut path.cx, "pair");
                 sink.lets.push(Item::Let(name.clone(), x.s));
                 self.step_loop(path, ls, X::tight(name, x.ty), span)?;
             }
@@ -1196,15 +1194,11 @@ impl<'m> Writer<'m> {
         let mut lets = vec![];
         let mut yes = yes;
         if c.s.len() > LONG / 3 || binds(&c.s) {
-            let name = self.named(&mut yes.1.cx, sink, "test");
+            let name = self.named(&mut yes.1.cx, "test");
             lets.push(Item::Let(name.clone(), c.s));
             c = X::tight(name, Ty::Bool);
         }
-        let new = || Sink {
-            side: true,
-            ..Sink::default()
-        };
-        let (mut a, mut b) = (new(), new());
+        let (mut a, mut b) = (Sink::default(), Sink::default());
         let Some(p) = self.region(code, yes.0, join, yes.1, &mut a)? else {
             return Ok(None);
         };
@@ -1255,7 +1249,7 @@ impl<'m> Writer<'m> {
             let texts = v.places.iter().map(|p| &p.1).chain([&v.base]);
             if texts.map(|t| t.0.len()).max() > Some(3 * LONG) {
                 let name = format!("new_{}", self.vars[*var].name);
-                let name = self.named(&mut out.cx, sink, &name);
+                let name = self.named(&mut out.cx, &name);
                 let text = v.full().0;
                 sink.lets.push(match may_end {
                     true => Item::Maybe(name.clone(), text, None),

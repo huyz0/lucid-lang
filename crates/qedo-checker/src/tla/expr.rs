@@ -134,7 +134,7 @@ impl Cx {
     }
 
     /// Whether something that may be written here mentions `name`.
-    fn hides(&self, name: &str) -> bool {
+    pub(super) fn hides(&self, name: &str) -> bool {
         let mut locals = self.locals.iter().flatten();
         // A name on its own is free again after its scope.
         locals.any(|x| x.s != name && super::step::mentions(&x.s, name))

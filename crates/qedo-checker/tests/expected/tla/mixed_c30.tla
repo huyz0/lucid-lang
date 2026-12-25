@@ -83,18 +83,18 @@ Client_wait(self) ==
        IN  /\ msg.type = "Rep"
            /\ LET event == [kind |-> "step", actor |-> "Client", id |-> self, name |-> "wait"]
                   event_1 == [kind |-> "receive", actor |-> "Client", id |-> self, channel |-> "down", msg |-> msg]
-                  test == event_1.kind = "receive" /\ event_1.actor = "Server" /\ event_1.id = 1 /\ event_1.msg.type = "Req"
-                  test_1 == event_1.kind = "receive" /\ event_1.actor = "Client" /\ event_1.msg.type = "Rep"
-                  test_2 == event.kind = "step" /\ event.name = "wait" /\ event.actor = "Client"
-              IN  /\ (test_2 => Assert(event.id \notin (IF test_1 THEN (IF test THEN open \cup {event_1.msg.from} ELSE open) \ {event_1.id} ELSE IF test THEN open \cup {event_1.msg.from} ELSE open), "still open"))
-                  /\ LET test_3 == [got EXCEPT ![self] = Min({(got[self] + msg.n) + 1, 2})]["ana"] = 2 /\ got["ana"] = 1
-                         test_4 == event.kind = "step" /\ event.name = "Junk" /\ event.actor = none
+                  test_3 == event_1.kind = "receive" /\ event_1.actor = "Server" /\ event_1.id = 1 /\ event_1.msg.type = "Req"
+                  test_4 == event_1.kind = "receive" /\ event_1.actor = "Client" /\ event_1.msg.type = "Rep"
+                  test_5 == event.kind = "step" /\ event.name = "wait" /\ event.actor = "Client"
+              IN  /\ (test_5 => Assert(event.id \notin (IF test_4 THEN (IF test_3 THEN open \cup {event_1.msg.from} ELSE open) \ {event_1.id} ELSE IF test_3 THEN open \cup {event_1.msg.from} ELSE open), "still open"))
+                  /\ LET test_6 == [got EXCEPT ![self] = Min({(got[self] + msg.n) + 1, 2})]["ana"] = 2 /\ got["ana"] = 1
+                         test_7 == event.kind = "step" /\ event.name = "Junk" /\ event.actor = none
                      IN  /\ got' = [got EXCEPT ![self] = Min({(got[self] + msg.n) + 1, 2})]
                          /\ pc' = [pc EXCEPT ![self] = "start"]
                          /\ down' = [down EXCEPT ![self] = Tail(down[self])]
-                         /\ open' = (IF test_3 THEN {} ELSE IF test_1 THEN (IF test THEN open \cup {event_1.msg.from} ELSE open) \ {event_1.id} ELSE IF test THEN open \cup {event_1.msg.from} ELSE open)
-                         /\ names' = (IF test_1 THEN (IF test THEN names \cup {event_1.msg.from} ELSE names) \ {event_1.id} ELSE IF test THEN names \cup {event_1.msg.from} ELSE names)
-                         /\ cnt' = (IF test_4 THEN 0 ELSE cnt)
+                         /\ open' = (IF test_6 THEN {} ELSE IF test_4 THEN (IF test_3 THEN open \cup {event_1.msg.from} ELSE open) \ {event_1.id} ELSE IF test_3 THEN open \cup {event_1.msg.from} ELSE open)
+                         /\ names' = (IF test_4 THEN (IF test_3 THEN names \cup {event_1.msg.from} ELSE names) \ {event_1.id} ELSE IF test_3 THEN names \cup {event_1.msg.from} ELSE names)
+                         /\ cnt' = (IF test_7 THEN 0 ELSE cnt)
                          /\ UNCHANGED <<h, up>>
                          /\ Record(<<event, event_1>>, FALSE)
 

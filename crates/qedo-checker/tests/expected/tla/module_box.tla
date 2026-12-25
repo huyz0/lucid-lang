@@ -97,13 +97,13 @@ Worker_again_(self) ==
                IN  /\ msg.type = "Put"
                    /\ \E kk \in {"small", "big"}:
                         /\ LET event == [kind |-> "receive", actor |-> "Worker", id |-> self, channel |-> "wire", msg |-> msg]
-                               test == event.kind = "receive" /\ event.actor = "Worker" /\ event.msg.type = "Take"
+                               test_1 == event.kind = "receive" /\ event.actor = "Worker" /\ event.msg.type = "Take"
                            IN  /\ m' = [m EXCEPT ![kk] = 1 - m[kk]]
                                /\ busy' = [busy EXCEPT ![self] = TRUE]
                                /\ t' = [t EXCEPT ![self] = 1]
                                /\ pc' = [pc EXCEPT ![self] = "rest"]
                                /\ wire' = Tail(wire)
-                               /\ n' = (IF test THEN 1 ELSE n)
+                               /\ n' = (IF test_1 THEN 1 ELSE n)
                                /\ loop' = [loop EXCEPT ![self] = none]
                                /\ i' = [i EXCEPT ![self] = none]
                                /\ UNCHANGED <<held, rec>>

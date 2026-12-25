@@ -119,13 +119,13 @@ Box_Worker_again_(self) ==
                IN  /\ msg.type = "Box.Put"
                    /\ \E Box_kk \in {"Box.small", "Box.big"}:
                         /\ LET event == [kind |-> "receive", actor |-> "Box.Worker", id |-> self, channel |-> "Box.wire", msg |-> msg]
-                               test == event.kind = "receive" /\ event.actor = "Box.Worker" /\ event.msg.type = "Box.Take"
+                               test_1 == event.kind = "receive" /\ event.actor = "Box.Worker" /\ event.msg.type = "Box.Take"
                            IN  /\ Box_m' = [Box_m EXCEPT ![Box_kk] = 1 - Box_m[Box_kk]]
                                /\ busy' = [busy EXCEPT ![self] = TRUE]
                                /\ t' = [t EXCEPT ![self] = 1]
                                /\ Box_Worker_pc' = [Box_Worker_pc EXCEPT ![self] = "rest"]
                                /\ Box_wire' = Tail(Box_wire)
-                               /\ n' = (IF test THEN 1 ELSE n)
+                               /\ n' = (IF test_1 THEN 1 ELSE n)
                                /\ loop' = [loop EXCEPT ![self] = none]
                                /\ Box_i' = [Box_i EXCEPT ![self] = none]
                                /\ UNCHANGED <<held, kinds, Box_held, Box_rec, Small_n, Small_Owner_pc>>

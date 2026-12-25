@@ -72,29 +72,29 @@ On_Withdraw ==
        IN  /\ msg.type = "Withdraw"
            /\ LET account == accounts[msg.client]
               IN  /\ IF account.balance - msg.amount >= 10
-                     THEN /\ LET msg_1 == [type |-> "Success", balance |-> [accounts EXCEPT ![msg.client].balance = accounts[msg.client].balance - msg.amount][msg.client].balance]
+                     THEN /\ LET msg_2 == [type |-> "Success", balance |-> [accounts EXCEPT ![msg.client].balance = accounts[msg.client].balance - msg.amount][msg.client].balance]
                              IN  /\ Assert((accounts[msg.client].balance - msg.amount) \in 0..20, "accounts would leave its type")
                                  /\ Len(to_client[msg.client]) < 1
                                  /\ LET event == [kind |-> "receive", actor |-> "Server", id |-> 1, channel |-> "to_server", msg |-> msg]
-                                        test == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Withdraw"
-                                        test_1 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Success"
-                                        test_2 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Failure"
-                                        new_open == (IF test_1 THEN (IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id}
+                                        test_1 == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Withdraw"
+                                        test_2 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Success"
+                                        test_3 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Failure"
+                                        new_open == (IF test_2 THEN (IF test_1 THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test_1 THEN open \cup {event.msg.client} ELSE open) \ {event.id}
                                     IN  /\ accounts' = [accounts EXCEPT ![msg.client].balance = accounts[msg.client].balance - msg.amount]
                                         /\ to_server' = Tail(to_server)
-                                        /\ to_client' = [to_client EXCEPT ![msg.client] = Append(to_client[msg.client], msg_1)]
-                                        /\ open' = (IF test_2 THEN new_open ELSE IF test_1 THEN (IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.client} ELSE open)
+                                        /\ to_client' = [to_client EXCEPT ![msg.client] = Append(to_client[msg.client], msg_2)]
+                                        /\ open' = (IF test_3 THEN new_open ELSE IF test_2 THEN (IF test_1 THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test_1 THEN open \cup {event.msg.client} ELSE open)
                                         /\ UNCHANGED <<expected, pc>>
-                                        /\ Record(<<event, [kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "to_client", msg |-> msg_1]>>, FALSE)
+                                        /\ Record(<<event, [kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "to_client", msg |-> msg_2]>>, FALSE)
                      ELSE /\ Len(to_client[msg.client]) < 1
                           /\ LET event == [kind |-> "receive", actor |-> "Server", id |-> 1, channel |-> "to_server", msg |-> msg]
-                                 test == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Withdraw"
-                                 test_1 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Success"
-                                 test_2 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Failure"
-                                 new_open_1 == (IF test_1 THEN (IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id}
+                                 test_4 == event.kind = "receive" /\ event.actor = "Server" /\ event.id = 1 /\ event.msg.type = "Withdraw"
+                                 test_5 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Success"
+                                 test_6 == event.kind = "receive" /\ event.actor = "Client" /\ event.msg.type = "Failure"
+                                 new_open_1 == (IF test_5 THEN (IF test_4 THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test_4 THEN open \cup {event.msg.client} ELSE open) \ {event.id}
                              IN  /\ to_server' = Tail(to_server)
                                  /\ to_client' = [to_client EXCEPT ![msg.client] = Append(to_client[msg.client], [type |-> "Failure", balance |-> account.balance])]
-                                 /\ open' = (IF test_2 THEN new_open_1 ELSE IF test_1 THEN (IF test THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test THEN open \cup {event.msg.client} ELSE open)
+                                 /\ open' = (IF test_6 THEN new_open_1 ELSE IF test_5 THEN (IF test_4 THEN open \cup {event.msg.client} ELSE open) \ {event.id} ELSE IF test_4 THEN open \cup {event.msg.client} ELSE open)
                                  /\ UNCHANGED <<accounts, expected, pc>>
                                  /\ Record(<<event, [kind |-> "send", actor |-> "Server", id |-> 1, channel |-> "to_client", msg |-> [type |-> "Failure", balance |-> account.balance]]>>, FALSE)
 
