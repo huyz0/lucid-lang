@@ -266,7 +266,6 @@ try {
       "docs/checking/",
       "docs/views/",
       "docs/glossary/",
-      "docs/views/",
       "docs/studio-guide/",
       "docs/local-studio/",
       "docs/bindings/",

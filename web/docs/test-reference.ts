@@ -230,7 +230,7 @@ for (const page of reference) {
     }
   };
 
-  /** Each line works below `view:`. */
+  /** Each line compiles below `view:`. What it changes, `draw.ts` tries. */
   const drawings = (rows: string[][]) => {
     for (const [, line = ""] of rows) {
       if (line.includes("…")) continue;

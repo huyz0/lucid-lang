@@ -512,7 +512,7 @@ expect "she gets to school": eventually ana == school
 
 Now the rule holds.
 
-You need this when somebody else can take the chance away, such as another thread that takes the lock first. **Watch out:** use it only if it is true in the real world. A strong promise makes a rule hold, but it doesn’t make your program do it.
+You need this when somebody else can take the chance away, such as another kid who takes the only spoon first. **Watch out:** use it only if it is true in the real world. A strong promise makes a rule hold, but it doesn’t make your program do it.
 
 ### To whom the promise goes {#fair-units}
 

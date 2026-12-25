@@ -67,13 +67,13 @@ actor Baker:
         baked = 0
 ```
 
-| Event                        | When it happens                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------- |
-| `Kid[1].leave`               | a step of a process, by the name behind its `then`. The first step is called `start`. |
-| `Kid[1] sends Order`         | a message goes out                                                                    |
-| `Kid[1] sends _`             | any message goes out                                                                  |
-| `Baker receives Order(n: 2)` | a message arrives. You can name what must be in it.                                   |
-| `Baker receives Order(n: k)` | a message arrives, and `k` is the number in it, for use in the same event             |
+| Event                        | When it happens                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Kid[1].leave`               | a step of a process, by the name behind its `then`. The first step is called `start`.                                                                                       |
+| `Kid[1] sends Order`         | a message goes out                                                                                                                                                          |
+| `Kid[1] sends _`             | any message goes out                                                                                                                                                        |
+| `Baker receives Order(n: 2)` | a message arrives. You can name what must be in it.                                                                                                                         |
+| `Baker receives Order(n: k)` | a message arrives, and `k` is the number in it. You can use `k` [after `last step is …`](properties.md#last-step), and in the lines below an `on` of a [monitor](#monitors) |
 
 **Watch out:** `then` has two meanings. In a process, it ends a step. Between two events, it means “some time later”.
 

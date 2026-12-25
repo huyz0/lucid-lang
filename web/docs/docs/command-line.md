@@ -43,7 +43,7 @@ If `z3 --version` prints a version, it is ready.
 qedo check cookie-jar.qed
 ```
 
-It tries everything that can happen, at the sizes that the model names. For each rule it prints `✓`, or `✗` with the steps that break the rule. Such a failure is real: the model can do exactly that.
+It tries everything that can happen, at the sizes that the model names. For each rule it prints `✓`, or `✗` with the steps that break the rule. The model can do exactly what these steps say.
 
 Give it several files to check them one after another. These options help when a check needs something else:
 

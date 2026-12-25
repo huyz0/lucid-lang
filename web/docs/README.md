@@ -29,7 +29,7 @@ The home page (`src/pages/index.tsx`) and the pages in `docs/`, outside `docs/ge
 
 A `qedo` block that starts with `model "…"` gets an **Open in Studio** link, unless it uses another file or the library. The tests check each of those models with `qedo check`. On the pages written for the site they also compare each `text` block that starts with ✓ or ✗ with what `qedo check` prints for the model above it.
 
-`node draw.ts` draws the pictures on `docs/views.md` from the models there. Build `web/qedo-render` first (`npm ci`, then `npm run build -w qedo-react -w qedo-render` in `web`). Do this after a change to those models or to the drawings: CI compares them.
+`node draw.ts` draws the pictures on `docs/views.md` from the models there. Build `web/qedo-render` first (`npm ci`, then `npm run build -w qedo-react -w qedo-render` in `web`). Do this after a change to those models or to the drawings: CI compares them. It also tries each line of the table there, with and without it, against the column for `qedo-render`.
 
 The colours are Studio's greys with one blue accent, without green. They are in `src/css/custom.css` and `src/code-theme.ts`. The icon has its own colours, in `static/img/logo.svg`; `web/studio/index.html` holds two copies of that drawing.
 

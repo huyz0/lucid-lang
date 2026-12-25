@@ -105,7 +105,7 @@ Without an option, a channel is like a good pipe: nothing gets lost, and what go
 
 An option only says what **can** happen. No message has to get lost or arrive twice. Qedo still also tries the stories in which all goes well.
 
-**Which ones do I need?** For messages over the internet, begin with `max 2 (lossy, reorder, duplicate)`. With `max 1`, there is no room for a second message, so `reorder` and `duplicate` do nothing. A connection such as TCP keeps the order and repeats lost parts, so no option is right as long as it stays open. For a queue service, look up what it promises: “at least once” means `duplicate`.
+**Which ones do I need?** For messages over the internet, begin with `max 2 (lossy, reorder, duplicate)`. With `max 1`, there is no room for a second message, so `reorder` and `duplicate` do nothing. Many programs talk over a connection that keeps the order and repeats lost parts (its name is TCP). As long as it stays open, write no option. Other programs use a queue service, which keeps messages until somebody takes them. Look up what it promises: “at least once” means `duplicate`.
 
 ### In order: `fifo` {#fifo}
 

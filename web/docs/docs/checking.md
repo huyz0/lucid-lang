@@ -35,22 +35,22 @@ The commands for real code, such as `qedo verify` and `qedo tests`, are on the p
 
 An option comes after `check`: `qedo check --time-limit 10m cookie-jar.qed`.
 
-| Option                                 | What it does                                                                                                                                                                                     |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--time-limit 10m`                     | stops after this time. Use `s`, `m` or `h`.                                                                                                                                                      |
-| `--max-states 1000000`                 | the same as the setting [`max states`](#max-states), only for this time                                                                                                                          |
-| `--max-depth 20`                       | the same as [`max depth`](#max-depth)                                                                                                                                                            |
-| `--simulate --runs 1000 --seed 7`      | follows [random stories](#simulate) instead of trying everything                                                                                                                                 |
-| `--no-symmetry`                        | the same as [`symmetry off`](#symmetry)                                                                                                                                                          |
-| `--skip-orders`                        | the same as [`skip orders on`](#skip-orders)                                                                                                                                                     |
-| `--workers 2`                          | uses 2 processor cores. Without it, Qedo uses all of them. The answer doesn’t depend on it.                                                                                                      |
-| `--progress`                           | shows how far it is. In a terminal, it does so by itself.                                                                                                                                        |
-| `--disk states/`                       | keeps its work in this folder instead of the memory, for very big models. Not on Windows. Give each check a folder of its own, and raise `--max-states` too.                                     |
-| `--disk states/ --resume`              | goes on from the last time that a check with `--disk` saved. It saves when the time limit is over, and every 10 minutes. Without `--resume`, it begins again and replaces what is in the folder. |
-| `--checkpoint-every 5m`                | with `--disk`: how often it saves where it is. Without it, every 10 minutes.                                                                                                                     |
-| `--json`                               | prints the answer [for a program](#json-and-pictures) instead of a person, for one file                                                                                                          |
-| `--model NAME`, `--exclude-model NAME` | chooses by name, if one file has several models. `"Jar*"` means every name that begins with Jar.                                                                                                 |
-| `--all`                                | checks all models in the file, each by itself. Without it or `--model`, a `.qed` file is read as one model.                                                                                      |
+| Option                                 | What it does                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--time-limit 10m`                     | stops after this time. Use `s`, `m` or `h`.                                                                                                                                                                                                                                                                                       |
+| `--max-states 1000000`                 | the same as the setting [`max states`](#max-states), only for this time                                                                                                                                                                                                                                                           |
+| `--max-depth 20`                       | the same as [`max depth`](#max-depth)                                                                                                                                                                                                                                                                                             |
+| `--simulate --runs 1000 --seed 7`      | follows [random stories](#simulate) instead of trying everything                                                                                                                                                                                                                                                                  |
+| `--no-symmetry`                        | the same as [`symmetry off`](#symmetry)                                                                                                                                                                                                                                                                                           |
+| `--skip-orders`                        | the same as [`skip orders on`](#skip-orders)                                                                                                                                                                                                                                                                                      |
+| `--workers 2`                          | uses 2 processor cores. Without it, Qedo uses all of them. The answer doesn’t depend on it.                                                                                                                                                                                                                                       |
+| `--progress`                           | shows how far it is. In a terminal, it does so by itself.                                                                                                                                                                                                                                                                         |
+| `--disk states/`                       | keeps its work in this folder instead of the memory, for very big models. Not on Windows. Give each check a folder of its own, and raise `--max-states` too.                                                                                                                                                                      |
+| `--disk states/ --resume`              | goes on from the last time that a check with `--disk` saved. It saves when the time limit is over, and every 10 minutes. The model and the other options must be the same as before, also `--max-states`. Only `--time-limit` and `--workers` can change. Without `--resume`, it begins again and replaces what is in the folder. |
+| `--checkpoint-every 5m`                | with `--disk`: how often it saves where it is. Without it, every 10 minutes.                                                                                                                                                                                                                                                      |
+| `--json`                               | prints the answer [for a program](#json-and-pictures) instead of a person, for one file                                                                                                                                                                                                                                           |
+| `--model NAME`, `--exclude-model NAME` | chooses by name, if one file has several models. `"Jar*"` means every name that begins with Jar.                                                                                                                                                                                                                                  |
+| `--all`                                | checks all models in the file, each by itself. Without it or `--model`, a `.qed` file is read as one model.                                                                                                                                                                                                                       |
 
 ### How a script can tell {#exit-codes}
 
@@ -185,7 +185,7 @@ expect "never below zero": always steps >= 0
 Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.
 ```
 
-An `int` has no end, so Qedo stops at [8](#int). A ✗ is still right: the story it shows can happen. But a ✓ only means that nothing was found so far.
+An `int` has no end, so Qedo stops at [8](#int). A ✓ then only means that nothing was found so far. A ✗ is still right, because the story it shows can happen. There is one exception: a rule with [`always possible`](properties.md#always-possible) can also fail because the way back needs a bigger number than 8. So for such a rule, use a range, or [look at bigger numbers](#int).
 
 A line that starts with `Note` is not a failure. Often it says how Qedo [saved work](#symmetry), that a setting does nothing, or that [a rule says nothing](properties.md#vacuity).
 
@@ -664,11 +664,11 @@ Each line with `means` explains a word of the simple model in the words of this 
 To get a picture, open the model in [Studio](generated/studio-guide.md). To save one as a file, use the program `qedo-render` in the Qedo repository:
 
 ```sh
-cd web && npm ci && npm run build
-QEDO=../target/release/qedo node qedo-render/dist/bin.js model.qed --view sequence -o story.svg
+cd web && npm ci && npm run build -w qedo-react -w qedo-render
+node qedo-render/dist/bin.js model.qed --view sequence -o story.svg
 ```
 
-`--view` can be `model`, `state`, `timeline`, `sequence` or `graph`. With a [`view:` block](views.md), you choose the colours and shapes.
+`--view` can be `model`, `state`, `timeline`, `sequence` or `graph`. `sequence` is the one with the messages. [Drawings and colours](views.md) shows each of them, and how to choose the colours and shapes for `state`.
 
 ## Next {#next}
 

@@ -44,9 +44,9 @@ actor Grandma:
 expect "Ana can get a cookie": possible Ana.happy
 ```
 
-`--view model` shows who is there, and which messages go where:
+`--view model` shows who is there, and who sends and receives on which channel:
 
-![Two boxes, Ana and Grandma, with arrows for the two channels between them](/img/views/ask-grandma-model.svg)
+![Boxes for Ana and Grandma, and below them boxes for the channels to_grandma and to_ana. Arrows show who sends on a channel and who receives from it](/img/views/ask-grandma-model.svg)
 
 `--view sequence` shows one story from top to bottom. Each arrow is a message:
 
@@ -56,13 +56,13 @@ expect "Ana can get a cookie": possible Ana.happy
 
 ![A table with the steps of the story and the values after each of them](/img/views/ask-grandma-timeline.svg)
 
-`--view graph` shows every state as a box, and every step as an arrow. It is good for small models only:
+`--view graph` shows every state as a box, and every step as an arrow. It works for models with at most 64 states. For bigger ones, use Studio with [groups](#groups):
 
 ![The states of the model with arrows between them](/img/views/ask-grandma-graph.svg)
 
 The fifth one, `--view state`, shows everything at one moment. The pictures below are of this kind. If you write nothing, `qedo-render` draws `model`.
 
-A drawing of a story or a state needs a rule that prints a story: one that fails, or one with `possible`. Say which one with `--property "Ana can get a cookie"`, and which moment with `--step 2`.
+A drawing of a story or a state needs a rule with a story to draw: one with `possible` that holds, a [scenario](events.md#scenarios) that holds, or a rule that a story breaks. Say which one with `--property "Ana can get a cookie"`, and which moment with `--step 2`.
 
 ## The `view:` block {#view}
 
@@ -88,14 +88,20 @@ done when jar == 0
 expect "one is left": possible jar == 1
 
 view:
-    light as state colours {red: "red", green: "green"}
+    light as state colours {red: "red", green: "mint"}
     jar as bar
     show eaten = 3 - jar
     eaten as chip colours {0: "slate", 1: "amber", 2: "blue", 3: "red"}
     state when jar == 1 as colour "orange"
 ```
 
-![The moment with one cookie: the light is green, the jar is a bar that is one third full, eaten is 2 on blue, and there is an orange line on top](/img/views/cookie-light.svg)
+![The moment with one cookie: the light is mint green, the jar is a bar that is one third full, eaten is 2 on blue, and there is an orange line on top](/img/views/cookie-light.svg)
+
+This made the picture:
+
+```sh
+node qedo-render/dist/bin.js cookie-light.qed --view state --property "one is left" -o cookie-light.svg
+```
 
 The yellow frame is not from the `view:` block. It shows what the last step changed.
 
@@ -115,9 +121,11 @@ The yellow frame is not from the `view:` block. It shows what the last step chan
 | [put states into groups](#groups)                          | `group ByLight = light`                  | yes    | no            |
 | [keep the places that you chose in Studio](#saved-layouts) | `graph as positions {…}`                 | yes    | no            |
 
-One line can be about several variables: `light, jar as chip`. If two lines are about the same thing, the last one counts.
+**Watch out:** in `qedo-render`, you see these lines only with `--view state`. Two of them do a little more: `state when` also colours the boxes of `--view graph`, and `show` also adds a row to `--view timeline`. The other drawings stay the same.
 
-**Watch out:** in most of these lines, Qedo doesn’t tell you about a typing mistake in a name. If a line does nothing, look at its spelling first.
+One line can be about several variables: `light, jar as chip`. If two lines give the same thing a shape, the last one counts. It is the same for two lines that give it colours.
+
+**When a line does nothing**, look for a mistake in it. Qedo checks the names in `state when`, `group` and `show`. In the other lines, it doesn’t tell you about a wrong name, value, shape or colour. It also doesn’t tell you if what stands after `state when` isn’t true or false.
 
 ## Colours {#colours}
 
@@ -189,11 +197,11 @@ view:
     show half = 6 / jar
 ```
 
-If there is no answer at some moment, as with `6 / jar` for an empty jar, it is left out there.
+If there is no answer at some moment, as with `6 / jar` for an empty jar, it is left out there. If you never see the value, look for a mistake in it.
 
 ### Numbers: `as bar` and `as chip` {#bar}
 
-A bar is full when the number is as big as its type allows. So the variable needs [a range](language/types.md#range). `as chip` draws the number on a coloured label.
+A bar is full when the number is as big as its type allows. So the variable needs [a range](language/types.md#range). `as chip` draws the number on a coloured label. A value from `show` has no range, so it can be a chip but not a bar.
 
 ```qedo
 var jar: 0..3 = 3
@@ -313,11 +321,11 @@ view:
 | `group Nested = light, jar`   | first by the light, and inside of each group by the number     |
 | `group FirstKid = Kid[1]`     | all states in which everything about the first kid is the same |
 
-Each group needs a name of its own. In Studio, choose one under **Group by**. [The Studio guide](generated/studio-guide.md#grouping-by-value) shows how.
+Each group needs a name of its own. Studio begins with the first group. Choose another one, or the single states, under **Group by**. [The Studio guide](generated/studio-guide.md#grouping-by-value) shows how.
 
 ## Saved layouts {#saved-layouts}
 
-If you move the states in Studio and press **Save layout**, Studio writes a line `graph as positions {…}` into the model. It holds the places, so that the picture looks the same next time. You never need to write this line yourself.
+If you move the states in Studio and press **Save layout**, Studio writes a line such as `graph as positions {…}` into the model. It holds the places, so that the picture looks the same next time. You never need to write this line yourself. If the places no longer fit after a change to the model, [the Studio guide](generated/studio-guide.md#saving-graph-positions) shows how to begin again.
 
 ## Rules that change little or nothing {#rules-that-change-little-or-nothing}
 
