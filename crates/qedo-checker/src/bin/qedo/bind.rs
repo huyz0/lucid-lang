@@ -45,7 +45,9 @@ pub(super) fn adapter(args: &Args, path: &str, source: &str) -> Result<String, E
         qedo_checker::conform::native::with_package(&host, &main, code)
     };
     let code: Vec<_> = code.iter().map(String::as_str).collect();
-    qedo_checker::conform::bind::generate_for(&m, ext, &text, &code).map_err(|e| {
+    // With comments in several files, any of them can declare the type.
+    let file = (code.len() == 1).then_some(host.as_path());
+    qedo_checker::conform::bind::generate_for(&m, ext, &text, &code, file).map_err(|e| {
         eprintln!("{source}: {e}");
         ExitCode::from(2)
     })

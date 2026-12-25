@@ -62,7 +62,8 @@ fn unannotated_hosts_match_the_adapters_exercised_by_native_suites() {
                 _ => "balances",
             },
         ];
-        if ext != "rs" {
+        // The others say it in the source, or by the name of the file.
+        if matches!(ext, "java" | "kt") {
             args.extend(["--package", "bank"]);
         }
         let config = p.cli(&args, true);

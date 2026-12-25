@@ -167,7 +167,7 @@ fn statement(
 /// Preserve the source's indentation and line endings, including mixed files.
 pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
     #[cfg(not(target_family = "wasm"))]
-    let scope = super::project::scope(lang, source, &m.name)?;
+    let scope = super::project::scope(lang, source, &super::bind::word(&m.name))?;
     let actions = action_ids(m)?;
     #[cfg(target_family = "wasm")]
     let scope = 0..source.len();

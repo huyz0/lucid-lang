@@ -22,10 +22,8 @@ fn project(
     let m = qedo_checker::compile::compile(text, &parsed.model)
         .unwrap()
         .remove(0);
-    let mut cfg = MAPPING.replace("attached/Bank.java", &format!("Bank.{lang}"));
-    if matches!(lang, "go" | "ts") {
-        cfg.push_str("\npackage: bank\n");
-    }
+    // No language needs its `package` here.
+    let cfg = MAPPING.replace("attached/Bank.java", &format!("Bank.{lang}"));
     let project = Attachment::parse(&cfg)?.project(
         text.into(),
         &m,

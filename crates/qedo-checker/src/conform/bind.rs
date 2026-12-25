@@ -6,6 +6,7 @@ use crate::ir::{Actor, Model, SlotInfo, SlotInit, Unit, UnitKind};
 use crate::ty::Ty;
 use crate::value::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 mod arguments;
 mod observe;
@@ -15,6 +16,13 @@ pub(super) fn ident(s: &str) -> bool {
     !s.is_empty()
         && !s.as_bytes()[0].is_ascii_digit()
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// The name of a package, or of a module of TypeScript: the name of its file,
+/// such as `my-jar` or `jar.service`. [`generate_for`] knows which it must be.
+pub(super) fn module(s: &str) -> bool {
+    let part = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    s.split('.').all(|p| !p.is_empty() && p.bytes().all(part))
 }
 
 #[derive(Default)]
@@ -166,7 +174,7 @@ fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String
                 }
                 c.host = host;
             }
-            ["package", p] if c.package.is_empty() && p.split('.').all(ident) => c.package = p,
+            ["package", p] if c.package.is_empty() && module(p) => c.package = p,
             ["state", vars @ ..]
                 if c.state.is_empty() && !vars.is_empty() && vars.iter().all(|v| ident(v)) =>
             {
@@ -203,7 +211,7 @@ fn directives<'a>(model: &Model, source: &'a str) -> Result<Contract<'a>, String
 }
 
 /// The model's name as one word, for names such as `Cookie jar`.
-pub(super) fn word(name: &str) -> String {
+pub fn word(name: &str) -> String {
     let part = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let word = name.replace(|c| !part(c), "_");
     if word.starts_with(|c: char| c.is_ascii_digit()) {
@@ -214,11 +222,18 @@ pub(super) fn word(name: &str) -> String {
 
 /// Produce a native Adapter. The host compiler checks its calls against the implementation.
 pub fn generate(m: &Model, lang: &str, source: &str) -> Result<String, String> {
-    generate_for(m, lang, source, &[source])
+    generate_for(m, lang, source, &[source], None)
 }
 
-/// [`generate`], for a type that one of the files in `code` declares.
-pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Result<String, String> {
+/// [`generate`], for a type that one of the files in `code` declares. `file`
+/// is where, if there is only one.
+pub fn generate_for(
+    m: &Model,
+    lang: &str,
+    source: &str,
+    code: &[&str],
+    file: Option<&Path>,
+) -> Result<String, String> {
     #[cfg(not(target_family = "wasm"))]
     let source = &source[super::project::scope(lang, source, &word(&m.name))?];
     let actions = callers(m)?;
@@ -239,6 +254,16 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
     if let (true, "go" | "java" | "kt", Some(name)) = (c.package.is_empty(), lang, &host.package) {
         c.package = name;
     }
+    if let (true, true, "ts", Some(file)) = (c.package.is_empty(), shown, lang, file) {
+        let stem = file.file_stem().and_then(|name| name.to_str());
+        c.package = stem.filter(|name| module(name)).ok_or_else(|| {
+            format!(
+                "an adapter cannot import a file called {}. Use only letters, digits, `_`, `-` \
+                 and `.` in its name",
+                file.display()
+            )
+        })?;
+    }
     const RUST_ID: &str = concat!(
         "u32::try_from(s.id.as_ref().and_then(serde_json::Value::as_u64)",
         ".ok_or(\"missing ID\")?).map_err(|_| \"invalid ID\")?"
@@ -251,8 +276,24 @@ pub fn generate_for(m: &Model, lang: &str, source: &str, code: &[&str]) -> Resul
         "ts" => (include_str!("bind/ts.txt"), "s.id as number"),
         _ => return Err("expected .java, .kt, .go, .rs or .ts".into()),
     };
-    if matches!(lang, "go" | "ts") && !ident(c.package) {
-        return Err("Go and TypeScript require @qedo.package".into());
+    if c.package.is_empty() && matches!(lang, "go" | "ts") {
+        let (what, example) = match lang {
+            "go" => ("package", "jar"),
+            _ => ("module", "jar` for the file `jar.ts"),
+        };
+        return Err(format!(
+            "the {what} of {} is not known. Name it with `// @qedo.package {example}` in the \
+             code, or with `package:` in a mapping file",
+            c.host
+        ));
+    }
+    let named = match lang {
+        "go" => ident(c.package),
+        "java" | "kt" => c.package.is_empty() || c.package.split('.').all(ident),
+        _ => true,
+    };
+    if !named {
+        return Err(format!("{} is not the name of a package", c.package));
     }
     if !c.getters.is_empty() && (lang != "java" || c.getters.len() != c.state.len()) {
         return Err("snapshot getters require one Java getter per variable".into());

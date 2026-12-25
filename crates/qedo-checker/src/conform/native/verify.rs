@@ -63,11 +63,7 @@ fn contract(m: &Ir, b: &Bindings, t: &Target, nested: bool) -> Result<String, St
     };
     Ok(format!(
         "// @qedo.model {} {host}\n{state}{more}",
-        if nested {
-            checked(&m.name)?.to_owned()
-        } else {
-            bind::word(&m.name)
-        }
+        bind::word(&m.name)
     ))
 }
 
@@ -82,12 +78,7 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
     let lang = ext(file);
     let source = fs::read_to_string(file).map_err(|e| e.to_string())?;
     let mut text = String::new();
-    let pkg = if lang == "ts" {
-        Some(checked(file.file_stem().unwrap().to_str().ok_or("invalid module")?)?.to_owned())
-    } else {
-        package(file, &source)?
-    };
-    if let Some(pkg) = pkg {
+    if let Some(pkg) = package(file, &source)? {
         text.push_str(&format!("// @qedo.package {pkg}\n"));
     }
     for (key, t) in &b.actions {
@@ -124,7 +115,7 @@ pub fn adapter(path: &Path, model: &Model, m: &Ir) -> Result<String, String> {
             start.push_str(&format!("// @qedo.{key} {}\n", checked(method)?));
         }
     }
-    bind::generate_for(m, lang, &(start + &text), &code)
+    bind::generate_for(m, lang, &(start + &text), &code, Some(file))
 }
 
 pub fn direct_project(

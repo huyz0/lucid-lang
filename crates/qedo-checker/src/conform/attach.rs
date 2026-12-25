@@ -2,6 +2,7 @@
 use super::{bind, project};
 use crate::ir::Model;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// A flat YAML subset. Values are plain names, space-separated names or a path.
 #[derive(Default)]
@@ -25,7 +26,7 @@ impl Attachment {
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b" ./_-".contains(&b))
                 }
-                "package" => value.split('.').all(bind::ident),
+                "package" => bind::module(value),
                 // `bind` explains why `Lock.owner` cannot be bound.
                 "state" => {
                     !value.is_empty()
@@ -63,16 +64,18 @@ impl Attachment {
             .ok_or_else(|| format!("missing attachment field {key}"))
     }
 
-    /// The adapter for a type in `source`, one of the files in `code`.
+    /// The adapter for a type in `file`, whose text is `source`, one of those
+    /// in `code`.
     pub fn generate(
         &self,
         m: &Model,
-        lang: &str,
+        file: &Path,
         source: &str,
         code: &[&str],
     ) -> Result<String, String> {
+        let lang = project::ext(file);
         let directives = self.directives(lang, source, true)?;
-        bind::generate_for(m, lang, &directives, code)
+        bind::generate_for(m, lang, &directives, code, Some(file))
     }
 
     pub fn project(
@@ -82,7 +85,7 @@ impl Attachment {
         path: std::path::PathBuf,
         source: String,
     ) -> Result<project::Project, String> {
-        let lang = path.extension().and_then(|x| x.to_str()).unwrap_or("");
+        let lang = project::ext(&path);
         // Proofs and checkpoints need these methods, every variable, and an
         // interface or a trait.
         for key in ["state", "reset", "observe"] {
@@ -94,7 +97,12 @@ impl Attachment {
         }
         bind::action_ids(m)?;
         let bindings = self.directives(lang, &source, false)?;
-        bind::generate(m, lang, &bindings)?;
+        // Go and TypeScript need a name in the adapter, but nobody uses this one.
+        let module = match lang {
+            "go" | "ts" if self.get("package").is_err() => "// @qedo.package module\n",
+            _ => "",
+        };
+        bind::generate(m, lang, &(module.to_owned() + &bindings))?;
         Ok(project::Project::attached(path, source, model, bindings))
     }
 
