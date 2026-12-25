@@ -44,7 +44,7 @@ const MOST_ROWS: usize = 16_000_000;
 const MOST_VALUES: usize = 16_000_000;
 
 /// The most rows of states that occur.
-const MOST_KNOWN: usize = 1 << 21;
+const MOST_KNOWN: usize = 2_000_000;
 
 /// How many changed states to look at together.
 const TOGETHER: usize = 256;
@@ -1718,6 +1718,9 @@ mod tests {
             assert_eq!((search.states.len(), given(&search)), (1, 1));
             search.make_room(1, size(&search));
             assert_eq!(search.states.len(), 1);
+            // Those of the prover go too, after the others.
+            search.more(600, MOST_ROWS);
+            assert!(search.states.len() > 1);
             search.make_room(0, usize::MAX);
             assert!(search.states.is_empty());
             // A changed state shows that this one can have an error.
@@ -1814,12 +1817,12 @@ mod tests {
     }
 
     #[test]
-    fn the_size_of_a_state() {
+    fn a_state_on_its_own() {
         let next = |n: Row| After {
             rows: (0..n).collect(),
             breaks: 0,
         };
-        let seen = Seen {
+        let mut seen = Seen {
             world: 0,
             state: vec![Value::None; 7],
             given: false,
@@ -1829,6 +1832,9 @@ mod tests {
             fails: First::default(),
         };
         assert_eq!(seen.size(), 8 + 7 + 2 + (4 + 3) + (4 + 1));
+        assert!(!seen.breaks_goal());
+        seen.next[1].breaks = 0b10;
+        assert!(seen.breaks_goal());
     }
 
     /// A state that occurs at a small size is not excluded at the others.
