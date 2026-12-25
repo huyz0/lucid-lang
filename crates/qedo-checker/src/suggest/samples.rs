@@ -381,8 +381,8 @@ impl Sized {
     }
 
     /// The initial states, or some of them if there are very many or no time is
-    /// left. The first one may take until `last`.
-    fn starts(&self, most: usize, rng: &mut Rng, end: Instant, last: Instant) -> Vec<State> {
+    /// left.
+    fn starts(&self, most: usize, rng: &mut Rng, end: Instant) -> Vec<State> {
         let slots = self.m.slots.iter();
         let choices: Result<Vec<_>, _> = slots.map(|slot| initial_values(&self.m, slot)).collect();
         let Ok(choices) = choices else {
@@ -398,7 +398,6 @@ impl Sized {
             if matches!(assumed(&self.m, &state), Ok(true)) {
                 found.push(state);
             }
-            let end = if found.is_empty() { last } else { end };
             (few || found.len() < most) && !over(end)
         };
         if few {
@@ -417,9 +416,8 @@ impl Sized {
 
     /// Some states that occur, as many as there is time for: those after the
     /// fewest steps, and those of random runs from the start or from any of them.
-    /// If there is none, there is no time until `last` either, or no such state.
-    pub fn occurring(&self, most: usize, rng: &mut Rng, end: Instant, last: Instant) -> Vec<State> {
-        let first = self.starts(most / 8, rng, end, last);
+    pub fn occurring(&self, most: usize, rng: &mut Rng, end: Instant) -> Vec<State> {
+        let first = self.starts(most / 8, rng, end);
         if first.is_empty() {
             return first;
         }
@@ -629,7 +627,7 @@ mod tests {
             assert!(of.all.len() > 20 && sized.len() == 1);
             for one in &sized {
                 let mut rng = Rng::new(7);
-                let others = one.occurring(300, &mut rng, soon(), soon());
+                let others = one.occurring(300, &mut rng, soon());
                 let mut state = others[0].clone();
                 for _ in 0..500 {
                     state = one.changed(&state, &others, &mut rng);
@@ -663,7 +661,7 @@ mod tests {
         let (_, sized) = all(VALUES);
         let one = &sized[0];
         let mut rng = Rng::new(7);
-        for state in one.occurring(300, &mut rng, soon(), soon()) {
+        for state in one.occurring(300, &mut rng, soon()) {
             one.rows(&state);
         }
         let known = one.groups.iter().map(|group| group.known.read().unwrap());
@@ -676,7 +674,7 @@ mod tests {
             MOST_ANSWERS - sizes.sum::<usize>() as isize
         );
         // Without room, the answers are the same.
-        let state = &one.starts(1, &mut rng, soon(), soon())[0];
+        let state = &one.starts(1, &mut rng, soon())[0];
         let want = one.rows(state);
         one.room.store(0, Relaxed);
         for group in &one.groups {
@@ -752,7 +750,7 @@ mod tests {
             let (_, sized) = all(src);
             let one = &sized[0];
             let mut rng = Rng::new(3);
-            let others = one.occurring(300, &mut rng, soon(), soon());
+            let others = one.occurring(300, &mut rng, soon());
             // A process is only where it was in some state that occurs.
             let occur = |at: usize| others.iter().map(move |state| &state[at]);
             let mut seen = vec![HashSet::new(); one.m.slots.len()];
@@ -786,7 +784,7 @@ mod tests {
         let (_, sized) = all(src);
         let one = &sized[0];
         let mut rng = Rng::new(1);
-        let others = one.occurring(50, &mut rng, soon(), soon());
+        let others = one.occurring(50, &mut rng, soon());
         let mut state = others[0].clone();
         let mut long = 0;
         for _ in 0..500 {
@@ -817,7 +815,7 @@ mod tests {
             _ => panic!("{v:?}"),
         };
         let visit = |most, seed| {
-            let found = one.occurring(most, &mut Rng::new(seed), soon(), soon());
+            let found = one.occurring(most, &mut Rng::new(seed), soon());
             let states: HashSet<_> = found.iter().map(|s| (int(&s[0]), int(&s[1]))).collect();
             assert_eq!(states.len(), found.len(), "each state once");
             states
@@ -831,7 +829,7 @@ mod tests {
             assert!(some.len() == most && some.is_subset(&want), "{some:?}");
         }
         // Without time, only the first one.
-        let first = one.occurring(1000, &mut Rng::new(1), Instant::now(), Instant::now());
+        let first = one.occurring(1000, &mut Rng::new(1), Instant::now());
         assert_eq!(first.len(), 1);
     }
 
@@ -879,14 +877,10 @@ mod tests {
         let (_, sized) = all(src);
         let one = &sized[0];
         let begun = Instant::now();
-        let starts = one.starts(500, &mut Rng::new(1), soon(), soon());
+        let starts = one.starts(500, &mut Rng::new(1), soon());
         assert_eq!(starts.len(), 500);
         assert!(starts.iter().all(|s| assumed(&one.m, s).unwrap()));
-        assert!(
-            one.starts(500, &mut Rng::new(1), Instant::now(), Instant::now())
-                .len()
-                < 2
-        );
+        assert!(one.starts(500, &mut Rng::new(1), Instant::now()).len() < 2);
         let next = one.next(&starts[0], soon());
         assert_eq!(next.len(), MOST_NEXT);
         assert!(one.next(&starts[0], Instant::now()).is_empty());
@@ -894,7 +888,7 @@ mod tests {
         let begin = src.replace("(x: 0..99999, y: 0..99999)", "(x: 0..9, y: 0..9)");
         let begin = begin.replace("    a = x", "    when not done\n    done = true\n    a = x");
         let (_, sized) = all(&format!("var done: bool = false\n{begin}"));
-        let found = sized[0].occurring(80, &mut Rng::new(1), soon(), soon());
+        let found = sized[0].occurring(80, &mut Rng::new(1), soon());
         let starts = found.iter().filter(|s| s[0] == Value::Bool(false));
         assert_eq!((found.len(), starts.count()), (80, 10));
         assert!(begun.elapsed() < Duration::from_secs(30));
@@ -904,9 +898,7 @@ mod tests {
             "var a: 0..3 = 1 / 0\naction Go:\n    a = 1\nexpect \"r\": a == 0\n",
         ] {
             for one in all(src).1 {
-                assert!(one
-                    .occurring(10, &mut Rng::new(1), soon(), soon())
-                    .is_empty());
+                assert!(one.occurring(10, &mut Rng::new(1), soon()).is_empty());
             }
         }
     }
@@ -945,13 +937,8 @@ mod tests {
                    action Go:\n    z = false\nexpect \"r\": always z or x < 100\n";
         let (_, sized) = all(src);
         let end = Instant::now() + Duration::from_millis(100);
-        let found = sized[0].starts(9, &mut Rng::new(1), end, end);
+        let found = sized[0].starts(9, &mut Rng::new(1), end);
         assert!(!found.is_empty() && found.len() < 10_000, "{}", found.len());
-        // The first one is looked for longer, since nothing can go on without it.
-        let src = src.replace("> 0", "> 0 and x == 50");
-        let (_, sized) = all(&src);
-        let found = sized[0].starts(9, &mut Rng::new(1), Instant::now(), soon());
-        assert!(found.len() == 1 && found[0][0] == Value::Int(50));
     }
 
     /// With one copy there is no second one.
@@ -1044,7 +1031,7 @@ mod tests {
         assert!(calls.iter().any(|one| second(&one)));
         assert!(rest.iter().all(|one| without(one) == second(&one)));
         // Where all come after all, this call would not end.
-        let states = sized[0].occurring(9, &mut Rng::new(1), soon(), soon());
+        let states = sized[0].occurring(9, &mut Rng::new(1), soon());
         let mut state = states[0].to_vec();
         let Value::Map(next) = &state[0] else {
             panic!("{state:?}");

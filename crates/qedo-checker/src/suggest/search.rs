@@ -425,6 +425,8 @@ pub struct Search<'a> {
     dropped: HashSet<Rule>,
     /// Rules that the solver had no answer for once.
     unsure: HashSet<Rule>,
+    /// There was no time to find any state.
+    stopped: bool,
     /// Rules of the model without a proof, and why.
     pub given_up: Vec<(String, GivenUp)>,
 }
@@ -445,6 +447,8 @@ impl<'a> Search<'a> {
         let visit = visit + end.saturating_duration_since(visit) / PART;
         let (mut known, mut smaller) = (HashSet::new(), vec![]);
         let (mut wrong, mut broken) = (0, 0);
+        // At some size, there was no time to find a first state.
+        let mut stopped = false;
         let mut worlds = vec![];
         // The places of the rules that a proof is looked for. At some sizes, a rule
         // says nothing.
@@ -464,8 +468,9 @@ impl<'a> Search<'a> {
             let now = Instant::now();
             let share = visit.saturating_duration_since(now) / left;
             // Half of it is for the visit, and half for what is true in the states.
-            let mut occurring =
-                of.occurring(fitting(effort.states, of), &mut rng, now + share / 2, end);
+            let half = now + share / 2;
+            let mut occurring = of.occurring(fitting(effort.states, of), &mut rng, half);
+            stopped |= occurring.is_empty() && over(half);
             let goals = (0..Row::BITS).zip(&places).flat_map(|(bit, &at)| {
                 let rule = &of.m.properties[at];
                 let about = about_states(&of.m, rule).into_iter();
@@ -510,6 +515,7 @@ impl<'a> Search<'a> {
         // Without variables there is only one state.
         worlds.retain(|world| !world.occurring.is_empty() && !world.of.m.slots.is_empty());
         let mut search = Search {
+            stopped: stopped && worlds.is_empty(),
             worlds,
             bits: (0..of.all.len()).map(|i| 1 << i).collect(),
             rows: known,
@@ -900,9 +906,10 @@ impl<'a> Search<'a> {
         rule.of & left_out == 0 && !self.dropped.contains(rule) && !rule.broken_in(rows)
     }
 
-    /// Whether the time for the search is over.
+    /// Whether the time for the search is over, or that for the first states was
+    /// too short.
     pub fn late(&self) -> bool {
-        over(self.end)
+        self.stopped || over(self.end)
     }
 
     fn add(&mut self, rule: Rule) {
@@ -1227,7 +1234,7 @@ mod tests {
             let one = sized.last().unwrap();
             let mut rng = Rng::new(11);
             let end = Instant::now() + Duration::from_secs(60);
-            let others = one.occurring(200, &mut rng, end, end);
+            let others = one.occurring(200, &mut rng, end);
             let mut states = vec![others[0].clone()];
             for _ in 0..200 {
                 let from = &states[rng.below(states.len())];
@@ -1353,6 +1360,35 @@ mod tests {
             let gave_up = |name: &str| search.given_up.contains(&(name.into(), GivenUp::Broken));
             assert!(gave_up("small") && gave_up("two") && !search.wants("small"));
         });
+    }
+
+    /// Without a state there is no search, and more time can help if finding one
+    /// takes long.
+    #[test]
+    fn no_state_to_start_from() {
+        let from = |assume: &str, millis: u64| {
+            let src = format!(
+                "const K = 1..12\nconst N = 1\nvar x: 0..99 = any\nvar y: 0..99 = any\n\
+                 assume {assume}\naction Go:\n    x = N\nexpect \"r\": always x < 90\n\
+                 check:\n    N in 1..2\n"
+            );
+            let (of, sized) = all(&src);
+            let task = Task {
+                src: &src,
+                parse: &qedo_core::parse,
+                workers: 1,
+                seed: 1,
+                skip: &BTreeSet::new(),
+                end: Instant::now() + Duration::from_millis(millis),
+            };
+            let search = Search::new(&sized, &of, &task, LITTLE);
+            (search.is_empty(), search.late())
+        };
+        let slow = "some a, b, c, d in K: x + y + a + b + c + d < 0";
+        assert_eq!(from(slow, 3_000), (true, true));
+        assert_eq!(from("x < 0", 300_000), (true, false));
+        // The other size has states.
+        assert_eq!(from(&format!("N == 2 or ({slow})"), 20_000), (false, false));
     }
 
     /// The time also counts while the rules of the model are worked out.
