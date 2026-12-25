@@ -9,7 +9,6 @@ use crate::eval::{
     self, as_bool, as_int, elements, eval, match_event, set_local, Env, EvalError, St, R,
 };
 use crate::ir::*;
-use crate::sorted::SortedMap;
 use crate::ty::{Misfit, Ty};
 use crate::value::{Sym, Value};
 use qedo_core::ast::AssignOp;
@@ -168,8 +167,6 @@ struct Work<'s> {
     events: Vec<Event>,
     /// How many times `pick` has chosen so far.
     picks: usize,
-    /// The share of a simulation's steps for the choices so far.
-    share: f64,
 }
 
 impl<'s> Work<'s> {
@@ -180,7 +177,6 @@ impl<'s> Work<'s> {
             frame,
             events: Vec::new(),
             picks: 0,
-            share: 1.0,
         }
     }
 
@@ -209,7 +205,6 @@ impl<'s> Work<'s> {
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
             picks: self.picks,
-            share: self.share,
         }
     }
 }
@@ -850,7 +845,6 @@ fn run_handler(
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
-    w.share = share;
     r.exec(0, w);
     // A blocked handler leaves the previous changes intact.
     if r.out.is_empty() {
@@ -859,24 +853,26 @@ fn run_handler(
     pool::give_changes(changes);
     for s in r.out {
         match s {
-            Step::Next { changes, share, .. } => next.push((changes, share)),
+            Step::Next {
+                changes, share: of, ..
+            } => next.push((changes, share * of)),
             other => out.push(other),
         }
     }
 }
 
-/// How often a simulation takes each of `vals`, by their weights: 1 on
-/// average, so that a step with a weighted `pick` is not taken more often than
-/// one without weights. A value that has no weight counts as 1.
-fn shares(env: &Env, weights: &SortedMap<Value, Value>, vals: &[Value]) -> SortedMap<Value, f64> {
-    let weight = |v: &Value| match eval::value_at(env, weights, v) {
-        Some(Value::Int(w)) => *w as f64,
-        _ => 1.0,
-    };
-    let average = vals.iter().map(weight).sum::<f64>() / vals.len() as f64;
-    vals.iter()
-        .map(|v| (v.clone(), weight(v) / average))
-        .collect()
+/// The shares of those of `steps` that a simulation can take.
+fn shares(steps: &mut [Step]) -> impl Iterator<Item = &mut f64> {
+    steps.iter_mut().filter_map(|step| match step {
+        Step::Next { share, .. } => Some(share),
+        _ => None,
+    })
+}
+
+/// Makes the shares of `steps` add up to `sum`.
+fn scale(steps: &mut [Step], sum: f64) {
+    let now: f64 = shares(steps).map(|s| *s).sum();
+    shares(steps).for_each(|s| *s *= sum / now);
 }
 
 impl Run<'_> {
@@ -903,7 +899,7 @@ impl Run<'_> {
             changes: std::mem::take(&mut w.changes),
             events,
             progress: self.progress,
-            share: w.share,
+            share: 1.0,
         });
     }
 
@@ -969,16 +965,14 @@ impl Run<'_> {
                         Ok(v) => v,
                         Err(e) => return self.error(e),
                     };
-                    let shares = match weights {
+                    let weights = match weights {
                         Some(E {
                             k: K::Lit(Value::Map(weights)),
                             ..
-                        }) => {
-                            let en = env(self, st!(w));
-                            Some(shares(&en, weights, &vals))
-                        }
+                        }) => Some(weights),
                         _ => None,
                     };
+                    let first = self.out.len();
                     let only = self.only;
                     if let Some(only) = only {
                         vals = (only.of)(w.picks, vals);
@@ -995,11 +989,26 @@ impl Run<'_> {
                         } else {
                             w.fork()
                         };
-                        if let Some(share) = shares.as_ref().and_then(|s| s.get(&v)) {
-                            w2.share *= share;
-                        }
+                        let weight = weights.map(|weights| {
+                            match eval::value_at(&env(self, st!(w2)), weights, &v) {
+                                Some(Value::Int(n)) => *n as f64,
+                                _ => 1.0,
+                            }
+                        });
                         set_local(&mut w2.frame, *l, v);
+                        let start = self.out.len();
                         self.exec(pc + 1, w2);
+                        // The steps with this value share its weight.
+                        if let Some(weight) = weight {
+                            scale(&mut self.out[start..], weight);
+                        }
+                    }
+                    // Only steps that are possible count, and together they
+                    // are taken as often as without weights.
+                    if weights.is_some() {
+                        let steps = &mut self.out[first..];
+                        let n = shares(steps).count();
+                        scale(steps, n as f64);
                     }
                     return;
                 }
@@ -1618,7 +1627,6 @@ impl Run<'_> {
                 frame,
                 events,
                 picks: w.picks,
-                share: w.share,
             });
         }
         Ok(out)

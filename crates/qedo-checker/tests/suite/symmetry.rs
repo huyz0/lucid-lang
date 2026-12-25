@@ -1086,3 +1086,19 @@ check:
     assert!(!text.contains("Note: `ignore`"), "{text}");
     assert!(start.elapsed().as_secs() < 60);
 }
+
+/// Weights that name a copy matter only to a simulation.
+#[test]
+fn weights_of_a_copy() {
+    let src = "actor N count 3:\n    var x: 0..1 = 0\naction Go:\n    pick n from N weighted {N[1]: 5}\n    n.x = 1\ncheck:\n    deadlock off\n";
+    let reduced = |src: &str| {
+        qedo_checker::check(src).unwrap()[0]
+            .model
+            .symmetry
+            .is_some()
+    };
+    assert!(reduced(src));
+    let simulated = format!("{src}    engine simulate\n");
+    assert!(!reduced(&simulated));
+    assert!(reduced(&simulated.replace(" weighted {N[1]: 5}", "")));
+}

@@ -2,6 +2,7 @@
 
 use super::{BindKind, Compiler, Cx, ProcBuild, G};
 use crate::ir::*;
+use crate::sorted::{SortedMap, SortedSet};
 use crate::ty::Ty;
 use crate::value::Value;
 use crate::{eval, explore, infer, visit};
@@ -106,6 +107,8 @@ impl Compiler<'_> {
         }
         let map = match self.constant(&compiled) {
             Some(Ok(Value::Map(map))) => map,
+            // A constant with a mistake, which is reported already.
+            Some(Ok(Value::None)) if errors > 0 => return None,
             Some(Ok(v)) => {
                 let shown = self.show(&v);
                 self.error_help(e.span, format!("the weights are {shown}, not a map"), LIKE);
@@ -133,21 +136,28 @@ impl Compiler<'_> {
             );
             return None;
         }
+        // A copy of an `actor A in S` is the same as its element of `S`.
+        let plain = |m: &Model, v: &Value| match v {
+            Value::Actor(a, c) => eval::Env::new(m, &[]).key(*a, *c),
+            _ => None,
+        };
+        let plain = |m: &Model, v: &Value| plain(m, v).unwrap_or_else(|| v.clone());
+        let map: SortedMap<Value, Value> = map
+            .iter()
+            .map(|(v, w)| (plain(&self.m, v), w.clone()))
+            .collect();
         // A weight for a value that is never picked is likely a mistake. Only
         // a note, since a constant may have the value for another size.
-        let all = match self.constant(domain) {
+        let all: Option<SortedSet<Value>> = match self.constant(domain) {
             Some(Ok(v)) => {
                 let all = eval::elements(&eval::Env::new(&self.m, &[]), &v, domain.span);
-                Some(all.unwrap_or_default())
+                let all = all.unwrap_or_default();
+                Some(all.iter().map(|v| plain(&self.m, v)).collect())
             }
             _ => None,
         };
         let picked = |v: &Value| match (&all, item) {
-            (Some(all), _) => {
-                let env = eval::Env::new(&self.m, &[]);
-                let one = std::iter::once((v.clone(), Value::None)).collect();
-                all.iter().any(|x| eval::value_at(&env, &one, x).is_some())
-            }
+            (Some(all), _) => all.contains(v),
             (None, Some(ty)) => {
                 let one = Ty::OneOf(Arc::new(std::iter::once(v.clone()).collect()));
                 infer::may_equal(&self.m, ty, &one)
@@ -167,7 +177,7 @@ impl Compiler<'_> {
             );
             self.m.note(e.span, note);
         }
-        Some(E::new(K::Lit(Value::Map(map)), e.span))
+        Some(E::new(K::Lit(Value::Map(Arc::new(map))), e.span))
     }
 
     fn stmt(&mut self, cx: &mut Cx, s: &ast::Stmt, code: &mut Vec<Ins>) {

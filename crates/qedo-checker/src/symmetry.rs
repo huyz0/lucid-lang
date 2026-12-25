@@ -242,6 +242,12 @@ impl<'a> Scan<'a, '_> {
                     }
                     _ => {}
                 }
+                // A simulation takes a copy as often as its weight says.
+                if let (I::Pick(_, _, Some(weights)), Engine::Simulate) =
+                    (&ins.i, m.settings.engine)
+                {
+                    self.expr(weights);
+                }
                 self.binds(&ins.i);
                 crate::visit::instruction(&ins.i, &mut |e, _| self.expr(e));
             }

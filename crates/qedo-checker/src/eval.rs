@@ -126,7 +126,7 @@ impl<'a> Env<'a> {
         self.m.show(v)
     }
 
-    fn key(&self, a: u32, c: u32) -> Option<Value> {
+    pub fn key(&self, a: u32, c: u32) -> Option<Value> {
         self.m.actors[a as usize]
             .keys
             .as_ref()

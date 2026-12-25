@@ -3413,6 +3413,11 @@ mod simulation_tests {
             &go("pick v from {1, 2, 3} weighted {1: 90, 2: 3}\n    when v > 1"),
             &[(2, 3000), (3, 1000)],
         );
+        // A value with more steps after it does not come up more often.
+        about(
+            &go("pick a from {1, 2} weighted {1: 3}\n    pick b from {0, 2, 4, 6}\n    when a == 1 or b == 0\n    let v = a if a == 2 else a + b"),
+            &[(1, 750), (2, 1000), (3, 750), (5, 750), (7, 750)],
+        );
     }
 
     /// A weighted action has as many steps as without weights, whatever the
@@ -3426,6 +3431,13 @@ mod simulation_tests {
             let got = first_steps(&src);
             assert!((got[&1] + got[&2]).abs_diff(2000) < 130, "{got:?}");
             assert!(got[&3].abs_diff(1000) < 130, "{got:?}");
+        }
+        // Not either when the guard leaves only a light or a heavy value.
+        for weights in ["{9: 100}", "{1: 100}"] {
+            about(
+                &format!("var x: 0..9 = 0\naction A:\n    pick v from 1..9 weighted {weights}\n    when v == 9\n    x = v\naction B:\n    x = 3\n"),
+                &[(3, 2000), (9, 2000)],
+            );
         }
     }
 

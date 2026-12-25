@@ -982,6 +982,16 @@ fn weights() {
     );
 }
 
+/// A mistake in the constant is reported once.
+#[test]
+fn weights_with_a_wrong_constant() {
+    let src = "const W = {1: 1 / 0}\nvar x: 0..3 = 0\naction A:\n    pick v from 1..3 weighted W\n    x = v\n";
+    let errors = qedo_checker::check(src).err().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let src = src.replace("{1: 1 / 0}", "none");
+    assert_eq!(first_error(&src), "the weights are none, not a map");
+}
+
 /// A weight for a value that is never picked is likely a mistake.
 #[test]
 fn weights_of_other_values() {
@@ -1004,6 +1014,7 @@ fn weights_of_other_values() {
         // A copy with a name has the weight of its name, but not of a number.
         ("pick v from Named weighted {green: 2}", ""),
         ("pick v from Named weighted {Named[green]: 2}", ""),
+        ("pick v from Colour weighted {Named[green]: 2}", ""),
         ("pick v from Node weighted {Node[1]: 2}", ""),
         ("pick v from Node weighted {1: 2}", "1"),
     ] {
