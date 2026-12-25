@@ -501,6 +501,8 @@ Never happened: Grandma.on Please.
 If she should just throw it away, say so:
 
 ```qedo
+model "The first letter"
+
 type Letter = Hello | Please
 
 channel post: Letter max 1
