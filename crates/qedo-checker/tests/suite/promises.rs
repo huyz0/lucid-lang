@@ -257,6 +257,41 @@ fn sizes() {
     assert_eq!(holds, [false, true]);
 }
 
+/// At the smallest size these lines promise nothing, but name `Up` all the same.
+#[test]
+fn no_values_at_one_size() {
+    for line in [
+        "fair for each k in Kid where k.id < N: right(k).Up",
+        "fair for each k in Kid where k.id < N: Kid[k.id + 1].Up",
+        "fair for each k in {Kid[1], Kid[N]} - {Kid[1]}: k.Up",
+        "fair for each i in 2..N: Kid[i].Up",
+        "fair for each i in 2..N: right(Kid[i - 1]).Up",
+        "fair for each i, j in 2..N: for each k in Kid where k.id == i: k.Up",
+        "fair for each me in Kid where me.id > 1: (me if me.id > 1 else Kid[2]).Up",
+        "fair for each k in {Kid[1], Kid[N]} - {Kid[1]}: other(k).Up",
+        "fair for each k in Rest: k.Up",
+        // `Cat` has such an action too.
+        "actor Cat:\n    var m: 0..1 = 0\n    action Up:\n        m = 1\nfair for each k in Kid where k in Rest: k.Up",
+    ] {
+        let src = format!(
+            "const N = 1\nactor Kid count N:\n    var n: 0..1 = 0\n    action Up:\n        n = 1\n\
+             const Rest = Kid - {{Kid[1]}}\ndef right(k: Kid) = Kid[k.id + 1]\ndef other(k: Kid) = (right(k) if k.id == 1 else k)\n{line}\n\
+             expect \"r\": eventually Kid[N].n == 1\ncheck:\n    N in 1..2\n    deadlock off\n"
+        );
+        let reports = qedo_checker::check(&src).unwrap_or_else(|e| panic!("{line}\n{e:?}"));
+        let found: Vec<_> = reports
+            .iter()
+            .map(|r| {
+                (
+                    r.model.promises.is_empty(),
+                    matches!(verdict(r, "r"), Verdict::Holds),
+                )
+            })
+            .collect();
+        assert_eq!(found, [(true, false), (false, true)], "{line}");
+    }
+}
+
 #[test]
 fn an_action_of_another_file() {
     let lock = "var held: set of 1..2 = {}\naction Take(k: 1..2):\n    held = held | {k}\n\
@@ -323,21 +358,22 @@ fn mistakes() {
     for (line, want) in [
         ("fair: Go", "(the model compiled)"),
         ("strongly fair: Go or A.Down", "(the model compiled)"),
+        ("fair for each a in None: a.Down", "(the model compiled)"),
         ("fair: Go and Go", takes),
         ("fair: x == 1", takes),
         ("fair: not Go", takes),
         ("fair: Go or (Go and Go)", takes),
         (
             "fair: Off",
-            "`Off` is in a `fair` line, so it cannot be `(unfair)` as well",
+            "`Off` is `(unfair)` in line 5, so it cannot be in a `fair` line",
         ),
         (
             "fair: On",
-            "`On` is in a `fair` line, so it cannot be `(strongly fair)` as well",
+            "`On` is `(strongly fair)` in line 7, so it cannot be in a `fair` line",
         ),
         (
             "fair: A[1].Up",
-            "`Up` is in a `fair` line, so it cannot be `(strongly fair)` as well",
+            "`Up` is `(strongly fair)` in line 14, so it cannot be in a `fair` line",
         ),
         (
             "fair: B.Up",
@@ -368,8 +404,8 @@ fn mistakes() {
         ),
         ("fair: A[3].Down", "`A` has copies 1 to 2, not 3"),
         (
-            "fair for each a in None: a.Down",
-            "`for each` has no values here",
+            "fair for each a in None: a.Up",
+            "`for each` has no values here, so it is not clear whose `Up` this is",
         ),
         (
             "fair for each a in x: A[a].Down",

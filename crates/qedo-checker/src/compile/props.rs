@@ -1,9 +1,10 @@
 //! Properties (`expect`, `scenario`) and monitors.
 
-use super::expr::{is_enabled, ENABLED_MESSAGE};
-use super::{Compiler, Cx, G};
+use super::expr::{copies_of, is_enabled, ENABLED_MESSAGE};
+use super::{BindKind, Compiler, Cx, G};
+use crate::infer;
 use crate::ir::*;
-use crate::value::Value;
+use crate::value::{Sym, Value};
 use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, SeqKind, UnaryOp};
 use qedo_core::Span;
 
@@ -339,7 +340,7 @@ impl Compiler<'_> {
                     for (n, v) in binding {
                         cx.bind_value(n, v.clone());
                     }
-                    if let Some(step) = self.promised_step(&mut cx, action, name) {
+                    if let Some(step) = self.promised_step(&mut cx, action, name, true) {
                         named.push((step, action.span));
                         steps.push(step);
                     }
@@ -379,55 +380,44 @@ impl Compiler<'_> {
     }
 
     /// A `fair` line whose `for each` has no values, as can happen at the
-    /// smallest of the checked sizes. It still names its actions.
+    /// smallest of the checked sizes. It still names its actions, and the kinds
+    /// of the values say whose they are.
     fn promise_nothing(
         &mut self,
         steps: &ast::Expr,
         actions: &[(&ast::Expr, &ast::Ident)],
         named: &mut Vec<(PromisedStep, Span)>,
     ) {
-        // The values without `where` are of the same kind.
-        let mut all = steps.clone();
-        let mut inner = &mut all;
-        while let ExprKind::Quantifier { filter, body, .. } = &mut inner.kind {
-            *filter = None;
+        let mut cx = Cx::constant();
+        cx.asks = true;
+        let mut inner = steps;
+        while let ExprKind::Quantifier {
+            names,
+            domain,
+            body,
+            ..
+        } = &inner.kind
+        {
+            let domain = self.members(&mut cx, domain);
+            let names = names.iter();
+            let names: Vec<Local> = names.map(|n| cx.local(&n.name, BindKind::Scoped)).collect();
+            cx.go_through(&names, self.ty_of(&cx, &domain));
             inner = body;
         }
-        let Some((bindings, _)) = self.bindings(&all) else {
-            return;
-        };
         for (action, name) in actions {
-            let mut action = (*action).clone();
-            if let ExprKind::Field { base, .. } = &mut action.kind {
-                let actor = match &base.kind {
-                    ExprKind::Index { base, .. } => base,
-                    _ => &*base,
-                };
-                let is_actor = matches!(&actor.kind, ExprKind::Name(n)
-                    if matches!(self.globals.get(&n.name), Some(G::Actor(_))));
-                if is_actor {
-                    // `Kid[i].Up` is about `Kid.Up`, whatever `i` is.
-                    *base = actor.clone();
-                } else if bindings.is_empty() {
-                    self.error(steps.span, "`for each` has no values here");
-                    return;
-                }
-            }
-            let mut cx = Cx::constant();
-            cx.asks = true;
-            for (n, v) in bindings.first().into_iter().flatten() {
-                cx.bind_value(n, v.clone());
-            }
-            let step = self.promised_step(&mut cx, &action, name);
+            let step = self.promised_step(&mut cx, action, name, false);
             named.extend(step.map(|step| (step, action.span)));
         }
     }
 
+    /// The action that a `fair` line names. Which copy it is of is only known
+    /// if the names of `for each` have `values`.
     fn promised_step(
         &mut self,
         cx: &mut Cx,
         action: &ast::Expr,
         name: &ast::Ident,
+        values: bool,
     ) -> Option<PromisedStep> {
         let is_name = matches!(action.kind, ExprKind::Name(_));
         if is_name && !matches!(self.globals.get(&name.name), Some(G::Action)) {
@@ -447,6 +437,22 @@ impl Compiler<'_> {
         let who = match who {
             Who::Top => None,
             Who::AnyCopy(actor) | Who::Bind(actor, _) => Some((actor, None)),
+            Who::Expr(e) if !values => {
+                let ty = infer::wide_ty_of(&self.m, &e, &|l| cx.local_tys.get(&l).cloned());
+                let actor = ty.and_then(copies_of);
+                let actor = actor.or_else(|| self.only_actor_with(event));
+                let Some(actor) = actor else {
+                    let action = &name.name;
+                    let why = "`for each` has no values here";
+                    self.error_help(
+                        e.span,
+                        format!("{why}, so it is not clear whose `{action}` this is"),
+                        "name the actor, like `for each p in Phil where p in hungry`",
+                    );
+                    return None;
+                };
+                Some((actor, None))
+            }
             Who::Expr(e) => match self.eval_const(&e, cx.frame as usize)? {
                 Value::Actor(actor, copy) => Some((actor, Some(copy))),
                 other => {
@@ -469,6 +475,16 @@ impl Compiler<'_> {
             return None;
         }
         Some(step)
+    }
+
+    /// The actor that has an action called `name`, if there is only one.
+    fn only_actor_with(&self, name: Sym) -> Option<u32> {
+        let mut actors = (0..self.m.actors.len() as u32).filter(|&actor| {
+            let who = Some((actor, None));
+            let step = PromisedStep { who, name };
+            self.m.units.iter().any(|unit| step.is(unit))
+        });
+        actors.next().filter(|_| actors.next().is_none())
     }
 
     /// Reports an action in a `fair` line whose own fairness is written too.
@@ -501,10 +517,10 @@ impl Compiler<'_> {
         let mut own = action.into_iter().flat_map(|a| &a.modifiers);
         let own = own.find(|m| m.text().ends_with("fair"));
         if let Some(own) = own {
-            let (at, text) = (own.span, own.text());
+            let (place, text) = (self.line_of(own.span), own.text());
             self.error_help(
-                at,
-                format!("`{name}` is in a `fair` line, so it cannot be `({text})` as well"),
+                span,
+                format!("`{name}` is `({text})` in {place}, so it cannot be in a `fair` line"),
                 "the `fair` lines say all that is promised about an action that they name",
             );
         }

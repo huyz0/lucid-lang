@@ -389,7 +389,7 @@ impl Compiler<'_> {
     }
 
     /// An expression whose value is only used as a collection without an order.
-    fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
+    pub(super) fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
         if let ExprKind::Unary {
             op: UnaryOp::Was,
             operand,
@@ -1413,7 +1413,7 @@ fn may_vary(t: &Ty) -> bool {
 }
 
 /// The actor of which all values of a type are copies.
-fn copies_of(t: Ty) -> Option<u32> {
+pub(super) fn copies_of(t: Ty) -> Option<u32> {
     match t {
         Ty::Actor { actor, .. } => Some(actor),
         Ty::OneOf(s) => {

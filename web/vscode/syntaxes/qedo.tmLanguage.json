@@ -34,7 +34,7 @@
     },
     {
       "name": "keyword.declaration.qedo",
-      "match": "^(?:strongly )?fair(?=\\s*:|\\s+for\\b)"
+      "match": "^(?:strongly[ \\t]+)?fair(?=\\s*:|\\s+for\\b)"
     },
     {
       "name": "keyword.declaration.qedo",

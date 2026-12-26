@@ -7,7 +7,7 @@ Prism.languages.qedo = {
   string: /"(?:\\.|[^"\\\n])*"?/,
   // Only at the start of a line: elsewhere it can be a name.
   "fair-line": {
-    pattern: /^(?:strongly )?fair(?=\s*:|\s+for\b)/m,
+    pattern: /^(?:strongly[ \t]+)?fair(?=\s*:|\s+for\b)/m,
     alias: "keyword",
   },
   keyword:

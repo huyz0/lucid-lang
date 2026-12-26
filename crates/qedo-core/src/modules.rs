@@ -1115,8 +1115,8 @@ impl<'n> Names<'n> {
             ItemKind::Expect { formula: e, .. }
             | ItemKind::Scenario { pattern: e, .. }
             | ItemKind::DoneWhen(e)
-            | ItemKind::Assume(e) => self.expr(e),
-            ItemKind::Fair { steps, .. } => self.promise(steps),
+            | ItemKind::Assume(e)
+            | ItemKind::Fair { steps: e, .. } => self.expr(e),
             ItemKind::Type { def, .. } => match def {
                 TypeDef::Alias(t) => self.ty(t),
                 TypeDef::Record(fields) => self.fields(fields),
@@ -1483,37 +1483,6 @@ impl<'n> Names<'n> {
             }
             ExprKind::Name(n) => self.outside(n),
             _ => self.expr(e),
-        }
-    }
-
-    /// The actions of a `fair` line.
-    fn promise(&mut self, e: &mut Expr) {
-        match &mut e.kind {
-            ExprKind::Quantifier {
-                names,
-                domain,
-                filter,
-                body,
-                ..
-            } => {
-                self.expr(domain);
-                self.within(|s| {
-                    s.bind_all(names);
-                    if let Some(e) = filter {
-                        s.expr(e);
-                    }
-                    s.promise(body);
-                });
-            }
-            ExprKind::Binary { lhs, rhs, .. } => {
-                self.promise(lhs);
-                self.promise(rhs);
-            }
-            _ => {
-                let binds = std::mem::replace(&mut self.binds, false);
-                self.event(e);
-                self.binds = binds;
-            }
         }
     }
 

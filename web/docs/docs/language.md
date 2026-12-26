@@ -59,6 +59,7 @@ These are all the parts that a file can have:
 | who does it                     | `actor`                         | [Actors and processes](language/actors.md)                             |
 | how they send messages          | `channel`                       | [Messages, faults and time](messaging.md)                    |
 | what must be true               | `expect`, `scenario`, `monitor` | [Rules](properties.md) and [events, scenarios and monitors](events.md) |
+| what must not wait forever      | `fair`, `strongly fair`         | [Only real changes count](properties.md#fair-lines)                    |
 | where it may end                | `done when`                     | [Deadlock](properties.md#deadlock-and-termination)                     |
 | what to try                     | `check`                         | [The check block](checking.md#the-check-block)               |
 | how to draw it                  | `view`                          | [Views and colours](views.md)                                |

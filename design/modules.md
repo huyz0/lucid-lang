@@ -35,6 +35,7 @@ first.
 | `const`, `type`, `var`, `def`, `channel` | The same, under the new name |
 | `action`, `actor` | They take steps in your model too |
 | `expect`, `monitor` | They must hold in your model too, with the module's name in parentheses |
+| `fair:` | Promises the same in your model |
 | `assume` | Limits your model too |
 | `expect … possible`, `scenario`, `done when`, `check`, `view` | Left out, since they are about the module alone |
 
