@@ -65,7 +65,7 @@ pub(crate) fn unforced(
 }
 
 /// `Kitchen.on Order`, with its line if another handler has the same name.
-fn name(m: &Model, unit: &Unit) -> String {
+pub(crate) fn name(m: &Model, unit: &Unit) -> String {
     let equal = m.units.iter().filter(|other| other.name == unit.name);
     let place = match unit.kind {
         UnitKind::Program { prog, .. } if equal.count() > 1 => {

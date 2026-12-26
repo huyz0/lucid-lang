@@ -582,7 +582,7 @@ Looked at 26 states and 30 steps, and skipped orders of steps that cannot matter
     let model = qedo_checker::compile::compile(&src, &parsed.model)
         .unwrap()
         .remove(0);
-    let (shown, _) = qedo_checker::report::run_interactive(model);
+    let (shown, _) = qedo_checker::report::run_interactive(model, &mut 0);
     assert!(!shown.skipped_orders);
     let why = "because every step is kept to show the whole graph.";
     assert!(render(&shown).contains(why), "{}", render(&shown));

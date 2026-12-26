@@ -1,6 +1,8 @@
 Checking "Hour clock"
   ✓ "the clock always ticks again" holds
+      relies on fairness: Tick happens some day if it stays possible
   ✓ "every hour comes again" holds
+      relies on fairness: Tick happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 12 reachable states.

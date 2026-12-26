@@ -5,6 +5,7 @@ Checking "Reachable nodes"
   ✓ "marked and still to come" holds
   ✓ "it marks what can be reached" holds
   ✓ "it ends" holds
+      relies on fairness: Step happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 8 properties hold in all 44 reachable states.

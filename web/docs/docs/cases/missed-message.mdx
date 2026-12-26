@@ -162,6 +162,7 @@ expect "every message shows up": eventually always App.shown == {1, 2}
 
 ```text
 ✓ "every message shows up" holds
+    relies on fairness: Write, App process and App.on n happen some day if they stay possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

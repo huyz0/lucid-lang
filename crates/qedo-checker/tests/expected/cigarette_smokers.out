@@ -1,6 +1,7 @@
 Checking "Cigarette smokers"
   ✓ "at most one smoker" holds
   ✓ "the table is always cleared" holds
+      relies on fairness: Smoker.Take happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 7 reachable states.

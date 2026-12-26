@@ -8,6 +8,7 @@ Checking "Fairness"
     5. Toggle (back to step 3; repeats forever)
       WeakA could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "strong is enough" holds
+      relies on fairness: StrongB happens some day if it is possible again and again, and Toggle happens some day if it stays possible
   ✗ "unfair may never run" fails after 5 steps (a run that repeats forever):
     0. initial state: flag = false, a = 0, b = 0, c = 0
     1. Toggle: flag = true

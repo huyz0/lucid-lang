@@ -1,6 +1,7 @@
 Checking "Prisoners"
   ✓ "no false announcement" holds
   ✓ "eventually announced" holds
+      relies on fairness: Prisoner.Visit happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 124 reachable states.

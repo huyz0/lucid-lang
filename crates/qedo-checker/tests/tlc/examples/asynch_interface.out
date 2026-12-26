@@ -1,6 +1,7 @@
 Checking "Asynchronous interface"
   ✓ "a value waits until it is received" holds
   ✓ "each value is received" holds
+      relies on fairness: Receive happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 12 reachable states.

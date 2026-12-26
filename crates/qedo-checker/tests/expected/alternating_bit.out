@@ -1,6 +1,7 @@
 Checking "Alternating bit"
   ✓ "delivered in order" holds
   ✓ "progress" holds
+      relies on fairness: Sender.on Ack and Receiver.on Data happen some day if they are possible again and again, and Sender.Transmit happens some day if it stays possible
   ✓ "scenario: a lost message is resent" holds; it is reached in 4 steps:
     0. initial state: Sender.bit = 0, Sender.item = 0, Receiver.expected = 0, Receiver.delivered = [], to_receiver = [], to_sender = []
     1. Sender.Transmit, sent Data(bit: 0, item: 0): to_receiver = [Data(bit: 0, item: 0)]

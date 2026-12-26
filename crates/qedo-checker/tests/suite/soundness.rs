@@ -177,7 +177,7 @@ expect \"false\": never true
     // So does a run that keeps the graph for exploring.
     let parsed = qedo_core::parse(src);
     let mut models = qedo_checker::compile::compile(src, &parsed.model).unwrap();
-    let (r, graph) = qedo_checker::report::run_interactive(models.remove(0));
+    let (r, graph) = qedo_checker::report::run_interactive(models.remove(0), &mut 0);
     assert_eq!(r.error.as_deref(), Some(why));
     assert!(graph.is_none());
     // A sweep may rule out some combinations, but not all of them.

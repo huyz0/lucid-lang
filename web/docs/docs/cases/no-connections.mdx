@@ -85,6 +85,7 @@ expect "every request gets an answer": eventually (all r in Request: r is done)
 
 ```text
 ✓ "every request gets an answer" holds
+    relies on fairness: Request process happens some day if it stays possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

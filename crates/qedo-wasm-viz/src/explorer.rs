@@ -237,7 +237,9 @@ impl Explorer {
             Ok(m) => m,
             Err(e) => return json::editor_errors(src, &e),
         };
-        (self.reports, self.graphs) = models.into_iter().map(report::run_interactive).unzip();
+        let mut left = report::EFFORT;
+        let check = |m| report::run_interactive(m, &mut left);
+        (self.reports, self.graphs) = models.into_iter().map(check).unzip();
         json::editor_document(src, &self.reports)
     }
 

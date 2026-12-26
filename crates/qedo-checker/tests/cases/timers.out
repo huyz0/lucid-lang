@@ -1,5 +1,6 @@
 Checking "Timers"
   ✓ "fires twice" holds
+      relies on fairness: Node process happens some day if it stays possible
   ✓ "not before time" holds
   ✓ no runtime errors
   ✓ no deadlock

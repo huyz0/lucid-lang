@@ -2,6 +2,7 @@ Checking "Termination detection"
   ✓ "a detected end is an end" holds
   ✓ "it stays at rest" holds
   ✓ "the end is detected" holds
+      relies on fairness: Detect happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 4,097 reachable states.

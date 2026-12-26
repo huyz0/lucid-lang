@@ -11,6 +11,8 @@ use crate::explore::{holds, Exploration, Graph, Trace, TraceStep, Verdict, STAY_
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::unforced::unforced;
+use crate::value::Value;
+use qedo_core::ast::BinaryOp;
 use std::collections::{BTreeSet, VecDeque};
 
 /// A formula in negation normal form, stored in an arena.
@@ -297,17 +299,26 @@ impl ProductRow {
 const STAY: u32 = 0xFFFF_FFFE;
 
 /// Whether a run may stay in state `s` forever although steps are possible:
-/// no fair unit is enabled there.
-fn may_stay(m: &Model, g: &Graph, s: u32) -> bool {
+/// as `stay` says.
+fn may_stay(m: &Model, stay: &Stay, g: &Graph, s: u32) -> bool {
     let out = g.out(s);
     if out.is_empty() || out.iter().any(|e| e.unit == STUTTER) {
         return false;
     }
-    let mut units = out
-        .iter()
-        .map(|e| e.unit)
-        .chain(g.cut_units(s).map(|cut| cut.0));
-    units.all(|u| m.units[u as usize].fairness == Fairness::Unfair)
+    let cut = g.cut_units(s).map(|cut| cut.0);
+    let mut units = out.iter().map(|e| e.unit).chain(cut);
+    matches!(stay, Stay::Anywhere(_))
+        || units.all(|u| m.units[u as usize].fairness == Fairness::Unfair)
+}
+
+/// Where the runs of a product may stay.
+enum Stay<'a> {
+    /// Where nothing fair is possible.
+    Fair,
+    /// Everywhere. The search for a fair cycle finds out whether it is fair to
+    /// stay, so one product will do for every fairness. To build it takes from
+    /// this number, and ends early when that is 0.
+    Anywhere(&'a mut u64),
 }
 
 /// The product of the state graph and an automaton.
@@ -368,6 +379,7 @@ fn letters(atoms: &[E], conds: &[Option<usize>]) -> Letters {
 
 fn build_product(
     m: &Model,
+    mut stay: Stay,
     ex: &Exploration,
     b: &Buchi,
     frame: usize,
@@ -387,15 +399,21 @@ fn build_product(
         parent: vec![],
         init_count: 0,
     };
-    // Atoms are evaluated once per edge (letters are read on edges).
+    // Atoms are evaluated once per edge (letters are read on edges). Those that
+    // look only at the state `id`, which is `s`, were evaluated before.
     let eval_mask = |prev: &[crate::value::Value],
                      s: &[crate::value::Value],
+                     id: u32,
                      ev: u32|
      -> Result<u64, EvalError> {
         let (events, progress) = &g.events[ev as usize];
         let mut mask = 0u64;
         for (i, a) in b.atoms.iter().enumerate() {
-            if holds(m, a, frame, prev, s, events, *progress)? {
+            let bit = match conds[i] {
+                None => holds(m, a, frame, prev, s, events, *progress)?,
+                Some(c) => ex.conds.value(c, id).map_err(Clone::clone)?,
+            };
+            if bit {
                 mask |= 1 << i;
             }
         }
@@ -437,20 +455,10 @@ fn build_product(
         let mut masks = Vec::with_capacity(g.out(s as u32).len());
         for e in g.out(s as u32) {
             let to = g.state(e.to);
-            let (events, progress) = &g.events[e.ev as usize];
-            let mut mask = 0u64;
-            for (i, a) in b.atoms.iter().enumerate() {
-                let bit = match conds[i] {
-                    None => holds(m, a, frame, &from, &to, events, *progress),
-                    Some(c) => ex.conds.value(c, e.to).map_err(Clone::clone),
-                };
-                match bit {
-                    Ok(true) => mask |= 1 << i,
-                    Ok(false) => {}
-                    Err(err) => return (masks, Some(err)),
-                }
+            match eval_mask(&from, &to, e.to, e.ev) {
+                Ok(mask) => masks.push(mask),
+                Err(err) => return (masks, Some(err)),
             }
-            masks.push(mask);
         }
         (masks, None)
     });
@@ -466,10 +474,21 @@ fn build_product(
         }
         edge_mask.resize(g.edge_start[s + 1] as usize, 0);
     }
+    // The same for staying, if that is looked at in every state.
+    let mut count = 0;
+    if cache_masks {
+        if let Stay::Anywhere(_) = stay {
+            count = g.states.len();
+        }
+    }
+    let stay_mask = crate::explore::par_map(workers, count, 64, |s| {
+        let st = g.state(s as u32);
+        eval_mask(&st, &st, s as u32, STAY_EVENTS)
+    });
     let init_nodes = successors_of(INIT);
     for &s in &g.init {
         let st = g.state(s);
-        let mask = eval_mask(&st, &st, 0)?;
+        let mask = eval_mask(&st, &st, s, 0)?;
         for &q in &init_nodes {
             let id = p.nodes.len() as u32;
             if letter_ok(b, q, mask) && index[q as usize].intern(s, id, g.states.len()) == id {
@@ -517,10 +536,12 @@ fn build_product(
             }
         }
         // Staying counts as progress, so it never breaks a progress rule.
-        if source != Letters::Progress && (stays || may_stay(m, g, s)) {
-            let mask = if cache_masks {
+        if source != Letters::Progress && (stays || may_stay(m, &stay, g, s)) {
+            let mask = if let Some(mask) = stay_mask.get(s as usize) {
+                mask.clone()?
+            } else if cache_masks {
                 let st = g.state(s);
-                eval_mask(&st, &st, STAY_EVENTS)?
+                eval_mask(&st, &st, s, STAY_EVENTS)?
             } else {
                 state_mask(s)?
             };
@@ -535,6 +556,13 @@ fn build_product(
                     p.parent.push((id, STAY));
                 }
                 p.succ.push((t, STAY));
+            }
+        }
+        if let Stay::Anywhere(left) = &mut stay {
+            let steps = p.succ.len() - p.succ_start[id as usize] as usize;
+            **left = left.saturating_sub(BUILD * (1 + steps as u64));
+            if **left == 0 {
+                break;
             }
         }
     }
@@ -656,6 +684,15 @@ struct Scratch {
     in_comp: Vec<bool>,
 }
 
+impl Scratch {
+    fn new(p: &Product) -> Scratch {
+        Scratch {
+            pos: Vec::new(),
+            in_comp: vec![false; p.nodes.len()],
+        }
+    }
+}
+
 /// What a fair accepting cycle must visit.
 struct Need {
     accept: Vec<usize>,
@@ -665,16 +702,32 @@ struct Need {
     disabled_at: Vec<u32>,
 }
 
-/// Looks for a fair accepting component among `alive` nodes.
+/// What it takes to look at the nodes of `subset`, or at all, once: their steps
+/// and, 8 at a time, the units that are possible there.
+fn effort(p: &Product, subset: Option<&[u32]>, units: usize) -> u64 {
+    let (nodes, steps) = match subset {
+        Some(nodes) => (nodes.len(), nodes.iter().map(|&x| p.out(x).len()).sum()),
+        None => (p.nodes.len(), p.succ.len()),
+    };
+    steps as u64 + nodes as u64 * (1 + units as u64 / 8)
+}
+
+/// Looks for a fair accepting component among the nodes of `subset`, or all.
+/// Takes the [`effort`] from `left`, and gives up when that is 0.
 fn fair_component(
-    m: &Model,
+    fair: &[Fairness],
     g: &Graph,
     b: &Buchi,
     p: &Product,
     subset: Option<&[u32]>,
     scratch: &mut Scratch,
+    left: &mut u64,
 ) -> Option<(Vec<u32>, Need)> {
-    let units = m.units.len();
+    let units = fair.len();
+    *left = left.saturating_sub(effort(p, subset, units));
+    if *left == 0 {
+        return None;
+    }
     for comp in sccs(p, subset, &mut scratch.pos) {
         // Acceptance: every set meets the component.
         let accept_ok = b
@@ -714,27 +767,26 @@ fn fair_component(
                 somewhere[u] |= en[u];
             }
         }
-        let weak_bad =
-            (0..units).any(|u| m.units[u].fairness == Fairness::Weak && everywhere[u] && !taken[u]);
+        let weak_bad = (0..units).any(|u| fair[u] == Fairness::Weak && everywhere[u] && !taken[u]);
         if weak_bad {
             continue;
         }
         let strong_bad: Vec<usize> = (0..units)
-            .filter(|&u| m.units[u].fairness == Fairness::Strong && somewhere[u] && !taken[u])
+            .filter(|&u| fair[u] == Fairness::Strong && somewhere[u] && !taken[u])
             .collect();
         if strong_bad.is_empty() {
             let need = Need {
                 accept: (0..b.accept.len()).collect(),
                 take: (0..units as u32)
                     .filter(|&u| {
-                        let f = m.units[u as usize].fairness;
+                        let f = fair[u as usize];
                         (f == Fairness::Weak && everywhere[u as usize])
                             || (f == Fairness::Strong && somewhere[u as usize])
                     })
                     .collect(),
                 disabled_at: (0..units as u32)
                     .filter(|&u| {
-                        m.units[u as usize].fairness == Fairness::Weak
+                        fair[u as usize] == Fairness::Weak
                             && !everywhere[u as usize]
                             && somewhere[u as usize]
                     })
@@ -753,7 +805,7 @@ fn fair_component(
             })
             .collect();
         sub.sort_unstable();
-        if let Some(found) = fair_component(m, g, b, p, Some(&sub), scratch) {
+        if let Some(found) = fair_component(fair, g, b, p, Some(&sub), scratch, left) {
             return Some(found);
         }
     }
@@ -798,32 +850,31 @@ fn path_within(
     None
 }
 
-/// Checks one temporal formula. `frame` is the number of locals its atoms use.
+/// Checks one temporal formula, given the automaton of the runs that violate it
+/// (see [`negated_automaton`]). `frame` is the number of locals its atoms use.
 /// `workers` threads evaluate the conditions.
 pub fn check_ltl(
     m: &Model,
     ex: &Exploration,
-    f: &Formula,
+    b: &Buchi,
     frame: usize,
     workers: usize,
     key: (usize, usize),
 ) -> Verdict {
     let g = &ex.graph;
-    let b = negated_automaton(f);
     if b.atoms.len() > 63 {
         return Verdict::Unknown("this formula has too many conditions (at most 63)".into());
     }
-    let p = match build_product(m, ex, &b, frame, workers, &ex.conds.of[&key]) {
+    let p = match build_product(m, Stay::Fair, ex, b, frame, workers, &ex.conds.of[&key]) {
         Ok(p) => p,
         Err(e) => {
             return Verdict::Unknown(format!("a condition could not be evaluated: {}", e.message))
         }
     };
-    let mut scratch = Scratch {
-        pos: Vec::new(),
-        in_comp: vec![false; p.nodes.len()],
-    };
-    let Some((comp, need)) = fair_component(m, g, &b, &p, None, &mut scratch) else {
+    let mut scratch = Scratch::new(&p);
+    let fair: Vec<Fairness> = m.units.iter().map(|unit| unit.fairness).collect();
+    let mut left = u64::MAX;
+    let Some((comp, need)) = fair_component(&fair, g, b, &p, None, &mut scratch, &mut left) else {
         return Verdict::Holds;
     };
     let mut in_comp = scratch.in_comp;
@@ -951,9 +1002,198 @@ pub fn check_ltl(
     })
 }
 
+/// What [`check_ltl`] takes for a formula: automaton, frame and key.
+pub(crate) type Rule<'a> = (&'a Buchi, usize, (usize, usize));
+
+/// What it takes to build a product, for each node and step, and to evaluate a
+/// very simple condition that needs both ends of a step (see [`effort`]).
+const BUILD: u64 = 4;
+const EVALUATE: u64 = 100;
+
+/// What it takes to evaluate the conditions of some automata in a graph of this
+/// `size`, and for all: also to build each product and to search it once for
+/// each group. An automaton has a number of nodes, and the [`cost`] of each of
+/// its conditions that needs both ends of a step. The rest can take more.
+fn estimate(size: u64, automata: &[(u64, Vec<u64>)], groups: u64) -> (u64, u64) {
+    let (mut conditions, mut rest) = (0u64, 0);
+    for (nodes, costs) in automata {
+        for &cost in costs {
+            conditions = conditions.saturating_add(size.saturating_mul(cost));
+        }
+        rest += size * nodes * (BUILD + groups);
+    }
+    (conditions, conditions.saturating_add(rest))
+}
+
+/// How many values a set in the text has, such as `1..3`.
+fn items(set: &E) -> Option<u64> {
+    match &set.k {
+        K::Lit(Value::Set(items)) => Some(items.len() as u64),
+        K::Binary(BinaryOp::Range, a, b) => match (&a.k, &b.k) {
+            (K::Lit(Value::Int(a)), K::Lit(Value::Int(b))) => {
+                Some(b.saturating_sub(*a).saturating_add(1).max(0) as u64)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// What it takes at most to evaluate a condition (see [`effort`]). `None` if it
+/// is not clear from the text, because it goes through a set that depends on
+/// the state, for example.
+fn cost(condition: &E) -> Option<u64> {
+    let mut parts = 0u64;
+    // As if each set was gone through inside of all the others.
+    let mut times = Some(1u64);
+    crate::visit::walk(condition, &mut |e| {
+        parts += 1;
+        let (domain, binds) = match &e.k {
+            K::Quant { domain, binds, .. } | K::Comprehension { domain, binds, .. } => {
+                (domain, binds)
+            }
+            K::Binary(BinaryOp::Range, ..) => {
+                parts = parts.saturating_add(items(e).unwrap_or(0));
+                times = times.filter(|_| items(e).is_some());
+                return;
+            }
+            K::Fold { .. } | K::Call(..) | K::Enabled(_) | K::Builtin(..) => {
+                times = None;
+                return;
+            }
+            _ => return,
+        };
+        let all = items(domain).map(|items| items.saturating_pow(binds.len() as u32));
+        times = times.zip(all).map(|(a, b)| a.saturating_mul(b));
+    });
+    times.map(|times| parts.saturating_mul(times).saturating_add(EVALUATE))
+}
+
+/// The fairness of each unit without which some of `rules`, which all hold,
+/// would fail: each of `groups` in turn gets as little as possible. The others
+/// keep theirs. Takes the steps that it looks at from `left`, and is `None` if
+/// there are more, or if it is not clear how long a condition takes that needs
+/// both ends of a step: it is evaluated again, also where the check did not
+/// need it.
+pub(crate) fn needed_fairness(
+    m: &Model,
+    ex: &Exploration,
+    rules: &[Rule<'_>],
+    groups: &[Vec<usize>],
+    workers: usize,
+    left: &mut u64,
+) -> Option<Vec<Fairness>> {
+    let g = &ex.graph;
+    let size = g.states.len() + g.edges.len();
+    // What is too much is not even started.
+    let mut automata = Vec::new();
+    for (b, _, key) in rules {
+        let conds = &ex.conds.of[key];
+        let costs: Option<Vec<u64>> = match letters(&b.atoms, conds) {
+            Letters::Progress => Some(vec![]),
+            _ => {
+                let atoms = b.atoms.iter().zip(conds);
+                let again = atoms.filter(|(_, cond)| cond.is_none());
+                again.map(|(atom, _)| cost(atom)).collect()
+            }
+        };
+        automata.push((b.nodes.len() as u64, costs?));
+    }
+    let (conditions, all) = estimate(size as u64, &automata, groups.len() as u64);
+    left.checked_sub(all)?;
+    *left -= conditions;
+    let mut all = Vec::new();
+    for &(b, frame, key) in rules {
+        let conds = &ex.conds.of[&key];
+        let p = build_product(m, Stay::Anywhere(left), ex, b, frame, workers, conds).ok()?;
+        let scratch = Scratch::new(&p);
+        all.push((b, p, scratch));
+    }
+    // `None` if nothing is left.
+    let mut hold = |fair: &[Fairness]| {
+        let found = all
+            .iter_mut()
+            .any(|(b, p, scratch)| fair_component(fair, g, b, p, None, scratch, left).is_some());
+        (*left != 0).then_some(!found)
+    };
+    let mut fair: Vec<Fairness> = m.units.iter().map(|unit| unit.fairness).collect();
+    for group in groups {
+        for less in [Fairness::Unfair, Fairness::Weak] {
+            let mut with = fair.clone();
+            for &u in group {
+                with[u] = less;
+            }
+            if with == fair {
+                break;
+            }
+            if hold(&with)? {
+                fair = with;
+                break;
+            }
+        }
+    }
+    Some(fair)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_estimate_adds_up_the_automata() {
+        assert_eq!(estimate(10, &[(3, vec![])], 5), (0, 30 * 9));
+        let two = [(3, vec![]), (2, vec![100, 7])];
+        assert_eq!(estimate(10, &two, 5), (1070, 1070 + 50 * 9));
+        assert_eq!(estimate(10, &[(1, vec![u64::MAX])], 5).1, u64::MAX);
+    }
+
+    #[test]
+    fn a_condition_costs_as_much_as_it_goes_through() {
+        let of = |condition: &str| {
+            let src = format!(
+                "const Few = {{1, 2, 3}}\nvar x: 0..2 = 0\ndef two() = 2\naction Up:\n    \
+                 x = 1\nexpect \"r\": eventually ({condition})\n"
+            );
+            let parsed = qedo_core::parse(&src).model;
+            let m = crate::compile::compile(&src, &parsed).unwrap().remove(0);
+            let Check::Ltl(f) = &m.properties[0].instances[0].check else {
+                panic!("a temporal rule");
+            };
+            cost(&negated_automaton(f).atoms[0])
+        };
+        assert_eq!(of("x != was x"), Some(100 + 4));
+        assert_eq!(of("some i in Few: i == was x"), Some(100 + 6 * 3));
+        assert_eq!(of("some i, j in Few: i == j + was x"), Some(100 + 8 * 9));
+        let nested = "some i in Few: some j in Few: i == j + was x";
+        assert_eq!(of(nested), Some(100 + 10 * 9));
+        // The range has 3 parts, and 5 values.
+        let range = "some i in 2..6: i == was x";
+        assert_eq!(of(range), Some(100 + (8 + 5) * 5));
+        assert_eq!(of("was x in 2..1"), Some(100 + 6));
+        for unclear in [
+            "some i in 0..x: i == was x",
+            "some i in {x, 1}: i == was x",
+            "was x == two()",
+            "was x == max(x, 1)",
+        ] {
+            assert_eq!(of(unclear), None);
+        }
+    }
+
+    #[test]
+    fn effort_counts_nodes_steps_and_units() {
+        // Three steps of node 0, none of node 1, two of node 2.
+        let p = Product {
+            nodes: vec![(0, 0), (1, 0), (2, 0)],
+            succ: vec![(0, 0), (1, 1), (2, 2), (0, 3), (2, 4)],
+            succ_start: vec![0, 3, 3, 5],
+            parent: vec![],
+            init_count: 1,
+        };
+        assert_eq!(effort(&p, None, 7), 5 + 3);
+        assert_eq!(effort(&p, None, 24), 5 + 3 * 4);
+        assert_eq!(effort(&p, Some(&[1, 2]), 16), 2 + 2 * 3);
+    }
 
     #[test]
     fn only_mixed_or_other_step_atoms_need_cached_masks() {

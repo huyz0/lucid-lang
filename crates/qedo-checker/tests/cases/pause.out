@@ -46,6 +46,7 @@ Checking "Pauses"
     7. Tick (back to step 5; repeats forever)
       Paused.Run could happen while this repeats, but Paused `may pause`, so nothing forces it
   ✓ "other actors keep going" holds
+      relies on fairness: Steady process happens some day if it stays possible
   ✓ "it can still run" holds; it is reached in 7 steps:
     0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
     1. Paused ran step start: stepped = true, Paused is done

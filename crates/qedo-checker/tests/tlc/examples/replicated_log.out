@@ -1,6 +1,7 @@
 Checking "Replicated log"
   ✓ "nobody runs ahead of the log" holds
   ✓ "all nodes catch up" holds
+      relies on fairness: Node.Execute happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 1,363 reachable states.

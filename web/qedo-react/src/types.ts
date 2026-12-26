@@ -151,6 +151,11 @@ export interface Result {
   binding: string;
   verdict: Verdict;
   reason: string | null;
+  /**
+   * For a rule about whole runs that holds: the fairness that it relies on,
+   * such as `Bake happens some day if it stays possible`.
+   */
+  relies?: string;
   trace: Trace | null;
 }
 

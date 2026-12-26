@@ -539,7 +539,12 @@ done when ana == school
 expect "she gets to school": eventually ana == school
 ```
 
-Now the rule holds.
+Now the rule holds:
+
+```text
+✓ "she gets to school" holds
+    relies on fairness: TakeTheBus happens some day if it is possible again and again, and ComeIn happens some day if it stays possible
+```
 
 You need this when somebody else can take the chance away, such as another kid who takes the only spoon first. **Watch out:** use it only if it is true in the real world. A strong promise makes a rule hold, but it doesn’t make your program do it.
 
@@ -553,7 +558,21 @@ Each of these has a promise of its own:
 
 A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter, of a `pick` or in a message has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
 
-If such a rule fails, look at the lines with `could happen while this repeats`. If the real one would do it, change the option. If the rule holds, also ask whether the promises are true.
+If such a rule fails, look at the lines with `could happen while this repeats`. If the real one would do it, change the option.
+
+### Which promises a rule needs: `relies on fairness` {#relies}
+
+If a rule holds only because of promises, a line below it names them, as in the [last example](#strongly-fair). **Ask whether each of them is true in the real world.** In that example, the bus must really take Ana some day, and she must not stay in the garden for ever. `GoOut` is not in the line: the rule holds even if she never goes out.
+
+Qedo finds these by taking promises away, one after the other, as long as the rule still holds. So all that are named are needed together with the others. Sometimes a different set would do as well, and Qedo names only one. Copies are named once, as in `Kid.Eat`, and after three names Qedo only says how many more there are.
+
+The line never names that time goes on, or that [ignored messages](messaging.md#ignore) go away, even if the rule needs it. Nobody wrote these as a step, so they have no name.
+
+There is no such line
+
+- if the rule needs no promise, or only those without a name
+- if Qedo didn’t [look at everything](checking.md#incomplete), something [hit an error](checking.md#result-words), or `check:` has an [`ignore`](checking.md#ignore)
+- if finding out could take long. That is so if the model is large, or has many steps or many such rules, if a [`for each`](#for-each) has more than 500 values, or if a condition with `was` or `last step is` also calls something, or goes through a set that is large or depends on the state.
 
 ## Busy, but nothing gets done: livelock {#livelock}
 

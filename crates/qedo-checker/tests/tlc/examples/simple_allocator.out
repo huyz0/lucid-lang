@@ -1,8 +1,11 @@
 Checking "Simple allocator"
   ✓ "a resource has one holder" holds
   ✓ "clients return what they hold" holds
+      relies on fairness: Client.ReturnAll happens some day if it stays possible
   ✓ "clients get what they want" holds
+      relies on fairness: Client.Allocate happens some day if it is possible again and again, and Client.ReturnAll happens some day if it stays possible
   ✓ "clients are satisfied again and again" holds
+      relies on fairness: Client.Allocate happens some day if it is possible again and again, and Client.ReturnAll happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 6 properties hold in all 400 reachable states.

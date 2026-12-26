@@ -1,10 +1,12 @@
 Checking "Moving cat" (N = 5)
   ✓ "you find the cat" holds
+      relies on fairness: Night happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 3 properties hold in all 30 reachable states (N = 5).
 Checking "Moving cat" (N = 6)
   ✓ "you find the cat" holds
+      relies on fairness: Night happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 3 properties hold in all 48 reachable states (N = 6).

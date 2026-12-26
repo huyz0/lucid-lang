@@ -1,6 +1,7 @@
 Checking "Dining philosophers (ordered forks)"
   ✓ "a fork has one holder" holds
   ✓ "every hungry philosopher eats" holds
+      relies on fairness: Phil process happens some day if it is possible again and again
   ✓ "no deadlock possible" holds
   ✓ "progress: no cycle without a progress step" holds
   ✓ no runtime errors

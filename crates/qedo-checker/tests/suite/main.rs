@@ -9,6 +9,7 @@ mod export;
 mod golden;
 mod json;
 mod reduce;
+mod relies;
 mod report;
 mod runtime;
 mod skill;

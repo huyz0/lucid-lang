@@ -308,6 +308,8 @@ pub struct PropResult {
     /// The `for each` values of the instance that failed, if any.
     pub binding: String,
     pub verdict: Verdict,
+    /// For a temporal rule that holds: the fairness that it relies on.
+    pub relies: Option<String>,
 }
 
 /// Why a goal that was not reached is undecided when some states were left out.
