@@ -572,7 +572,7 @@ There is no such line
 
 - if the rule needs no promise, or only those without a name
 - if Qedo didn’t [look at everything](checking.md#incomplete), something [hit an error](checking.md#result-words), or `check:` has an [`ignore`](checking.md#ignore)
-- if finding out could take long. That is so if the model is large, or has many steps or many such rules, if a [`for each`](#for-each) has more than 500 values, or if a condition with `was` or `last step is` also calls something, or goes through a set that is large or depends on the state.
+- if finding out could take long. That is so if the model is large, or has many steps or many such rules, if there are more than 500 of them, counting each value of a [`for each`](#for-each), or if a condition with `was` or `last step is` also asks for `enabled`, or goes through a set that is large or depends on the state.
 
 ## Busy, but nothing gets done: livelock {#livelock}
 

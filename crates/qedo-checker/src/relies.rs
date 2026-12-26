@@ -106,7 +106,7 @@ mod tests {
             (134, 67, "always eventually x == 0"),
             (75, 38, "for each k in 0..1: always eventually x == k"),
             // It needs both ends of a step.
-            (40, 20, "always eventually x < was x"),
+            (39, 19, "always eventually x < was x"),
         ] {
             all(one, rule, &[true]);
             all(one + 1, rule, &[false]);

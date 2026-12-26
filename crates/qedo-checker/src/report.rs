@@ -120,8 +120,8 @@ pub(crate) const NO_START: &str =
 /// the same check always gives the same result.
 pub const EFFORT: u64 = if cfg!(test) { 12_000 } else { 50_000_000 };
 
-/// A rule with more instances gets no line about fairness: their automata take
-/// much memory.
+/// If there are more temporal rules, or values of their `for each`, none gets a
+/// line about fairness: their automata take much memory.
 const INSTANCES: usize = 500;
 
 /// Checks a compiled model.
@@ -231,7 +231,7 @@ fn run_inner(
         let v = decide(&m, &ex, inst, automaton_of, complete, inner, (pi, ii));
         // For the fairness that the rule relies on.
         match v {
-            Verdict::Holds if m.properties[pi].instances.len() <= INSTANCES => (v, automaton),
+            Verdict::Holds if products <= INSTANCES => (v, automaton),
             _ => (v, None),
         }
     });

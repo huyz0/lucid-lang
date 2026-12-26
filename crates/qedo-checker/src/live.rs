@@ -6,12 +6,12 @@
 //! accepting and fair: such a component holds a run that breaks the property
 //! while giving every fairness unit its due. The run is returned as a lasso.
 
-use crate::eval::EvalError;
+use crate::eval::{eval_const, EvalError};
 use crate::explore::{holds, Exploration, Graph, Trace, TraceStep, Verdict, STAY_EVENTS, STUTTER};
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::unforced::unforced;
-use crate::value::Value;
+use crate::value::{self, Value};
 use qedo_core::ast::BinaryOp;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -1025,48 +1025,82 @@ fn estimate(size: u64, automata: &[(u64, Vec<u64>)], groups: u64) -> (u64, u64) 
     (conditions, conditions.saturating_add(rest))
 }
 
-/// How many values a set in the text has, such as `1..3`.
-fn items(set: &E) -> Option<u64> {
-    match &set.k {
-        K::Lit(Value::Set(items)) => Some(items.len() as u64),
-        K::Binary(BinaryOp::Range, a, b) => match (&a.k, &b.k) {
-            (K::Lit(Value::Int(a)), K::Lit(Value::Int(b))) => {
-                Some(b.saturating_sub(*a).saturating_add(1).max(0) as u64)
+/// How many values a set has that does not depend on the state, such as
+/// `1..N - 1`. `None` if that is not clear at once.
+fn items(m: &Model, set: &E) -> Option<u64> {
+    // Only what is quick to evaluate: no large sets on the way.
+    let constant = |e: &E| {
+        let mut simple = true;
+        crate::visit::walk(e, &mut |e| {
+            simple &= match &e.k {
+                K::Lit(_) | K::Set(_) | K::List(_) | K::Tuple(_) | K::Neg(_) => true,
+                K::Binary(op, ..) => *op != BinaryOp::Range,
+                _ => false,
+            }
+        });
+        simple.then(|| eval_const(m, e, &mut vec![]).ok()).flatten()
+    };
+    if let K::Binary(BinaryOp::Range, first, last) = &set.k {
+        return match (constant(first)?, constant(last)?) {
+            (Value::Int(a), Value::Int(b)) => {
+                Some(b.saturating_sub(a).saturating_add(1).max(0) as u64)
             }
             _ => None,
-        },
+        };
+    }
+    match constant(set)? {
+        Value::Set(items) => Some(items.len() as u64),
+        Value::List(items) => Some(items.len() as u64),
         _ => None,
     }
 }
 
-/// What it takes at most to evaluate a condition (see [`effort`]). `None` if it
-/// is not clear from the text, because it goes through a set that depends on
-/// the state, for example.
-fn cost(condition: &E) -> Option<u64> {
-    let mut parts = 0u64;
-    // As if each set was gone through inside of all the others.
+/// So many definitions may call each other in a condition.
+const CALLS: usize = 8;
+
+/// The number of parts of a condition, with those of the definitions that it
+/// calls, and how often each is evaluated at most: as if each set was gone
+/// through inside of all the others. `None` if it is not clear from the text,
+/// because it goes through a set that depends on the state, for example.
+fn parts(m: &Model, condition: &E, calls: usize) -> Option<(u64, u64)> {
+    let mut sum = 0u64;
     let mut times = Some(1u64);
     crate::visit::walk(condition, &mut |e| {
-        parts += 1;
-        let (domain, binds) = match &e.k {
-            K::Quant { domain, binds, .. } | K::Comprehension { domain, binds, .. } => {
-                (domain, binds)
+        let (more, often) = match &e.k {
+            K::Quant { domain, binds, .. }
+            | K::Comprehension { domain, binds, .. }
+            | K::Fold { domain, binds, .. } => {
+                let often = |items: u64| items.saturating_pow(binds.len() as u32);
+                (0, items(m, domain).map(often))
             }
-            K::Binary(BinaryOp::Range, ..) => {
-                parts = parts.saturating_add(items(e).unwrap_or(0));
-                times = times.filter(|_| items(e).is_some());
-                return;
+            K::Binary(BinaryOp::Range, ..) => match items(m, e) {
+                Some(items) => (items, Some(1)),
+                None => (0, None),
+            },
+            K::Call(def, _) => {
+                let body = &m.defs[*def as usize].body;
+                let body = calls.checked_sub(1).and_then(|calls| parts(m, body, calls));
+                body.map_or((0, None), |(sum, times)| (sum, Some(times)))
             }
-            K::Fold { .. } | K::Call(..) | K::Enabled(_) | K::Builtin(..) => {
-                times = None;
-                return;
-            }
-            _ => return,
+            K::Enabled(_)
+            | K::Builtin(
+                Builtin::Range | Builtin::Powerset | Builtin::Closure | Builtin::Reachable,
+                _,
+            ) => (0, None),
+            _ => (0, Some(1)),
         };
-        let all = items(domain).map(|items| items.saturating_pow(binds.len() as u32));
-        times = times.zip(all).map(|(a, b)| a.saturating_mul(b));
+        sum = sum.saturating_add(1).saturating_add(more);
+        times = times.zip(often).map(|(a, b)| a.saturating_mul(b));
     });
-    times.map(|times| parts.saturating_mul(times).saturating_add(EVALUATE))
+    Some((sum, times?))
+}
+
+/// What it takes at most to evaluate a condition (see [`effort`]) in states
+/// with so many `values`: these are read again, and may be compared.
+fn cost(m: &Model, condition: &E, values: u64) -> Option<u64> {
+    let (sum, times) = parts(m, condition, CALLS)?;
+    let all = sum.saturating_mul(times);
+    Some(all.saturating_add(EVALUATE + 2 * values))
 }
 
 /// The fairness of each unit without which some of `rules`, which all hold,
@@ -1085,6 +1119,10 @@ pub(crate) fn needed_fairness(
 ) -> Option<Vec<Fairness>> {
     let g = &ex.graph;
     let size = g.states.len() + g.edges.len();
+    // The first and the last state stand for all of them.
+    let ends = [0, g.states.len().saturating_sub(1)];
+    let sizes = ends.map(|s| g.state(s as u32).iter().map(value::size).sum::<usize>());
+    let values = sizes[0].max(sizes[1]) as u64;
     // What is too much is not even started.
     let mut automata = Vec::new();
     for (b, _, key) in rules {
@@ -1094,7 +1132,7 @@ pub(crate) fn needed_fairness(
             _ => {
                 let atoms = b.atoms.iter().zip(conds);
                 let again = atoms.filter(|(_, cond)| cond.is_none());
-                again.map(|(atom, _)| cost(atom)).collect()
+                again.map(|(atom, _)| cost(m, atom, values)).collect()
             }
         };
         automata.push((b.nodes.len() as u64, costs?));
@@ -1150,31 +1188,43 @@ mod tests {
     #[test]
     fn a_condition_costs_as_much_as_it_goes_through() {
         let of = |condition: &str| {
-            let src = format!(
-                "const Few = {{1, 2, 3}}\nvar x: 0..2 = 0\ndef two() = 2\naction Up:\n    \
-                 x = 1\nexpect \"r\": eventually ({condition})\n"
-            );
+            let mut src = "const Few = {1, 2, 3}\nvar x: 0..2 = 0\n\
+                def twice(a: int) = a + x\ndef d1 = x\n"
+                .to_string();
+            for i in 2..=9 {
+                src += &format!("def d{i} = d{}\n", i - 1);
+            }
+            src += &format!("action Up:\n    x = 1\nexpect \"r\": eventually ({condition})\n");
             let parsed = qedo_core::parse(&src).model;
             let m = crate::compile::compile(&src, &parsed).unwrap().remove(0);
             let Check::Ltl(f) = &m.properties[0].instances[0].check else {
                 panic!("a temporal rule");
             };
-            cost(&negated_automaton(f).atoms[0])
+            cost(&m, &negated_automaton(f).atoms[0], 7)
         };
-        assert_eq!(of("x != was x"), Some(100 + 4));
-        assert_eq!(of("some i in Few: i == was x"), Some(100 + 6 * 3));
-        assert_eq!(of("some i, j in Few: i == j + was x"), Some(100 + 8 * 9));
+        // Seven values in a state are read.
+        let of = |condition: &str| of(condition).map(|cost| cost - 114);
+        assert_eq!(of("x != was x"), Some(4));
+        assert_eq!(of("some i in Few: i == was x"), Some(6 * 3));
+        assert_eq!(of("some i, j in Few: i == j + was x"), Some(8 * 9));
         let nested = "some i in Few: some j in Few: i == j + was x";
-        assert_eq!(of(nested), Some(100 + 10 * 9));
+        assert_eq!(of(nested), Some(10 * 9));
+        assert_eq!(of("some i in {1, 2, 2}: i == was x"), Some(9 * 2));
         // The range has 3 parts, and 5 values.
-        let range = "some i in 2..6: i == was x";
-        assert_eq!(of(range), Some(100 + (8 + 5) * 5));
-        assert_eq!(of("was x in 2..1"), Some(100 + 6));
+        assert_eq!(of("some i in 2..6: i == was x"), Some((8 + 5) * 5));
+        assert_eq!(of("some i in 2..7 - 1: i == was x"), Some((10 + 5) * 5));
+        assert_eq!(of("was x in 2..1"), Some(6));
+        // With the parts of the definition.
+        assert_eq!(of("was x == twice(1)"), Some(5 + 3));
+        assert_eq!(of("was x == d8"), Some(4 + 8));
+        let fold = "(fold s from 0 for i in Few: s + i) == was x";
+        assert_eq!(of(fold), Some(9 * 3));
         for unclear in [
             "some i in 0..x: i == was x",
             "some i in {x, 1}: i == was x",
-            "was x == two()",
-            "was x == max(x, 1)",
+            "was x == d9",
+            "was x == 1 and enabled Up",
+            "{was x} in powerset({1, 2})",
         ] {
             assert_eq!(of(unclear), None);
         }
