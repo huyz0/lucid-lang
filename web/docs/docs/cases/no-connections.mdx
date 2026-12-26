@@ -3,6 +3,9 @@ slug: /cases/no-connections
 sidebar_label: Don’t run out of connections
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t run out of connections
 
 **Use this when** your program borrows things from a shared place and gives them back: database connections, threads, workers.
@@ -106,6 +109,398 @@ If you really need two, give the first one back before you borrow the second.
 ## Check your code
 
 You don’t need a busy day. Set the size of the pool to **1** in your tests. Then a single request that needs two connections waits for itself, every time. Give the pool a short time limit, so that the test fails and doesn’t hang.
+
+You don’t need a database server either. The test can start one of its own, and stop it at the end. That is called an **embedded** database. This one is a real PostgreSQL. `show` reads an order, and a helper writes into the history that somebody has looked.
+
+You find the code in the folder `examples/database-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `database-cases` wherever it says `cookie-jar`. This test needs no model, and nothing else from Qedo: in TypeScript, `npm install --no-package-lock` is enough. In Go you need version 1.23 or newer, and in Rust 1.94.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="connections_test.go"
+package cases
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Shop struct{ pool *pgxpool.Pool }
+
+// Show reads an order, and writes a line into the history.
+func (s *Shop) Show(ctx context.Context, order int) (thing string, err error) {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Release()
+	err = conn.QueryRow(ctx, "SELECT thing FROM orders WHERE id = $1", order).Scan(&thing)
+	if err != nil {
+		return "", err
+	}
+	return thing, s.remember(ctx, conn, fmt.Sprintf("Somebody looked at order %d", order))
+}
+
+func (s *Shop) remember(ctx context.Context, conn *pgxpool.Conn, line string) (err error) {
+	_, err = conn.Exec(ctx, "INSERT INTO history (line) VALUES ($1)", line)
+	return err
+}
+
+func TestConnections(t *testing.T) {
+	config, err := pgxpool.ParseConfig(startDatabase(t))
+	check(t, err)
+	config.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	check(t, err)
+	_, err = pool.Exec(context.Background(), `
+		CREATE TABLE orders (id bigint PRIMARY KEY, thing text);
+		CREATE TABLE history (line text);
+		INSERT INTO orders VALUES (1, 'robot')`)
+	check(t, err)
+
+	// Whoever waits 2 seconds gets an error.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	shop := &Shop{pool}
+	thing, err := shop.Show(ctx, 1)
+	if err != nil || thing != "robot" {
+		t.Fatalf("got %q and the error %v", thing, err)
+	}
+	if n := pool.Stat().AcquiredConns(); n > 0 {
+		t.Fatalf("connections that were not given back: %d", n)
+	}
+	var lines int
+	err = pool.QueryRow(context.Background(), "SELECT count(*) FROM history").Scan(&lines)
+	if err != nil || lines != 1 {
+		t.Errorf("the history has %d lines, and the error is %v", lines, err)
+	}
+	pool.Close()
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/connections.rs"
+mod database;
+
+use database::Database;
+use postgres::{Client, NoTls};
+use r2d2_postgres::{r2d2, PostgresConnectionManager};
+use std::error::Error;
+use std::time::Duration;
+
+type Pool = r2d2::Pool<PostgresConnectionManager<NoTls>>;
+
+struct Shop {
+    pool: Pool,
+}
+
+impl Shop {
+    /// Reads an order, and writes a line into the history.
+    fn show(&self, order: i64) -> Result<String, Box<dyn Error>> {
+        let mut conn = self.pool.get()?;
+        let found = conn.query_one("SELECT thing FROM orders WHERE id = $1", &[&order])?;
+        self.remember(&mut conn, &format!("Somebody looked at order {order}"))?;
+        Ok(found.get("thing"))
+    }
+
+    fn remember(&self, conn: &mut Client, line: &str) -> Result<(), Box<dyn Error>> {
+        conn.execute("INSERT INTO history (line) VALUES ($1)", &[&line])?;
+        Ok(())
+    }
+}
+
+#[test]
+fn one_connection() {
+    let database = Database::start();
+    let login = PostgresConnectionManager::new(database.address().parse().unwrap(), NoTls);
+    let pool = Pool::builder()
+        .max_size(1)
+        .connection_timeout(Duration::from_secs(2)) // Whoever waits longer gets an error.
+        .build(login)
+        .unwrap();
+    let setup = "CREATE TABLE orders (id bigint PRIMARY KEY, thing text);
+        CREATE TABLE history (line text);
+        INSERT INTO orders VALUES (1, 'robot')";
+    pool.get().unwrap().batch_execute(setup).unwrap();
+
+    let shop = Shop { pool: pool.clone() };
+    let thing = shop.show(1).map_err(|error| error.to_string());
+    assert_eq!(thing, Ok("robot".into()));
+    let lines = pool.get().unwrap().query("SELECT line FROM history", &[]).unwrap();
+    assert_eq!(lines.len(), 1, "lines in the history");
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="connections.test.ts"
+import { once } from "node:events";
+import { Pool, type PoolClient } from "pg";
+import { expect, it } from "vitest";
+import { startDatabase } from "./database";
+
+class Shop {
+  pool: Pool;
+
+  constructor(pool: Pool) {
+    this.pool = pool;
+  }
+
+  /** Reads an order, and writes a line into the history. */
+  async show(order: number): Promise<string> {
+    const connection = await this.pool.connect();
+    try {
+      const found = await connection.query("SELECT thing FROM orders WHERE id = $1", [order]);
+      await this.remember(connection, `Somebody looked at order ${order}`);
+      return found.rows[0].thing;
+    } finally {
+      connection.release();
+    }
+  }
+
+  async remember(connection: PoolClient, line: string) {
+    await connection.query("INSERT INTO history (line) VALUES ($1)", [line]);
+  }
+}
+
+it("needs only one connection", async () => {
+  const database = await startDatabase();
+  // One connection. Whoever waits 2 seconds for it gets an error.
+  const pool = new Pool({ ...database.login, max: 1, connectionTimeoutMillis: 2000 });
+  pool.on("error", () => {}); // If the test fails, the database stops first.
+  try {
+    await pool.query("CREATE TABLE orders (id bigint PRIMARY KEY, thing text)");
+    await pool.query("CREATE TABLE history (line text)");
+    await pool.query("INSERT INTO orders VALUES (1, 'robot')");
+
+    expect(await new Shop(pool).show(1)).toBe("robot");
+    expect(pool.idleCount, "connections that were given back").toBe(1);
+    expect((await pool.query("SELECT line FROM history")).rowCount).toBe(1);
+
+    const closed = once(pool, "remove");
+    await pool.end();
+    await closed;
+  } finally {
+    await database.stop();
+  }
+}, 60_000);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/ConnectionsTest.java"
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.sql.Connection;
+import java.sql.SQLException;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+
+class ConnectionsTest {
+  record Shop(DataSource pool) {
+    /** Reads an order, and writes a line into the history. */
+    String show(int order) throws SQLException {
+      try (var connection = pool.getConnection();
+          var query = connection.prepareStatement("SELECT thing FROM orders WHERE id = ?")) {
+        query.setLong(1, order);
+        try (var found = query.executeQuery()) {
+          found.next();
+          remember(connection, "Somebody looked at order " + order);
+          return found.getString("thing");
+        }
+      }
+    }
+
+    void remember(Connection connection, String line) throws SQLException {
+      try (var insert = connection.prepareStatement("INSERT INTO history (line) VALUES (?)")) {
+        insert.setString(1, line);
+        insert.executeUpdate();
+      }
+    }
+  }
+
+  @Test
+  void oneConnection() throws Exception {
+    var config = new HikariConfig();
+    config.setMaximumPoolSize(1);
+    config.setConnectionTimeout(2000); // Whoever waits 2 seconds gets an error.
+    try (var database = EmbeddedPostgres.start()) {
+      config.setDataSource(database.getPostgresDatabase());
+      try (var pool = new HikariDataSource(config)) {
+        try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+          statement.execute("CREATE TABLE orders (id bigint PRIMARY KEY, thing text)");
+          statement.execute("CREATE TABLE history (line text)");
+          statement.execute("INSERT INTO orders VALUES (1, 'robot')");
+        }
+
+        assertEquals("robot", new Shop(pool).show(1));
+        try (var connection = pool.getConnection();
+            var statement = connection.createStatement();
+            var lines = statement.executeQuery("SELECT count(*) FROM history")) {
+          lines.next();
+          assertEquals(1, lines.getInt(1), "lines in the history");
+        }
+      }
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/ConnectionsTest.kt"
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import java.sql.Connection
+import javax.sql.DataSource
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class ConnectionsTest {
+    class Shop(val pool: DataSource) {
+        /** Reads an order, and writes a line into the history. */
+        fun show(order: Long): String = pool.connection.use { connection ->
+            val query = connection.prepareStatement("SELECT thing FROM orders WHERE id = ?")
+            query.setLong(1, order)
+            val found = query.executeQuery()
+            found.next()
+            remember(connection, "Somebody looked at order $order")
+            found.getString("thing")
+        }
+
+        private fun remember(connection: Connection, line: String) {
+            val insert = connection.prepareStatement("INSERT INTO history (line) VALUES (?)")
+            insert.setString(1, line)
+            insert.executeUpdate()
+        }
+    }
+
+    @Test
+    fun oneConnection() {
+        EmbeddedPostgres.start().use { database ->
+            val config = HikariConfig()
+            config.dataSource = database.postgresDatabase
+            config.maximumPoolSize = 1
+            config.connectionTimeout = 2000 // Whoever waits 2 seconds gets an error.
+            HikariDataSource(config).use { pool ->
+                pool.connection.use {
+                    val statement = it.createStatement()
+                    statement.execute("CREATE TABLE orders (id bigint PRIMARY KEY, thing text)")
+                    statement.execute("CREATE TABLE history (line text)")
+                    statement.execute("INSERT INTO orders VALUES (1, 'robot')")
+                }
+
+                assertEquals("robot", Shop(pool).show(1))
+                pool.connection.use {
+                    val lines = it.createStatement().executeQuery("SELECT count(*) FROM history")
+                    lines.next()
+                    assertEquals(1, lines.getInt(1), "lines in the history")
+                }
+            }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+In Go, Rust and TypeScript, a small file next to the test starts the database. In Java and Kotlin, the library does it all. The first time takes longer, because PostgreSQL gets downloaded. (In TypeScript, `npm install` has already done that.) PostgreSQL usually refuses to start as the user `root`, so run the test as a normal user, also in a container.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run Connections .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test connections
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run connections.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests ConnectionsTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests ConnectionsTest
+```
+
+</TabItem>
+</Tabs>
+
+It passes, because `show` hands its connection to `remember`. Now let the helper borrow one of its own. Write this as its first line:
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go
+if conn, err = s.pool.Acquire(ctx); err != nil {
+	return err
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust
+let mut conn = self.pool.get()?;
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts
+connection = await this.pool.connect();
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java
+connection = pool.getConnection();
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin
+val connection = pool.connection
+```
+
+</TabItem>
+</Tabs>
+
+Run it again. After 2 seconds, the test fails with an error about the time limit: `show` holds the only connection, and its own helper waits for it.
 
 ## Try it yourself
 
