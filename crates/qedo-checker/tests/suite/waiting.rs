@@ -679,3 +679,23 @@ fn a_circle_through_a_local() {
     let yes = Some("P[1], P[2], then P[1] again".to_owned());
     assert_eq!(circle(src), yes);
 }
+
+/// Every choice of a step must wait for the same copy.
+#[test]
+fn a_circle_whatever_is_chosen() {
+    let src = |of: &str, send: &str| {
+        format!(
+            "channel box per P: 1..3 max 1\nvar go: bool = false\nactor P count 3:\n    \
+             process:\n        if me.id == 1:\n            broadcast 1 on box\n            \
+             go = true\n        else:\n            when go\n        then again\n        pick k from {of}\n        \
+             send {send}\n"
+        )
+    };
+    // It chooses what to send.
+    let what = src("{1, 2}", "k on box[P[me.id mod 3 + 1]]");
+    let yes = Some("P[1], P[2], P[3], then P[1] again".to_owned());
+    assert_eq!(circle(&what), yes);
+    // It chooses who gets it.
+    let who = src("{i for i in 1..3 if i != me.id}", "1 on box[P[k]]");
+    assert_eq!(circle(&who), None);
+}
