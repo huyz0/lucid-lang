@@ -125,7 +125,7 @@ for language in ${*:-go rust typescript java kotlin}; do
         report report_test.go go test -run DayReport .
         seat seat_test.go go test -run OneSeat .
         photo photo_test.go go test -run NewPhoto .
-        restart restart_test.go 's/s.http.Config.Shutdown/s.http.CloseClientConnections(); &/' \
+        restart restart_test.go 's/s.http.Config.Shutdown/s.http.Config.Close(); &/' \
             ': ' go test -run Restart .
         ;;
     rust)

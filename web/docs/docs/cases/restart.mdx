@@ -196,7 +196,7 @@ const server = http.createServer(async (request, response) => {
   if (request.url === "/ready") {
     response.statusCode = leaving ? 503 : 200; // The sign on the door.
   } else {
-    text = await answer(request); // Your own work.
+    text = await answer(request); // Your own work. It must catch its own errors.
   }
   if (leaving) response.setHeader("Connection", "close");
   response.end(text);
@@ -215,7 +215,7 @@ process.once("SIGTERM", async () => {
 
 - **How long is the wait?** In the model, the server sees that nobody comes any more. A real server can’t see that, so it waits for a fixed time. Measure how long your load balancer needs, and take a bit more, because a request may still be on its way.
 - **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself. But it also doesn’t know yet that it is leaving, so it can’t say `Connection: close` during that time.
-- **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together.
+- **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together. It also helps when somebody has opened a connection and never asks anything: Node waits for that one too.
 - **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer from then on, also to the load balancer’s own question. It looks at the sign at the end, after the work, because the sign may have come up in the meantime.
 - **Start the new server first,** and wait until it is ready. Else the others have too much to do.
 - **Long work needs its own plan.** A big upload, a chat or a job in the background can take longer than you want to wait. Put it aside so that another server can go on, as in [Don’t lose a job](lost-job.mdx).
