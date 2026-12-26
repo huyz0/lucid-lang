@@ -1660,7 +1660,14 @@ function render(modelSnapshot = model) {
             : esc(frame?.text)) +
           "</p><small>" +
           esc(trace.failure || "Witness trace") +
-          "</small>"
+          "</small>" +
+          (trace.waiting && step === trace.steps.length - 1
+            ? '<ul aria-label="What each one waits for">' +
+              trace.waiting
+                .map((line) => "<li>" + esc(line) + "</li>")
+                .join("") +
+              "</ul>"
+            : "")
         : "") +
       (state
         ? Object.entries(state.globals ?? {})

@@ -156,6 +156,8 @@ export interface Trace {
   /** For a run that repeats forever: the step the last step returns to. */
   loop_start: number | null;
   failure: string | null;
+  /** For a deadlock: what each one waits for, one sentence each. */
+  waiting?: string[];
   steps: TraceStep[];
 }
 

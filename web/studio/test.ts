@@ -195,6 +195,14 @@ try {
   await page.click("#saveOptions");
   await page.click("#snapshot");
   await page.waitForSelector(".node", { state: "attached" });
+  await page.click("#results .bad");
+  assert.equal(await page.locator("#canvas article ul").count(), 0);
+  await page.click("#next");
+  assert.match(
+    await page.innerText('#canvas ul[aria-label="What each one waits for"]'),
+    /^Up waits for `x < 1` \(line 3\), but x = 1 since step 1 \(Up\)$/,
+  );
+  await page.click("#graph");
   await edit("var x: 5..1 = 5");
   await page.click("#validate");
   await page.waitForSelector("#results .bad");

@@ -3,6 +3,7 @@
 //! Every sentence says where a step stops now, and what the values it looks at
 //! are. It does not say that the step is possible once they change.
 
+use crate::circle::{self, Copy};
 use crate::eval::{as_bool, eval, field, index, queue_slot, Env, R};
 use crate::exec::{halts, Halt, Halts};
 use crate::explore::TraceStep;
@@ -12,6 +13,7 @@ use crate::report::show_slot;
 use crate::value::Value;
 use qedo_core::ast::BinaryOp;
 use qedo_core::Span;
+use std::collections::BTreeMap;
 
 /// At most this many lines are shown.
 const LINES: usize = 10;
@@ -24,14 +26,21 @@ const MESSAGE: &str = "for a message";
 /// After a value that the step has changed before it stops.
 const THEN: &str = " by then, in the same step";
 
+struct Line {
+    text: String,
+    who: Option<Copy>,
+    /// The one other copy that it waits for.
+    about: Option<Copy>,
+}
+
 /// A line for each action, handler and process that cannot take a step in the
-/// last state of `run`.
+/// last state of `run`, and one for those that wait in a circle.
 pub fn waiting(m: &Model, run: &[TraceStep]) -> Vec<String> {
     let Some(last) = run.last() else {
         return vec![];
     };
     let state = &last.state;
-    let mut out: Vec<String> = Vec::new();
+    let mut lines: Vec<Line> = Vec::new();
     for (u, unit) in m.units.iter().enumerate() {
         let prog = match unit.kind {
             UnitKind::Program { prog, .. } => prog,
@@ -47,7 +56,7 @@ pub fn waiting(m: &Model, run: &[TraceStep]) -> Vec<String> {
             crashed == Some(&Value::Bool(true))
         });
         let line = match crashed {
-            Some((a, c)) => Some(format!("{} has crashed", m.actor_copy_name(a, c))),
+            Some((a, c)) => Some((format!("{} has crashed", m.actor_copy_name(a, c)), None)),
             None => {
                 let of = Of {
                     m,
@@ -58,15 +67,76 @@ pub fn waiting(m: &Model, run: &[TraceStep]) -> Vec<String> {
                 of.line(&halts(m, state, u))
             }
         };
-        out.extend(line.filter(|line| !out.contains(line)));
+        if let Some((text, about)) = line {
+            if lines.iter().all(|line| line.text != text) {
+                lines.push(Line {
+                    text,
+                    who: unit.owner,
+                    about,
+                });
+            }
+        }
     }
-    let more = out.len().saturating_sub(LINES);
+    let circle = circle(&lines);
+    let more = lines.len().saturating_sub(LINES);
     // One more line takes no more room than this note.
     if more > 1 {
-        out.truncate(LINES);
+        // One line for each copy of the circle says more than others.
+        let says_more = |&i: &usize| {
+            let who = lines[i].who;
+            circle.iter().any(|&copy| Some(copy) == who)
+                && lines[..i].iter().all(|line| line.who != who)
+        };
+        let (mut keep, others): (Vec<_>, Vec<_>) = (0..lines.len()).partition(says_more);
+        keep.extend(others);
+        keep.truncate(LINES);
+        let mut i = 0..;
+        lines.retain(|_| i.next().is_some_and(|i| keep.contains(&i)));
+    }
+    let mut out: Vec<String> = lines.into_iter().map(|line| line.text).collect();
+    if more > 1 {
         out.push(format!("and {more} more"));
     }
+    if !circle.is_empty() {
+        out.push(in_a_circle(m, &circle));
+    }
     out
+}
+
+/// Copies that wait for each other, or none. A copy only counts if all its
+/// lines are about the same other one. Otherwise there is another way on, and
+/// the circle need not be what is wrong.
+fn circle(lines: &[Line]) -> Vec<Copy> {
+    let mut next: BTreeMap<Copy, Option<Copy>> = BTreeMap::new();
+    for line in lines {
+        let Some(who) = line.who else {
+            continue;
+        };
+        let about = next.entry(who).or_insert(line.about);
+        if *about != line.about {
+            *about = None;
+        }
+    }
+    let next = next.into_iter().filter_map(|(a, b)| Some((a, b?)));
+    circle::find(&next.collect()).unwrap_or_default()
+}
+
+/// `In a circle, each waits on something about the next: Ana, Bob, then Ana
+/// again`
+fn in_a_circle(m: &Model, circle: &[Copy]) -> String {
+    let names: Vec<String> = circle
+        .iter()
+        .map(|&(a, c)| m.actor_copy_name(a, c))
+        .collect();
+    let mut shown = names.iter().take(LINES).cloned().collect::<Vec<_>>();
+    if names.len() > LINES {
+        shown.push(format!("{} more", names.len() - LINES));
+    }
+    format!(
+        "In a circle, each waits on something about the next: {}, then {} again",
+        shown.join(", "),
+        names[0]
+    )
 }
 
 fn process<'m>(m: &'m Model, unit: &Unit) -> Option<&'m Process> {
@@ -94,6 +164,11 @@ struct Why {
     /// That queue is empty. Only asked for a handler, which has no choices
     /// before its message.
     empty: bool,
+    /// The queue of this copy is full.
+    full: Option<Copy>,
+    /// It is not only about others: the step itself has changed what it looks
+    /// at, or its choices look at different things.
+    unclear: bool,
 }
 
 impl Of<'_> {
@@ -101,7 +176,8 @@ impl Of<'_> {
         &self.run[self.run.len() - 1].state
     }
 
-    fn line(&self, halts: &Halts) -> Option<String> {
+    /// The line, and the copy that it is about.
+    fn line(&self, halts: &Halts) -> Option<(String, Option<Copy>)> {
         let mut places: Vec<usize> = Vec::new();
         for halt in &halts.all {
             if !places.contains(&halt.at) {
@@ -111,7 +187,9 @@ impl Of<'_> {
         if let ([at], false) = (&places[..], halts.more) {
             let mut whys = halts.all.iter().map(|halt| self.explain(halt));
             let first = whys.next()?;
-            return Some(self.sentence(*at, whys.fold(first, |a, b| self.common(*at, a, b))));
+            let why = whys.fold(first, |a, b| self.common(*at, a, b));
+            let about = self.about(&why);
+            return Some((self.sentence(*at, why), about));
         }
         let mut whats: Vec<String> = Vec::new();
         for &at in places.iter().take(FEW) {
@@ -125,7 +203,22 @@ impl Of<'_> {
             whats.push("something else".into());
         }
         let what = list(&whats, "or")?;
-        Some(format!("{} waits {what}", self.name()))
+        Some((format!("{} waits {what}", self.name()), None))
+    }
+
+    /// The one other copy that this step waits for.
+    fn about(&self, why: &Why) -> Option<Copy> {
+        let me = self.unit.owner?;
+        if why.cut || why.unclear {
+            return None;
+        }
+        match why.full {
+            Some(copy) => (copy != me).then_some(copy),
+            None => circle::about(self.m, me, &why.values, |slot, path| {
+                let unit = self.run[self.changed(slot, path)?].unit?;
+                self.m.units[unit as usize].owner
+            }),
+        }
     }
 
     /// What is true for both of two choices of a step.
@@ -133,6 +226,7 @@ impl Of<'_> {
         if a.what != b.what {
             a.what = self.what(at);
         }
+        a.unclear |= b.unclear || a.queue != b.queue || a.values != b.values;
         if a.queue != b.queue {
             a.queue = None;
         }
@@ -271,7 +365,11 @@ impl Of<'_> {
                 };
                 let full = |slot: &usize| matches!(&halt.state[*slot], Value::List(q) if q.len() >= ch.capacity);
                 // One that was full before says more.
-                let slot = slots.filter(full).min_by_key(|&slot| changed(slot));
+                let mut all = slots.filter(full).collect::<Vec<_>>();
+                all.sort_by_key(|&slot| changed(slot));
+                let slot = all.first().copied();
+                why.full = slot.and_then(|slot| Some((ch.per?, slot as u32 - ch.base)));
+                why.unclear = all.len() > 1 || slot.is_some_and(changed);
                 why.queue = slot.map(|slot| {
                     let name = &self.m.slots[slot].name;
                     format!("{name} is full{}", then(changed(slot)))
@@ -303,6 +401,11 @@ impl Of<'_> {
                 Some((read, value))
             })
             .collect();
+        why.unclear = why.values.iter().any(|(read, _)| match read {
+            Read::Slot(slot, _) => now[*slot] != self.state()[*slot],
+            // It can come from anything that the step has changed.
+            Read::Local(..) => now != self.state(),
+        });
     }
 
     /// The slot of a channel that a step names.
@@ -350,11 +453,6 @@ impl Of<'_> {
             false => format!("{name} = {}", self.m.show(value)),
         };
         let long = shown.chars().count() > LONG;
-        let alive = self.alive(slot);
-        let read = |state: &[Value]| {
-            let alive = alive.map(|slot| state[slot].clone());
-            (part(self.m, state, slot, path), alive)
-        };
         let last = part(self.m, self.state(), slot, path);
         if last.as_ref() != Some(value) {
             return match long {
@@ -362,10 +460,7 @@ impl Of<'_> {
                 false => format!("{shown}{THEN}"),
             };
         }
-        let changed = (1..self.run.len())
-            .rev()
-            .find(|&i| read(&self.run[i].state) != read(&self.run[i - 1].state));
-        match (changed, long) {
+        match (self.changed(slot, path), long) {
             (Some(i), true) => format!("{name} changed last in step {i}{}", self.by(i)),
             (Some(i), false) => format!("{shown} since step {i}{}", self.by(i)),
             (None, true) => format!("{name} has been the same since the start"),
@@ -373,16 +468,25 @@ impl Of<'_> {
         }
     }
 
+    /// The last step that changed this part of a variable.
+    fn changed(&self, slot: usize, path: &[Part]) -> Option<usize> {
+        let alive = self.alive(slot);
+        let read = |state: &[Value]| {
+            let alive = alive.map(|slot| state[slot].clone());
+            (part(self.m, state, slot, path), alive)
+        };
+        (1..self.run.len())
+            .rev()
+            .find(|&i| read(&self.run[i].state) != read(&self.run[i - 1].state))
+    }
+
     /// The slot that says that the copy with this slot is in use. What a copy
     /// of a pool has then counts from when it was taken from the pool.
     fn alive(&self, slot: usize) -> Option<usize> {
-        self.m.actors.iter().find_map(|actor| {
-            let alive = actor.alive?;
-            let own = |c: &u32| (actor.slot(*c, 0)..actor.slot(*c + 1, 0)).contains(&slot);
-            let copy = (0..actor.copies).find(own)?;
-            let used = self.state()[actor.slot(copy, alive)] == Value::Bool(true);
-            used.then(|| actor.slot(copy, alive))
-        })
+        let (a, c) = circle::owner(self.m, slot)?;
+        let actor = &self.m.actors[a as usize];
+        let alive = actor.slot(c, actor.alive?);
+        (self.state()[alive] == Value::Bool(true)).then_some(alive)
     }
 
     /// Who took step `i` of the run.

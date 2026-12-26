@@ -595,6 +595,10 @@ Below the story, there is a line for each action, handler and process that could
 
 A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. If there are many lines, Qedo shows ten and counts the rest.
 
+One more line can show a circle: `In a circle, each waits on something about the next: Ana, Bob, then Ana again`. “Something about Bob” is a value that names Bob, such as `holder = Bob`, a variable of Bob’s, the place where Bob is, Bob’s full queue, or an entry for Bob in a map, such as `locked[Bob] = true`, if Bob set it. An example is in [Don’t get stuck](cases/stuck.mdx).
+
+You only see a circle if it is clear: every value in the lines of Ana must be about Bob, and so on around the circle. If a line of Ana’s also shows whether she herself is ready, how much money is left, or an empty queue, there is no line about a circle. There can still be one, so read the lines.
+
 Sometimes a line ends with `by then, in the same step`. A step happens as a whole, so what it sends or changes itself also counts. If a step sends two letters into a queue with room for one, the second letter never fits, although the queue is empty in the story. Put a `then` between the two.
 
 The line doesn’t promise that all is well once the value changes. Another condition can come right after this one.

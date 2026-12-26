@@ -215,6 +215,13 @@ export function QedoViewer({ doc, tab: firstTab = "model", step: wanted, playInt
               </span>
             </div>
           )}
+          {step === last && trace?.waiting !== undefined && (
+            <ul aria-label="What each one waits for" style={{ margin: "0 0 8px", paddingLeft: 20, fontSize: 13, color: theme.fail, overflowWrap: "anywhere" }}>
+              {trace.waiting.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
           <div style={{ overflow: "auto", border: `1px solid ${theme.line}`, borderRadius: 8 }}>
             {shown === "model" && <ModelDiagram model={model} state={cur?.state ?? null} />}
             {shown === "state" && cur !== null && (

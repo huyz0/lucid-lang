@@ -748,6 +748,12 @@ article {
 article button {
   color: var(--accent);
 }
+article ul {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 p {
   justify-content: space-between;
   gap: 10px;

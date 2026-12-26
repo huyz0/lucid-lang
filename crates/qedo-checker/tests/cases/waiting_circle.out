@@ -1,0 +1,13 @@
+Checking "Waiting in a circle"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 3 steps:
+    0. initial state: fork = {1: none, 2: none, 3: none}, Phil[1] is at start, Phil[2] is at start, Phil[3] is at start
+    1. Phil[1] ran step start: fork = {1: Phil[1], 2: none, 3: none}, Phil[1] is at second
+    2. Phil[2] ran step start: fork = {1: Phil[1], 2: Phil[2], 3: none}, Phil[2] is at second
+    3. Phil[3] ran step start: fork = {1: Phil[1], 2: Phil[2], 3: Phil[3]}, Phil[3] is at second
+    no step is possible here, and this is not a finished state
+      Phil[1] at second waits for `fork[me.id mod N + 1] == none` (line 12), but fork[2] = Phil[2] since step 2 (Phil[2])
+      Phil[2] at second waits for `fork[me.id mod N + 1] == none` (line 12), but fork[3] = Phil[3] since step 3 (Phil[3])
+      Phil[3] at second waits for `fork[me.id mod N + 1] == none` (line 12), but fork[1] = Phil[1] since step 1 (Phil[1])
+      In a circle, each waits on something about the next: Phil[1], Phil[2], Phil[3], then Phil[1] again
+26 reachable states, 36 steps, longest shortest path 5.

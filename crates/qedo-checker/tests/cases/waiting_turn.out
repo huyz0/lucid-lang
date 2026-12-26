@@ -9,4 +9,5 @@ Checking "Phil"
       Phil[1] at take_second waits for `free(right(me))` (line 12), but holder[2] = Phil[2] since step 2 (Phil[2])
       Phil[2] at take_second waits for `free(right(me))` (line 12), but holder[3] = Phil[3] since step 3 (Phil[3])
       Phil[3] at take_second waits for `free(right(me))` (line 12), but holder[1] = Phil[1] since step 1 (Phil[1])
+      In a circle, each waits on something about the next: Phil[1], Phil[2], Phil[3], then Phil[1] again
 14 reachable states, 27 steps, longest shortest path 3.

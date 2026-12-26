@@ -19,6 +19,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod checkpoint;
+mod circle;
 pub mod cli;
 pub mod column;
 pub mod compile;

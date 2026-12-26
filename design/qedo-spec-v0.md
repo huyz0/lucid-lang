@@ -10,7 +10,7 @@
 > - **Language:** `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. A model that uses one of them gets an error.
 > - **Checker settings:** `memory approximate`, the strategies `pct` and `coverage`, and `engine symbolic` or `engine induct` in a `check` block. They give a note, and the check runs without them. [`qedo induct`](induction.md) is a command of its own: it proves many rules for every size at once, and with `--steps N` it is the bounded symbolic engine, for rules about single states.
 > - **Checker:** symmetry for rings and for liveness (§8.3), the proof attempt for `conserved` before the search (`qedo induct` proves such rules), and estimates such as "violated in 0.3% of runs".
-> - **Explanations in results:** the wait-for cycle of a deadlock (the lines below the run say what each one waits for), the fairness that a result depends on, and why a goal cannot be reached.
+> - **Explanations in results:** a drawing of the wait-for cycle of a deadlock (a line below the run names it), the fairness that a result depends on, and why a goal cannot be reached.
 > - **Commands:** `fmt`, `repl`, `graph` and export to ITF. What was planned as `sim` is `qedo check --simulate`, and `qedo check` runs the scenarios that `test` was for.
 > - **Editors and Studio:** the block editor, the action table, the size of the state space before a check, marks for stale reads, the jump to the step that last wrote a value, checking on several cores in the browser, and hover, rename and formatting in the language server. Studio has its own rename.
 >
@@ -348,7 +348,7 @@ scenario "pay twice" (impossible): ATM[1].Pay then ATM[1].Pay
 
 ### 4.11 Deadlock and termination
 
-A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Below the run of a deadlock, a line for each action, handler and process says which condition, message or queue it waits for, what is there instead, and for a value which step set it. Deadlock traces also show the wait-for cycle.
+A state with no enabled step is a **deadlock**, reported automatically, unless it is a **legitimate end**: every process is done, or the model declares `done when P` and P holds. (`check: deadlock off` disables the check.) Below the run of a deadlock, a line for each action, handler and process says which condition, message or queue it waits for, what is there instead, and for a value which step set it. A last line names a wait-for cycle if every value in the lines of each copy is about the next one.
 
 ### 4.12 Conservation laws
 

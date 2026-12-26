@@ -1,0 +1,13 @@
+model "Waiting in a circle"
+
+const N = 3
+var fork: map 1..N to Phil or none = map f in 1..N: none
+
+# Each fork names who has it.
+actor Phil count N:
+    process:
+        when fork[me.id] == none
+        fork[me.id] = me
+        then second
+        when fork[me.id mod N + 1] == none
+        stop

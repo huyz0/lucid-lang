@@ -118,12 +118,13 @@ function why({ model, result, is }: NonNullable<ReturnType<typeof verdict>>) {
   if (result.binding) lines.push(`For ${result.binding}`);
   if (result.reason) lines.push(result.reason);
   if (result.trace) {
-    const { steps, loop_start, failure } = result.trace;
+    const { steps, loop_start, failure, waiting = [] } = result.trace;
     lines.push(...steps.map((step, i) => `${i}. ${step.text}`));
     if (loop_start !== null) {
       lines.push(`Then back to step ${loop_start}, again and again.`);
     }
     if (failure) lines.push(failure);
+    lines.push(...waiting);
   }
   if (model.check.error) lines.push(model.check.error);
   if (is === "unknown" && unfinished(model)) {

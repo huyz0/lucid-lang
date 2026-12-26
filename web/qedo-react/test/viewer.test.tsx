@@ -145,6 +145,19 @@ describe("QedoViewer", () => {
     expect(screen.getByText(/no models/)).toBeTruthy();
   });
 
+  it("says at the end of a deadlock what each one waits for", () => {
+    const doc = fixture("request_reply");
+    const at = doc.models[0].check.results.findIndex((r) => r.trace?.waiting !== undefined);
+    const { waiting } = doc.models[0].check.results[at].trace!;
+    render(<QedoViewer doc={doc} />);
+    fireEvent.click(screen.getByRole("button", { name: /no deadlock/ }));
+    const list = () => screen.queryByRole("list", { name: "What each one waits for" });
+    expect(list()).toBeNull();
+    fireEvent.click(screen.getByLabelText("Last step"));
+    expect([...list()!.children].map((line) => line.textContent)).toEqual(waiting);
+    expect(waiting!.length).toBeGreaterThan(0);
+  });
+
   it("marks an incomplete check", () => {
     render(<QedoViewer doc={fixture("limits")} />);
     expect(screen.getByText(/states \(incomplete\)/)).toBeTruthy();

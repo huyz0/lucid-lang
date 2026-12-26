@@ -90,6 +90,8 @@ export interface State {
 }
 export interface Trace {
   failure?: string | null;
+  /** For a deadlock: what each one waits for. */
+  waiting?: string[];
   ids?: Uint32Array;
   steps: {
     state: State;
