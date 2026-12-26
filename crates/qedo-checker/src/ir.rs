@@ -383,6 +383,8 @@ pub struct Actor {
     /// `actor A` without `count`/`in`/`pool`: written `A`, not `A[1]`.
     pub single: bool,
     pub pool: bool,
+    /// It `may pause`: none of its steps is ever forced.
+    pub pauses: bool,
     pub base: Slot,
     pub stride: u32,
     pub vars: Vec<ActorVar>,

@@ -158,6 +158,16 @@ describe("QedoViewer", () => {
     expect(waiting!.length).toBeGreaterThan(0);
   });
 
+  it("says at the end of a run that repeats what nothing forces", () => {
+    const doc = fixture("liveness");
+    const result = doc.models[0].check.results.find((r) => r.trace?.waiting !== undefined)!;
+    render(<QedoViewer doc={doc} />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(result.name) }));
+    fireEvent.click(screen.getByLabelText("Last step"));
+    const list = screen.getByRole("list", { name: "What nothing forces" });
+    expect([...list.children].map((line) => line.textContent)).toEqual(result.trace!.waiting);
+  });
+
   it("marks an incomplete check", () => {
     render(<QedoViewer doc={fixture("limits")} />);
     expect(screen.getByText(/states \(incomplete\)/)).toBeTruthy();

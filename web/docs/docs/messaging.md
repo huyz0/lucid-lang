@@ -251,6 +251,7 @@ expect "Grandma gets the letter": eventually Grandma.asked
   0. initial state: Grandma.asked = false, post = []
   1. Ana.Ask, sent Please: post = [Please]
   2. lose a message from post (back to step 0; repeats forever)
+    Grandma.on Please could happen while this repeats, but only now and then, so nothing forces it
 ```
 
 With this option, look at rules that say what never happens, and at `always possible`. Rules with `eventually` mostly fail.
@@ -704,6 +705,7 @@ expect "they get clean": eventually dishes == 0
   0. initial state: dishes = 2
   1. Ben.Wash: dishes = 1
   2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+    Ben.Wash could happen while this repeats, but Ben `may pause`, so nothing forces it
 ```
 
 ## Time and timers {#discrete-time}

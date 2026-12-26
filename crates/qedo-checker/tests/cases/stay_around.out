@@ -3,11 +3,14 @@ Checking "Going round without a step"
     0. initial state: x = 3, off = false
     1. Switch: off = true
     2. Reset (back to step 0; repeats forever)
+      Idle and Leave could happen while this repeats, but they are `(unfair)`, so nothing forces them
+      Up could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✗ "a run may stay at 0" fails after 3 steps (a run that repeats forever):
     0. initial state: x = 3, off = false
     1. Switch: off = true
     2. Leave: x = 0, off = false
     3. nothing more happens (the run stays here) (back to step 2; repeats forever)
+      Down and Back could happen while this repeats, but they are `(unfair)`, so nothing forces them
   ✓ no runtime errors
 3 reachable states, 6 steps, longest shortest path 2.
 Incomplete: exploration stopped at the `int` range. Results cover only the explored part; a pass is not a proof.

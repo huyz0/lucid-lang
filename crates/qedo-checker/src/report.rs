@@ -231,7 +231,10 @@ fn run_inner(
                 "`ignore`: the run shown for \"{name}\" leaves out what happens to the ignored \
                  variables, and {why}. Without `ignore`, the result may be another one."
             ));
-            t
+            Trace {
+                waiting: vec![],
+                ..t
+            }
         })
     };
     for (pi, p) in m.properties.iter().enumerate() {

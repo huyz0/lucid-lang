@@ -10,6 +10,7 @@ use crate::eval::EvalError;
 use crate::explore::{holds, Exploration, Graph, Trace, TraceStep, Verdict, STAY_EVENTS, STUTTER};
 use crate::fxhash::FxHashMap;
 use crate::ir::*;
+use crate::unforced::unforced;
 use std::collections::{BTreeSet, VecDeque};
 
 /// A formula in negation normal form, stored in an arena.
@@ -299,11 +300,14 @@ const STAY: u32 = 0xFFFF_FFFE;
 /// no fair unit is enabled there.
 fn may_stay(m: &Model, g: &Graph, s: u32) -> bool {
     let out = g.out(s);
-    !out.is_empty()
-        && out
-            .iter()
-            .all(|e| e.unit != STUTTER && m.units[e.unit as usize].fairness == Fairness::Unfair)
-        && g.cut_units(s).next().is_none()
+    if out.is_empty() || out.iter().any(|e| e.unit == STUTTER) {
+        return false;
+    }
+    let mut units = out
+        .iter()
+        .map(|e| e.unit)
+        .chain(g.cut_units(s).map(|cut| cut.0));
+    units.all(|u| m.units[u as usize].fairness == Fairness::Unfair)
 }
 
 /// The product of the state graph and an automaton.
@@ -633,7 +637,7 @@ fn sccs(p: &Product, subset: Option<&[u32]>, pos: &mut Vec<u32>) -> Vec<Vec<u32>
 }
 
 /// Mark enabled units using graph edges, including those leaving the
-/// component, and the fair steps that have no edge.
+/// component, and the steps that have no edge.
 fn enabled(g: &Graph, s: u32, flags: &mut [bool]) {
     flags.fill(false);
     for e in g.out(s) {
@@ -641,7 +645,7 @@ fn enabled(g: &Graph, s: u32, flags: &mut [bool]) {
             flags[e.unit as usize] = true;
         }
     }
-    for u in g.cut_units(s) {
+    for (u, _) in g.cut_units(s) {
         flags[u as usize] = true;
     }
 }
@@ -869,7 +873,7 @@ pub fn check_ltl(
     for &u in &need.disabled_at {
         let goal = |t: u32, _: Option<u32>| {
             let s = p.nodes[t as usize].0;
-            !g.out(s).iter().any(|e| e.unit == u) && !g.cut_units(s).any(|c| c == u)
+            !g.out(s).iter().any(|e| e.unit == u) && !g.cut_units(s).any(|cut| cut.0 == u)
         };
         if !goal(at, None) {
             if let Some(path) = path_within(&p, &in_comp, at, &goal) {
@@ -908,19 +912,42 @@ pub fn check_ltl(
     }
     let mut loop_start = steps.len() - 1;
     // The cycle ends at `entry`, the step `loop_start` points back to.
+    let mut around: Vec<u32> = Vec::new();
     for (node, ei) in cycle {
         steps.push(step(node, Some(ei)));
+        around.push(p.nodes[node as usize].0);
     }
     // A run that stays does so forever: one such step says it all.
     if let Some(first) = (1..steps.len()).find(|&i| steps[i].unit.is_none()) {
+        // It can come before the cycle. All of the cycle is in its state.
         steps.truncate(first + 1);
         loop_start = first - 1;
+        around.truncate(1);
     }
+    let mut leave_out: Vec<u32> = steps[loop_start + 1..]
+        .iter()
+        .filter_map(|step| step.unit)
+        .collect();
+    if ex.runtime_error.is_some() {
+        // No line for a step that can only hit an error here.
+        let mut works = vec![false; m.units.len()];
+        for &s in &around {
+            let cut = g.cut_units(s).filter(|&(_, fails)| !fails);
+            let steps = g.out(s).iter().map(|e| e.unit).chain(cut.map(|cut| cut.0));
+            for u in steps.filter(|&u| u != STUTTER) {
+                works[u as usize] = true;
+            }
+        }
+        leave_out.extend((0..).zip(works).filter(|(_, works)| !works).map(|(u, _)| u));
+    }
+    let waiting = unforced(m, &leave_out, around.len(), |i, possible| {
+        enabled(g, around[i], possible)
+    });
     Verdict::Fails(Trace {
         steps,
         loop_start: Some(loop_start),
         failure: None,
-        waiting: vec![],
+        waiting,
     })
 }
 

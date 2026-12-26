@@ -373,6 +373,7 @@ monitor "she gets something":
   4. Eat: jar = 0, hungry = false, waiting (monitor) = false
   5. GetHungry: hungry = true, waiting (monitor) = true
   6. nothing more happens (the run stays here) (back to step 5; repeats forever)
+    Bake could happen while this repeats, but it is `(unfair)`, so nothing forces it
 ```
 
 **Pending** means that something is still open. Ana waits, the jar is empty, and whoever bakes may stay away, because [`Bake` is `(unfair)`](properties.md#fairness-what-liveness-assumes). So the monitor waits for ever.

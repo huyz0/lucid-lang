@@ -6,6 +6,7 @@ Checking "Fairness"
     3. LazyC: c = 1
     4. Toggle: flag = false
     5. Toggle (back to step 3; repeats forever)
+      WeakA could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "strong is enough" holds
   ✗ "unfair may never run" fails after 5 steps (a run that repeats forever):
     0. initial state: flag = false, a = 0, b = 0, c = 0
@@ -14,5 +15,6 @@ Checking "Fairness"
     3. StrongB: b = 1
     4. Toggle: flag = false
     5. Toggle (back to step 3; repeats forever)
+      LazyC could happen while this repeats, but it is `(unfair)`, so nothing forces it
   ✓ no runtime errors
 16 reachable states, 32 steps, longest shortest path 5.

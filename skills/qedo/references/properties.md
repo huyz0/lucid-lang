@@ -40,7 +40,7 @@ Operators nest freely: `always (P implies eventually Q)`. A failure is a lasso: 
 - Default: every fairness unit is weakly fair: if it stays enabled, it eventually steps. A unit is one action of one copy, one process of one copy, or one message handler of one copy. Parameters and `pick` values are not units.
 - `(unfair)` on an action or process: it may never run (use for the environment: users, arrivals, timeouts you do not want to rely on). Where only unfair steps are possible, a run may stay in that state forever, shown as "nothing more happens". This is not a deadlock.
 - `(strongly fair)`: if it is enabled again and again, it eventually runs. Needed when a competitor can keep disabling it (a lock taken by others).
-- If a liveness property fails with a lasso where something enabled never runs, check whether the right unit is fair. If it passes, ask whether it passes only because of a fairness assumption you would not get in reality.
+- If a liveness property fails, lines below the lasso name the units that are possible in the loop but never run, and why nothing forces them: ``Bake could happen while this repeats, but it is `(unfair)`, so nothing forces it``. Check whether the right unit is fair. If it passes, ask whether it passes only because of a fairness assumption you would not get in reality.
 
 ## Livelock
 
