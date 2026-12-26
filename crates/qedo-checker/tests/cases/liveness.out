@@ -8,6 +8,8 @@ Checking "Liveness"
     4. Next: light = red
     5. Next: light = green
     6. Next (back to step 3; repeats forever)
+      Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
+      Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "red until green" holds
   ✗ "cars leave" fails after 5 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
@@ -16,6 +18,8 @@ Checking "Liveness"
     3. Next: light = yellow
     4. Next: light = red
     5. Next (back to step 2; repeats forever)
+      Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
+      Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✗ "settles" fails after 8 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Arrive: cars = 1
@@ -34,6 +38,8 @@ Checking "Liveness"
     3. Next: light = yellow
     4. Next: light = red
     5. Next (back to step 2; repeats forever)
+      Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
+      Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "always yellow" holds
   ✗ "cars clear and lights cycle" fails after 5 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
@@ -42,12 +48,15 @@ Checking "Liveness"
     3. Next: light = yellow
     4. Next: light = red
     5. Next (back to step 2; repeats forever)
+      Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
+      Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✗ "lights cycle and cars pile up" fails after 4 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Next: light = green
     2. Next: light = yellow
     3. Next: light = red
     4. Next (back to step 1; repeats forever)
+      Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
   ✗ "green comes and cars never pile up" fails after 10 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Arrive: cars = 1

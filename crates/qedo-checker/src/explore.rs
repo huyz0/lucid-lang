@@ -92,9 +92,10 @@ pub struct Graph {
     pub init: Vec<u32>,
     /// Whether a state's successors were explored (not cut by a bound).
     pub expanded: Vec<bool>,
-    /// Steps of fair units that are possible but have no edge, because they
-    /// leave the `int` range or hit an error: state and unit, in order.
-    pub cut: Vec<(u32, u32)>,
+    /// Units with steps that are possible but have no edge, because they
+    /// leave the `int` range or hit an error: state and unit, in order, and
+    /// whether all of these steps hit an error.
+    pub cut: Vec<(u32, u32, bool)>,
     /// The claim on its directory, if it is on disk (see `disk::claim`).
     #[cfg(unix)]
     claim: Option<crate::disk::Claim>,
@@ -114,7 +115,7 @@ impl Graph {
             + self.edge_start.memory()
             + self.edges.memory()
             + self.expanded.capacity()
-            + self.cut.capacity() * 8
+            + self.cut.capacity() * std::mem::size_of::<(u32, u32, bool)>()
     }
 
     /// The length of the path that first found state `s`: a shortest one, but
@@ -169,13 +170,14 @@ impl Graph {
         }
     }
 
-    /// The fair units with a step of state `s` that has no edge.
-    pub fn cut_units(&self, s: u32) -> impl Iterator<Item = u32> + '_ {
-        let first = self.cut.partition_point(|&(state, _)| state < s);
+    /// The units with a step of state `s` that has no edge, and whether all
+    /// of these steps hit an error.
+    pub fn cut_units(&self, s: u32) -> impl Iterator<Item = (u32, bool)> + '_ {
+        let first = self.cut.partition_point(|cut| cut.0 < s);
         self.cut[first..]
             .iter()
-            .take_while(move |&&(state, _)| state == s)
-            .map(|&(_, unit)| unit)
+            .take_while(move |cut| cut.0 == s)
+            .map(|&(_, unit, fails)| (unit, fails))
     }
 
     pub fn out(&self, s: u32) -> &[Edge] {
@@ -264,7 +266,8 @@ pub struct Trace {
     pub loop_start: Option<usize>,
     /// What went wrong at the end, e.g. a runtime error message.
     pub failure: Option<String>,
-    /// What each part of the model waits for at the end, in a deadlock.
+    /// What each part of the model waits for at the end, in a deadlock. For a
+    /// lasso: what could happen in the cycle, but nothing forces it.
     pub waiting: Vec<String>,
 }
 
@@ -923,8 +926,8 @@ struct Expansion {
     /// The first runtime error, with the unit that hit it.
     error: Option<(u32, EvalError)>,
     int_bound: bool,
-    /// The fair units with a step that was cut or failed (see [`Graph::cut`]).
-    cut: Vec<u32>,
+    /// The units with a step that was cut or failed (see [`Graph::cut`]).
+    cut: Vec<(u32, bool)>,
     /// No successors and the state is a legitimate end (`done when`, every
     /// process finished).
     legit_end: bool,
@@ -1199,13 +1202,12 @@ fn expand_state(
         if patience.gave_up.get() {
             break;
         }
+        let mut lost = outs.iter().filter(|o| !matches!(o, Step::Next { .. }));
+        if let Some(first) = lost.next() {
+            let error = |o: &Step| matches!(o, Step::Error(_));
+            x.cut.push((u as u32, error(first) && lost.all(error)));
+        }
         for o in outs.iter() {
-            if !matches!(o, Step::Next { .. })
-                && m.units[u].fairness != Fairness::Unfair
-                && x.cut.last() != Some(&(u as u32))
-            {
-                x.cut.push(u as u32);
-            }
             match o {
                 Step::Next { .. } => {}
                 Step::Error(e) => {
@@ -1654,7 +1656,9 @@ impl<'m> Builder<'m> {
         }
         self.g.steps += steps;
         if self.g.complete {
-            self.g.cut.extend(x.cut.iter().map(|&u| (i, u)));
+            self.g
+                .cut
+                .extend(x.cut.iter().map(|&(u, fails)| (i, u, fails)));
         }
         let any_error = x.error.is_some();
         if let Some((u, e)) = x.error {
@@ -1771,9 +1775,10 @@ impl<'m> Builder<'m> {
         o.u32s(&g.init)?;
         o.bytes(&g.expanded.iter().map(|&x| x as u8).collect::<Vec<_>>())?;
         o.len(g.cut.len())?;
-        for &(s, u) in &g.cut {
+        for &(s, u, fails) in &g.cut {
             o.u32(s)?;
             o.u32(u)?;
+            o.bool(fails)?;
         }
         o.len(self.watches.len())?;
         for w in &self.watches {
@@ -1885,7 +1890,7 @@ impl<'m> Builder<'m> {
         g.init = i.u32s()?;
         g.expanded = i.bytes()?.into_iter().map(|x| x != 0).collect();
         for _ in 0..i.len(u32::MAX as u64)? {
-            g.cut.push((i.u32()?, i.u32()?));
+            g.cut.push((i.u32()?, i.u32()?, i.bool()?));
         }
         // The checksum vouches for the data and the model hash (which
         // includes the checker's version) for its meaning, so the graph is
@@ -3178,7 +3183,7 @@ mod engine_tests {
         let m = model("var n: int = 0\naction Up:\n    n = n + 1\n");
         let (ex, _) = explore(&m, initial_states(&m).unwrap());
         let g = &ex.graph;
-        assert_eq!(g.cut, [(8, 0)]);
+        assert_eq!(g.cut, [(8, 0, false)]);
         assert_eq!(
             g.memory(),
             g.states.memory()
@@ -3187,7 +3192,7 @@ mod engine_tests {
                 + g.edge_start.memory()
                 + g.edges.memory()
                 + g.expanded.capacity()
-                + g.cut.capacity() * 8
+                + g.cut.capacity() * 12
         );
     }
 

@@ -3,6 +3,7 @@ Checking "A paused radio"
     0. initial state: got = false, Radio is at start, radio = []
     1. Call, sent Ping: radio = [Ping]
     2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+      Radio process could happen while this repeats, but Radio `may pause`, so nothing forces it
   ✓ no runtime errors
   ✓ no deadlock
 4 reachable states, 5 steps, longest shortest path 3.

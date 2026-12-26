@@ -90,7 +90,12 @@ export interface State {
 }
 export interface Trace {
   failure?: string | null;
-  /** For a deadlock: what each one waits for. */
+  /** For a run that repeats forever: the step that the last one goes back to. */
+  loop_start?: number | null;
+  /**
+   * For a deadlock: what each one waits for. For a run that repeats forever:
+   * what could happen there, but nothing forces it.
+   */
   waiting?: string[];
   ids?: Uint32Array;
   steps: {

@@ -10,6 +10,7 @@ Checking "Pauses"
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
+      Paused.Run could happen while this repeats, but Paused `may pause`, so nothing forces it
   ✗ "a process may never step" fails after 9 steps (a run that repeats forever):
     0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
     1. Paused.Run: ran = true
@@ -21,6 +22,7 @@ Checking "Pauses"
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
+      Paused process and Paused.Run could happen while this repeats, but Paused `may pause`, so nothing forces them
   ✗ "a message may stay" fails after 9 steps (a run that repeats forever):
     0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
     1. Paused ran step start: stepped = true, Paused is done
@@ -32,6 +34,7 @@ Checking "Pauses"
     7. Deaf ignores a message: other = []
     8. Tick: beat = true
     9. Tick (back to step 7; repeats forever)
+      Paused.Run and Paused.on Ping could happen while this repeats, but Paused `may pause`, so nothing forces them
   ✗ "an ignored message may stay" fails after 7 steps (a run that repeats forever):
     0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []
     1. Paused ran step start: stepped = true, Paused is done
@@ -41,6 +44,7 @@ Checking "Pauses"
     5. Nagger ran step start, sent Pong: Nagger is at line 40, other = [Pong]
     6. Tick: beat = true
     7. Tick (back to step 5; repeats forever)
+      Paused.Run could happen while this repeats, but Paused `may pause`, so nothing forces it
   ✓ "other actors keep going" holds
   ✓ "it can still run" holds; it is reached in 7 steps:
     0. initial state: ran = false, stepped = false, got = false, steady = false, nagged = false, beat = false, Paused is at start, Steady is at start, Nagger is at start, net = [], other = []

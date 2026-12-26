@@ -7,6 +7,7 @@ Checking "Faults that need not happen"
     4. Again, sent Pong: again = true, net = [Pong]
     5. lose a message from net: net = []
     6. nothing more happens (the run stays here) (back to step 5; repeats forever)
+      Paused.Run could happen while this repeats, but Paused `may pause`, so nothing forces it
   ✗ "a crashed server may never restart" fails after 8 steps (a run that repeats forever):
     0. initial state: ran = false, sent = false, again = false, Server.up = false, Server crashed = false, net = []
     1. Send, sent Ping: sent = true, net = [Ping]

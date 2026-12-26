@@ -44,7 +44,7 @@ Checking "Two transfers"
 ```
 
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
-- Counterexamples are shortest, except for liveness, in random runs, with `skip orders on`, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
+- Counterexamples are shortest, except for liveness, in random runs, with `skip orders on`, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`. Lines below it name what [nothing forces](properties.md#fairness-what-liveness-assumes): `Bake could happen while this repeats, but …`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
 - `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it` and which part of an `and` is never true, or never together with the ones before it. A `scenario` failure says how far a run gets: ``a run can get to `A then B`, but `C` never follows``. If the search was cut short it is no failure: `not found in the part that was explored`.
 - `always possible` failures end with `from here, the condition can never become true again`.

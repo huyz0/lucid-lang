@@ -1659,10 +1659,19 @@ function render(modelSnapshot = model) {
             ? '<strong class="bad">' + esc(frame.text) + "</strong>"
             : esc(frame?.text)) +
           "</p><small>" +
-          esc(trace.failure || "Witness trace") +
+          esc(
+            trace.failure ||
+              (typeof trace.loop_start === "number"
+                ? "This run repeats forever"
+                : "Witness trace"),
+          ) +
           "</small>" +
           (trace.waiting && step === trace.steps.length - 1
-            ? '<ul aria-label="What each one waits for">' +
+            ? '<ul aria-label="' +
+              (typeof trace.loop_start === "number"
+                ? "What nothing forces"
+                : "What each one waits for") +
+              '">' +
               trace.waiting
                 .map((line) => "<li>" + esc(line) + "</li>")
                 .join("") +

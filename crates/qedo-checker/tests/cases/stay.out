@@ -3,6 +3,7 @@ Checking "A request that may never come"
     0. initial state: lit = false, asked = false, loud = false, served = false
     1. Light: lit = true
     2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+      Ask could happen while this repeats, but it is `(unfair)`, so nothing forces it
   ✓ "the light goes on before the wait" holds
   ✓ "a request is served" holds
   ✗ "nobody has to shout" fails after 4 steps (a run that repeats forever):
@@ -11,6 +12,7 @@ Checking "A request that may never come"
     2. Serve: served = true
     3. Light: lit = true
     4. Serve (back to step 3; repeats forever)
+      Shout could happen while this repeats, but it is `(unfair)`, so nothing forces it
   ✓ "a request can come" holds; it is reached in 1 step:
     0. initial state: lit = false, asked = false, loud = false, served = false
     1. Ask: asked = true

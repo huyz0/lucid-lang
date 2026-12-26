@@ -460,6 +460,7 @@ expect "there are new cookies": jar == 0 leads to jar == 1
   0. initial state: jar = 1
   1. Eat: jar = 0
   2. nothing more happens (the run stays here) (back to step 1; repeats forever)
+    Bake could happen while this repeats, but it is `(unfair)`, so nothing forces it
 ```
 
 “Nothing more happens” means that Grandma stays away. Nothing else is possible, so everything stays like this for ever. Without `(unfair)`, the rule holds.
@@ -501,9 +502,14 @@ expect "she gets to school": eventually ana == school
   2. ComeIn: ana = kitchen
   3. GoOut: ana = garden
   4. ComeIn (back to step 0; repeats forever)
+    TakeTheBus could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
 ```
 
-In step 4, Ana is back in the kitchen, as in line 0. So she goes out, comes in, goes out, comes in, and so on for ever. She could take the bus each time when she is in the kitchen, but she never does.
+In step 4, Ana is back in the kitchen, as in line 0. So she goes out, comes in, goes out, comes in, and so on for ever.
+
+The last line names what the story leaves out: she could take the bus each time when she is in the kitchen, but she never does. There is such a line for each action, process and `on` that is possible somewhere in the part that repeats and never happens there, because no [promise](#fairness-what-liveness-assumes) helps. It need not be what your rule is missing. After three names, Qedo only says how many more there are.
+
+There is none for a crash, a restart, a message that gets lost, comes twice or is [ignored by an actor](messaging.md#ignore), or time that passes, or for a step that can only [hit an error](checking.md#result-words) there. If `check:` has an [`ignore`](checking.md#ignore), there are no such lines.
 
 ### Now and then is not enough: `(strongly fair)` {#strongly-fair}
 
@@ -547,7 +553,7 @@ Each of these has a promise of its own:
 
 A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter, of a `pick` or in a message has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
 
-If such a rule fails, ask: is there somebody in the loop who could do something, and never does? If the real one would do it, change the option. If the rule holds, also ask whether the promises are true.
+If such a rule fails, look at the lines with `could happen while this repeats`. If the real one would do it, change the option. If the rule holds, also ask whether the promises are true.
 
 ## Busy, but nothing gets done: livelock {#livelock}
 
@@ -575,6 +581,7 @@ action Read (progress):
   1. Switch: lamp = true
   2. Switch: lamp = false
   3. Switch (back to step 1; repeats forever)
+    Read could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
 ```
 
 You don’t write a rule for it. In a process, `then store (progress)` marks a step.

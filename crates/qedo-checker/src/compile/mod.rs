@@ -1289,6 +1289,7 @@ impl<'a> Compiler<'a> {
                 keys: None,
                 single: a.multiplicity == Multiplicity::Single,
                 pool: matches!(a.multiplicity, Multiplicity::Pool(_)),
+                pauses: false,
                 base: 0,
                 stride: 0,
                 vars: vec![],
@@ -1824,7 +1825,10 @@ impl<'a> Compiler<'a> {
         for m in &decl.modifiers {
             let w: Vec<&str> = m.words.iter().map(|w| w.name.as_str()).collect();
             match w.as_slice() {
-                ["may", "pause"] => paused = true,
+                ["may", "pause"] => {
+                    paused = true;
+                    self.m.actors[a as usize].pauses = true;
+                }
                 ["restart", "resetting", names @ ..] => {
                     // An actor that `is` another has the list of both.
                     let out = resets.get_or_insert_default();

@@ -75,7 +75,11 @@ for (const file of readdirSync(join(here, "docs"), { recursive: true, encoding: 
     } else if (model && /^[✓✗] /.test(body)) {
       const stdout = run("check");
       const plain = (lines: string) => lines.replace(/^ +/gm, "").trim();
-      assert.ok(plain(stdout).includes(plain(body)), `${file}:\n${body}\nQedo prints:\n${stdout}`);
+      const shown = `${file}:\n${body}\nQedo prints:\n${stdout}`;
+      assert.ok(plain(stdout).includes(plain(body)), shown);
+      // The page must not stop before the lines that explain a run.
+      const [, rest = ""] = plain(stdout).split(plain(body));
+      assert.doesNotMatch(rest, /^\n.* could happen while this repeats/, shown);
     }
   }
 }

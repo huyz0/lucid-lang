@@ -390,6 +390,11 @@ view:
       const { printed } = example();
       const text = `\n${block.body.replace(/^ +/gm, "").trim()}\n`;
       expect(printed.includes(text), `${place}:${text}Qedo prints:\n${printed}`);
+      const [, rest = ""] = printed.split(text);
+      expect(
+        !/^.* could happen while this repeats/.test(rest),
+        `${place}: the block stops before ${rest.split("\n")[0]}`,
+      );
       const lines = text.trim().split("\n");
       lines.forEach((line, i) =>
         expect(
