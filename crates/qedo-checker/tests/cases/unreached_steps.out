@@ -1,0 +1,8 @@
+Checking "Steps that never happen, with names that others have"
+  ✓ no runtime errors
+  ✓ no deadlock
+All 2 properties hold in all 4 reachable states.
+Never happened: Sleeper process.
+  W.rest always waits for `x == 5` (line 10)
+  W.work (line 13) is never reached
+  Sleeper.start always waits for `x == 3` (line 16)

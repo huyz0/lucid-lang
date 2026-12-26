@@ -1415,7 +1415,7 @@ impl<'m> Writer<'m> {
             let stay = match link {
                 Link::Immediately => continue,
                 Link::Then => format!("{seen} \\cap {{{k}}}"),
-                Link::Without(ev) => {
+                Link::Without(ev, _) => {
                     let mut cx = Cx::new(view.clone(), None, names);
                     let test = self.step_matches(ev, &mut cx)?;
                     format!("IF {} THEN {{}} ELSE {seen} \\cap {{{k}}}", test.s)

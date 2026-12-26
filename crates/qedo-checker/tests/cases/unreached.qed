@@ -1,0 +1,44 @@
+model "Why a goal, a step or a scenario is never reached"
+
+var jar: 0..2 = 2
+var lid: bool = false
+actor Kid count 2:
+    action Eat:
+        when jar > 0
+        jar -= 1
+action Bake:
+    when jar == 0 and not lid
+    jar = 2
+action Close:
+    when jar > 2 or lid
+    lid = true
+actor Cook:
+    var tired: bool = false
+    process:
+        when jar == 1
+        then rest
+        when tired and jar == 0
+        then sleep
+        when jar == 2
+        tired = true
+expect "one part": possible jar == 0 and lid
+expect "two parts": possible jar == 1 and lid and jar > 2
+expect "never together": possible jar == 1 and jar == 2
+expect "no parts": possible jar > 2
+expect "through a step": possible last step is Bake and jar == 1
+expect "for each": for each n in 1..4: possible jar == n and not lid
+scenario "first": Close then Bake
+scenario "first state": [lid] then Bake
+scenario "follows": (Bake then Kid.Eat) then (Kid.Eat then Close)
+scenario "very next": Bake then immediately Kid.Eat then immediately Bake
+scenario "not at all next": Bake then immediately Close
+scenario "without": Bake then, without Kid.Eat, Bake
+scenario "not at all without": Bake then, without Kid.Eat, Close then Bake
+scenario "a condition": Bake then [jar == 1
+    and lid]
+scenario "long": Kid.Eat then immediately Kid.Eat then, without Close, Bake then Kid.Eat then Kid.Eat then Bake then Close
+scenario "impossible" (impossible): Close
+scenario "a copy": for each k in Kid: Bake then k.Eat then Close
+scenario "a condition next": Bake then immediately [jar == 0]
+scenario "a condition without": Bake then, without Kid.Eat, [jar == 0]
+scenario "true only at the event": Bake then immediately [jar == 2]

@@ -54,6 +54,17 @@ impl Reads {
         }
     }
 
+    /// The locals that `e` names, also those that it binds itself.
+    pub fn locals(e: &E) -> Vec<Local> {
+        let mut out = Vec::new();
+        walk(e, &mut |e| {
+            if let K::Local(l) = e.k {
+                out.push(l);
+            }
+        });
+        out
+    }
+
     /// Everything noted so far, each once, and whether that is not all.
     pub fn take(&self) -> (Vec<Read>, bool) {
         let mut out: Vec<Read> = Vec::new();

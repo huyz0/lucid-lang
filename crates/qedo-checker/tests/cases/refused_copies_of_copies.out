@@ -11,3 +11,4 @@ Checking "Copies of copies as messages"
   ✓ no runtime errors
 4 reachable states, 3 steps, longest shortest path 3.
 Never happened: R.on Bee, R ignores a message.
+  R.on Bee always waits for `Bee(red)` (line 18)

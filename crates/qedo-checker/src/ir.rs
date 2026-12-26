@@ -238,6 +238,32 @@ pub enum I {
     End,
 }
 
+impl I {
+    /// The locals that it sets.
+    pub fn sets(&self, out: &mut Vec<Local>) {
+        match self {
+            I::Let(l, _) | I::Pick(l, ..) | I::ForInit(l, _) => out.push(*l),
+            I::LetTuple(all, _) => out.extend(all),
+            I::ForNext { iter, vars, .. } => {
+                out.push(*iter);
+                out.extend(vars);
+            }
+            I::Receive { pat, .. } | I::Match { pat, .. } => pat.sets(out),
+            _ => {}
+        }
+    }
+}
+
+impl Pat {
+    fn sets(&self, out: &mut Vec<Local>) {
+        match self {
+            Pat::Any | Pat::Eq(_) => {}
+            Pat::Bind(l) => out.push(*l),
+            Pat::Variant(_, fields) => fields.iter().for_each(|(_, pat)| pat.sets(out)),
+        }
+    }
+}
+
 /// Where a step starting at `at` begins to do something: one with a name of
 /// its own may start at a jump to code that others share.
 pub(crate) fn lands(code: &[Ins], mut at: usize) -> usize {
@@ -400,6 +426,9 @@ pub struct Channel {
     pub fair_loss: bool,
 }
 
+/// The place of an action in [`Event::Step`]: none in a process.
+pub const ACTION: u32 = u32::MAX;
+
 /// What happened in a step, for event patterns, monitors and `last step is`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Event {
@@ -407,7 +436,8 @@ pub enum Event {
     Step {
         who: Option<(u32, u32)>,
         name: Sym,
-        /// Where a process step starts in its program. Labels can repeat.
+        /// Where a process step starts in its program, as labels can repeat;
+        /// `ACTION` for an action.
         at: u32,
     },
     Send {
@@ -458,13 +488,16 @@ pub enum EventPat {
 pub enum Link {
     Then,
     Immediately,
-    Without(EventPat),
+    /// With the place where the event is written.
+    Without(EventPat, Span),
 }
 
 /// `A then B then, without C, D`.
 #[derive(Clone, Debug)]
 pub struct Pattern {
     pub events: Vec<EventPat>,
+    /// Where each event is written.
+    pub spans: Vec<Span>,
     /// `links[i]` joins `events[i]` and `events[i + 1]`.
     pub links: Vec<Link>,
     pub frame: usize,

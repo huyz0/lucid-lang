@@ -1,0 +1,21 @@
+model "Steps that never happen, with names that others have"
+
+var x: 0..5 = 0
+actor W:
+    process:
+        x = 1
+        then work
+        x = 2
+        then rest
+        when x == 5
+        x = 3
+        then work
+        x = 4
+actor Sleeper:
+    process:
+        when x == 3
+        x = 1
+    action Tick:
+        when x == 2
+        x = 0
+done when x == 0

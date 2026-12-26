@@ -50,3 +50,4 @@ Checking model
   ✓ no runtime errors
 4 reachable states, 12 steps, longest shortest path 2.
 Never happened: P.on red.
+  P.on red always waits for `red` (line 16)

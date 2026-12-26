@@ -5,7 +5,8 @@ use crate::ir::*;
 use crate::live;
 use crate::places::Covered;
 use crate::value::Value;
-use crate::{ignored, symmetry};
+use crate::waiting::LINES;
+use crate::{ignored, symmetry, unreached};
 use std::fmt::Write as _;
 
 /// Everything found about one model (one combination of swept constants).
@@ -204,17 +205,19 @@ fn run_inner(
         .iter()
         .filter(|&&(pi, ii)| matches!(m.properties[pi].instances[ii].check, Check::Ltl(_)))
         .count();
+    let complete = unreached::complete(&m, &ex);
     let outer = property_threads(ex.workers, pending.len(), products, ex.graph.states.len());
     let inner = (ex.workers / outer).max(1);
     let decided = explore::par_map(outer, pending.len(), 1, |k| {
         let (pi, ii) = pending[k];
         let inst = &m.properties[pi].instances[ii];
-        decide(&m, &ex, &inst.check, inst.frame, inner, (pi, ii))
+        decide(&m, &ex, inst, complete, inner, (pi, ii))
     });
     for ((pi, ii), v) in pending.into_iter().zip(decided) {
         found[pi][ii] = Some((v, String::new()));
     }
     let mut results = Vec::new();
+    let mut goals = Vec::new();
     let mut unreal = Vec::new();
     let mut real_run = |t: Trace, name: &str, rule: Option<&Instance>| {
         if let Some(sym) = &m.symmetry {
@@ -243,6 +246,11 @@ fn run_inner(
             Verdict::Witnessed(t) => Verdict::Witnessed(real_run(t, &p.name, inst)),
             v => v,
         };
+        if let (Verdict::Fails(_), Some(inst), true) = (&verdict, inst, complete) {
+            if let Check::Possible(e) = &inst.check {
+                goals.push((results.len(), (e, inst.frame)));
+            }
+        }
         let binding = match (&verdict, inst) {
             (Verdict::Fails(_) | Verdict::Unknown(_), Some(inst)) => inst.binding.clone(),
             _ => String::new(),
@@ -252,6 +260,13 @@ fn run_inner(
             binding,
             verdict,
         });
+    }
+    let (failed, conditions): (Vec<usize>, Vec<_>) = goals.into_iter().unzip();
+    let whys = unreached::possible(&m, &ex, &conditions);
+    for (k, why) in failed.into_iter().zip(whys) {
+        if let (Verdict::Fails(t), Some(why)) = (&mut results[k].verdict, why) {
+            t.failure = Some(format!("{NEVER}: {why}"));
+        }
     }
     let vacuous = crate::vacuity::notes(&m, &ex, &results, ex.workers);
     if let Some((s, u, e)) = &ex.runtime_error {
@@ -322,9 +337,14 @@ fn run_inner(
         .zip(&fired_n)
         .map(|(u, n)| (u.name.clone(), *n))
         .collect();
+    let mut coverage = crate::places::coverage(&m, &fired_n, &ex.graph.events);
+    // In a deadlock, what each one waits for is there, and comes first.
+    if complete && ex.deadlock.is_none() {
+        unreached::steps(&m, &ex, &mut coverage);
+    }
     let report = Report {
         results,
-        coverage: crate::places::coverage(&m, &fired_n, &ex.graph.events),
+        coverage,
         states: ex.graph.states.len(),
         steps: ex.graph.steps,
         depth: ex.max_depth,
@@ -354,27 +374,34 @@ fn property_threads(workers: usize, pending: usize, products: usize, states: usi
     workers.min(jobs).max(1)
 }
 
+const NEVER: &str = "no reachable state satisfies it";
+
 fn decide(
     m: &Model,
     ex: &Exploration,
-    check: &Check,
-    frame: usize,
+    inst: &Instance,
+    complete: bool,
     workers: usize,
     key: (usize, usize),
 ) -> Verdict {
-    let missing = |why: &str| match ex.limits.any() {
+    let frame = inst.frame;
+    let missing = |what: &str, why: &dyn Fn() -> Option<String>| match ex.limits.any() {
         true => Verdict::Unknown(explore::NOT_FOUND.into()),
         false => Verdict::Fails(Trace {
             steps: vec![],
             loop_start: None,
-            failure: Some(why.into()),
+            failure: Some(match complete.then(why).flatten() {
+                Some(why) => format!("{what}: {why}"),
+                None => what.into(),
+            }),
             waiting: vec![],
         }),
     };
-    match check {
+    match &inst.check {
         // Invariants not broken during exploration hold.
         Check::Invariant(_) | Check::Start(_) => Verdict::Holds,
-        Check::Possible(_) => missing("no reachable state satisfies it"),
+        // Its reason comes later, for all of them together.
+        Check::Possible(_) => missing(NEVER, &|| None),
         Check::AlwaysPossible(_) => explore::always_possible(ex, key),
         Check::Conserved(e) => explore::conserved(m, ex, e, frame, workers),
         Check::Never(p) => match explore::find_pattern(m, ex, p) {
@@ -385,9 +412,11 @@ fn decide(
             Ok(None) => Verdict::Holds,
             Err(e) => Verdict::Unknown(e.message),
         },
-        Check::Witness(p) => match explore::find_pattern(m, ex, p) {
-            Ok(Some(t)) => Verdict::Witnessed(t),
-            Ok(None) => missing("no run contains this sequence of events"),
+        Check::Witness(p) => match explore::follow_pattern(m, ex, p) {
+            Ok(Ok(t)) => Verdict::Witnessed(t),
+            Ok(Err(partly)) => missing("no run contains this sequence of events", &|| {
+                unreached::scenario(m, ex, p, &partly)
+            }),
             Err(e) => Verdict::Unknown(e.message),
         },
         Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers, key),
@@ -705,8 +734,24 @@ pub fn render(r: &Report) -> String {
         .filter(|(_, n)| *n == 0)
         .map(|(name, _)| name.as_str())
         .collect();
+    let whys = r.coverage.iter();
+    let whys: Vec<_> = whys.filter_map(|c| Some((c, c.why.as_ref()?))).collect();
     if !never.is_empty() {
         let _ = writeln!(out, "Never happened: {}.", never.join(", "));
+    } else if !whys.is_empty() {
+        // Steps of a process that does others.
+        out.push_str("Never happened:\n");
+    }
+    let shown = if whys.len() > LINES + 1 {
+        LINES
+    } else {
+        whys.len()
+    };
+    for (c, why) in &whys[..shown] {
+        let _ = writeln!(out, "  {}{} {why}", c.place.name, c.at);
+    }
+    if shown < whys.len() {
+        let _ = writeln!(out, "  and {} more", whys.len() - shown);
     }
     for n in &m.notes {
         let _ = writeln!(out, "Note: {n}");

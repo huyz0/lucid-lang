@@ -52,7 +52,7 @@ Checking "Patterns"
     4. Reset: x = 0
     5. ATM[1].Pay: x = 1, ATM[1].paid = 2
     the pattern is complete here
-  ✗ "scenario: never happens" fails: no run contains this sequence of events
+  ✗ "scenario: never happens" fails: no run contains this sequence of events: a run can get to `Reset`, but `Reset` never follows
   ✓ no runtime errors
   ✗ no deadlock fails after 5 steps:
     0. initial state: x = 0, ATM[1].paid = 0, ATM[2].paid = 0

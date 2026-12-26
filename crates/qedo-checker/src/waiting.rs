@@ -11,16 +11,17 @@ use crate::ir::*;
 use crate::reads::{Part, Read, Reads};
 use crate::report::show_slot;
 use crate::value::Value;
+use crate::visit::pattern;
 use qedo_core::ast::BinaryOp;
 use qedo_core::Span;
 use std::collections::BTreeMap;
 
 /// At most this many lines are shown.
-const LINES: usize = 10;
+pub(crate) const LINES: usize = 10;
 /// At most this many conditions or values are shown in a line.
 const FEW: usize = 3;
 /// Longer conditions and values are cut or left out.
-const LONG: usize = 80;
+pub(crate) const LONG: usize = 80;
 
 const MESSAGE: &str = "for a message";
 /// After a value that the step has changed before it stops.
@@ -42,13 +43,8 @@ pub fn waiting(m: &Model, run: &[TraceStep]) -> Vec<String> {
     let state = &last.state;
     let mut lines: Vec<Line> = Vec::new();
     for (u, unit) in m.units.iter().enumerate() {
-        let prog = match unit.kind {
-            UnitKind::Program { prog, .. } => prog,
-            UnitKind::Process => match process(m, unit) {
-                Some(p) => p.prog,
-                None => continue,
-            },
-            _ => continue,
+        let Some(prog) = program(m, unit) else {
+            continue;
         };
         let crashed = unit.owner.filter(|&(a, c)| {
             let actor = &m.actors[a as usize];
@@ -58,12 +54,7 @@ pub fn waiting(m: &Model, run: &[TraceStep]) -> Vec<String> {
         let line = match crashed {
             Some((a, c)) => Some((format!("{} has crashed", m.actor_copy_name(a, c)), None)),
             None => {
-                let of = Of {
-                    m,
-                    run,
-                    unit,
-                    prog: &m.programs[prog as usize],
-                };
+                let of = Of { m, run, unit, prog };
                 of.line(&halts(m, state, u))
             }
         };
@@ -141,6 +132,16 @@ fn in_a_circle(m: &Model, circle: &[Copy]) -> String {
 
 fn process<'m>(m: &'m Model, unit: &Unit) -> Option<&'m Process> {
     m.actors[unit.owner?.0 as usize].process.as_ref()
+}
+
+/// The program of an action, handler or process.
+fn program<'m>(m: &'m Model, unit: &Unit) -> Option<&'m Program> {
+    let prog = match unit.kind {
+        UnitKind::Program { prog, .. } => prog,
+        UnitKind::Process => process(m, unit)?.prog,
+        _ => return None,
+    };
+    Some(&m.programs[prog as usize])
 }
 
 /// One action, handler or process.
@@ -413,13 +414,8 @@ impl Of<'_> {
         queue_slot(env, chan.chan, chan.index.as_ref(), frame).ok()
     }
 
-    /// The text of a condition and where it stands.
     fn quote(&self, span: Span) -> String {
-        match self.m.sources.read(span) {
-            Some((text, Some(place))) => format!("`{}` ({place})", short(text)),
-            Some((text, None)) => format!("`{}`", short(text)),
-            None => "a condition".into(),
-        }
+        quote(self.m, span)
     }
 
     /// `x = 2 since step 3 (Up)` for each value.
@@ -534,8 +530,144 @@ fn part(m: &Model, state: &[Value], slot: usize, path: &[Part]) -> Option<Value>
     Some(value)
 }
 
+/// The text of a condition and where it stands.
+pub(crate) fn quote(m: &Model, span: Span) -> String {
+    match m.sources.read(span) {
+        Some((text, Some(place))) => format!("`{}` ({place})", short(text)),
+        Some((text, None)) => format!("`{}`", short(text)),
+        None => "a condition".into(),
+    }
+}
+
+/// The text of a part of a model, without its line.
+pub(crate) fn text(m: &Model, span: Span) -> Option<String> {
+    m.sources.read(span).map(|(text, _)| short(text))
+}
+
+/// Where a step stops: the instruction and, for a condition, which part of it.
+pub(crate) type Stop = (usize, Option<(u32, u32)>);
+
+/// Every place where unit `u` stops in `state`. `None` for too many, or if the
+/// step has changed what stops it.
+pub(crate) fn stops(m: &Model, state: &[Value], u: usize) -> Option<Vec<Stop>> {
+    let halts = halts(m, state, u);
+    let prog = program(m, &m.units[u])?;
+    let stop = |halt: &Halt| {
+        let part = stopped_before(m, state, u, prog, halt)?;
+        Some((halt.at, part.map(|e| (e.span.start, e.span.end))))
+    };
+    match halts.more {
+        true => None,
+        false => halts.all.iter().map(stop).collect(),
+    }
+}
+
+/// Whether what stops the step at `halt` was so in `state` too, before its own
+/// changes. For a condition, with the part that is false.
+fn stopped_before<'m>(
+    m: &'m Model,
+    state: &[Value],
+    u: usize,
+    prog: &'m Program,
+    halt: &Halt,
+) -> Option<Option<&'m E>> {
+    let i = &prog.code[halt.at].i;
+    let mut frame = halt.frame.clone();
+    let env = |state| Env {
+        me: m.units[u].owner,
+        ..Env::new(m, state)
+    };
+    if let I::When(c) = i {
+        let part = match c.k {
+            K::Binary(BinaryOp::And, ..) => {
+                first_false(&env(&halt.state), c, &mut frame).ok()??
+            }
+            _ => c,
+        };
+        let known = halt.wrote.is_empty() || same(m, state, u, halt, part);
+        return known.then_some(Some(part));
+    }
+    if halt.wrote.is_empty() {
+        return Some(None);
+    }
+    let wrote = |slot: usize| halt.wrote.contains(&(slot as u32));
+    // The queue is the one that it would have been before.
+    let queue = |chan: &ChanRef, frame: &mut Vec<Value>| {
+        let index = chan.index.as_ref();
+        let known = index.is_none_or(|e| same(m, state, u, halt, e));
+        known.then_some(queue_slot(&env(state), chan.chan, index, frame).ok()?)
+    };
+    let known = match i {
+        I::Pick(_, of, _) => same(m, state, u, halt, of),
+        I::Send {
+            chan,
+            broadcast: true,
+            ..
+        } => {
+            let ch = &m.channels[chan.chan as usize];
+            let mut slots = ch.base as usize..(ch.base + ch.instances) as usize;
+            slots.any(|slot| {
+                let full = matches!(&state[slot], Value::List(q) if q.len() >= ch.capacity);
+                full && !wrote(slot)
+            })
+        }
+        I::Send { chan, .. } => !wrote(queue(chan, &mut frame)?),
+        I::Receive { chan, pat } => {
+            let mut fits = true;
+            pattern(pat, &mut |e| fits &= same(m, state, u, halt, e));
+            fits && !wrote(queue(chan, &mut frame)?)
+        }
+        I::Spawn { actor, .. } => {
+            let actor = &m.actors[*actor as usize];
+            let alive = actor.alive?;
+            (0..actor.copies).all(|c| state[actor.slot(c, alive)] == Value::Bool(true))
+        }
+        _ => false,
+    };
+    known.then_some(None)
+}
+
+/// Whether `e` has the value at `halt` that it had before the changes of the
+/// step.
+fn same(m: &Model, state: &[Value], u: usize, halt: &Halt, e: &E) -> bool {
+    if Reads::locals(e).iter().any(|l| halt.late.contains(l)) {
+        return false;
+    }
+    let value = |state| {
+        let env = Env {
+            me: m.units[u].owner,
+            ..Env::new(m, state)
+        };
+        eval(&env, e, &mut halt.frame.clone())
+    };
+    matches!((value(state), value(&halt.state)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// What unit `u` waits for at a place where it stops.
+pub(crate) fn what(m: &Model, u: usize, (at, part): &Stop) -> String {
+    let unit = &m.units[u];
+    let prog = program(m, unit).expect("it stops in its program");
+    let of = Of {
+        m,
+        run: &[],
+        unit,
+        prog,
+    };
+    let span = prog.spans.get(*at).unwrap_or(&prog.code[*at].span);
+    match (part, &prog.code[*at].i, &unit.kind) {
+        (Some((start, end)), ..) => {
+            format!(
+                "for {}",
+                of.quote(Span::new(*start as usize, *end as usize))
+            )
+        }
+        (None, I::Receive { .. }, UnitKind::Program { .. }) => format!("for {}", of.quote(*span)),
+        _ => of.what(*at),
+    }
+}
+
 /// `a, b and c`
-fn list(all: &[String], word: &str) -> Option<String> {
+pub(crate) fn list(all: &[String], word: &str) -> Option<String> {
     let (last, first) = all.split_last()?;
     Some(match first {
         [] => last.clone(),

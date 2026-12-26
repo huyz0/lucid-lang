@@ -28,3 +28,4 @@ Checking "Expressions"
   ✓ no runtime errors
 All 13 properties hold in all 21 reachable states.
 Never happened: Helper[1] process.
+  Helper.start is never reached

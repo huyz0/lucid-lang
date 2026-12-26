@@ -104,7 +104,7 @@ pub fn event_pat(p: &EventPat, f: &mut dyn FnMut(&E)) {
     }
 }
 
-fn pattern(p: &Pat, f: &mut dyn FnMut(&E)) {
+pub fn pattern(p: &Pat, f: &mut dyn FnMut(&E)) {
     match p {
         Pat::Any | Pat::Bind(_) => {}
         Pat::Eq(e) => f(e),
@@ -204,7 +204,7 @@ pub fn check(c: &Check, f: &mut dyn FnMut(&E)) {
                 event_pat(ev, f);
             }
             for l in &p.links {
-                if let Link::Without(ev) = l {
+                if let Link::Without(ev, _) = l {
                     event_pat(ev, f);
                 }
             }

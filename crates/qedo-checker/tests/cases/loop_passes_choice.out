@@ -7,3 +7,8 @@ Checking model
   ✓ no runtime errors
   ✓ no deadlock
 64 reachable states, 208 steps, longest shortest path 9.
+Never happened:
+  F.again_ is never reached
+  G.again_ is never reached
+  H.again_ (line 31) is never reached
+  H.again_ (line 33) is never reached

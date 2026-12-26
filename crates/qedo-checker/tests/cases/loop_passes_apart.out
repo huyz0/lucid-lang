@@ -24,3 +24,7 @@ Checking model
     1. A ran step start: lock_a = true, A is at critical
   ✓ no runtime errors
 576 reachable states, 2,592 steps, longest shortest path 15.
+Never happened:
+  A.again_ is never reached
+  C.again_ is never reached
+  D.again_ is never reached

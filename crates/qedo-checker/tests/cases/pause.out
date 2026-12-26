@@ -55,3 +55,4 @@ Checking "Pauses"
   ✓ no deadlock
 120 reachable states, 476 steps, longest shortest path 9.
 Never happened: Deaf.on Ping.
+  Deaf.on Ping always waits for `Ping` (line 27)

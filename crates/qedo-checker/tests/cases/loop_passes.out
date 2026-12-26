@@ -6,3 +6,6 @@ Checking "Passes of a loop"
   ✓ no runtime errors
   ✓ no deadlock
 All 3 properties hold in all 20,752 reachable states.
+Never happened:
+  Inner.never_here is never reached
+  Around.b is never reached

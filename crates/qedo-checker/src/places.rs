@@ -158,6 +158,13 @@ fn parts(code: &[Ins], at: usize) -> Vec<Span> {
 pub struct Covered {
     pub place: Place,
     pub happened: bool,
+    /// Where it starts in the program, if that can be in more than one way.
+    pub(crate) keys: Vec<Key>,
+    /// For a step that never happened, what stops it every time: `always waits
+    /// for …` or `is never reached`.
+    pub why: Option<String>,
+    /// ` (line 11)` for a step with a reason whose name another step has too.
+    pub(crate) at: String,
 }
 
 /// Which steps happened, given how often each unit took one and the kinds of
@@ -188,8 +195,17 @@ pub(crate) fn coverage(m: &Model, fired: &[u64], events: &[(Vec<Event>, bool)]) 
             _ => false,
         };
         match out.iter_mut().find(round) {
-            Some(known) => known.happened |= happened,
-            None => out.push(Covered { place, happened }),
+            Some(known) => {
+                known.happened |= happened;
+                known.keys.push(place.key);
+            }
+            None => out.push(Covered {
+                keys: vec![place.key],
+                place,
+                happened,
+                why: None,
+                at: String::new(),
+            }),
         }
     }
     out

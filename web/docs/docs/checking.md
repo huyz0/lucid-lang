@@ -125,22 +125,23 @@ Two rules are always there, also if you don’t write them: `no runtime errors` 
 
 ### What a line can say {#result-words}
 
-| Qedo prints                                                     | What it means                                                                                      |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `holds`                                                         | The rule is true in everything that Qedo looked at.                                                |
-| `holds; it is reached in 2 steps`                               | It can happen, and here is a story that shows it.                                                  |
-| `fails after 2 steps`                                           | It can break, and here is a story that shows it.                                                   |
-| `no reachable state satisfies it`                               | A `possible` that can’t happen. There is no story to show.                                         |
-| `could not be checked: not found in the part that was explored` | Qedo was [stopped](#incomplete) before it found what a `possible` asks for.                        |
-| `no step is possible here, and this is not a finished state`    | Everybody is stuck. This is a [deadlock](properties.md#deadlock-and-termination).                  |
-| `waits for …, but …`                                            | What somebody needs before it can go on, [when everybody is stuck](properties.md#waits).           |
-| `(back to step 1; repeats forever)`                             | The story [goes round for ever](properties.md#lasso) from here.                                    |
-| `nothing more happens (the run stays here)`                     | The story stops, because nobody has to do anything.                                                |
-| `the pattern is complete here`                                  | The [events](events.md) of a `never (…)` have all happened.                                        |
-| `from here, the condition can never become true again`          | There is no way back. This belongs to [`always possible`](properties.md#always-possible).          |
-| `tried a step and hit an error`                                 | Something went wrong in the middle of a step, for example a number got too big.                    |
-| `(for k = Kid[1])`                                              | The rule has a [`for each`](properties.md#for-each), and fails for this one.                       |
-| `lose a message from post`, `time passes`, `Kid[1] crashes`     | A step that nobody in the model does. It comes from a [channel, a timer or a fault](messaging.md). |
+| Qedo prints                                                     | What it means                                                                                            |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `holds`                                                         | The rule is true in everything that Qedo looked at.                                                      |
+| `holds; it is reached in 2 steps`                               | It can happen, and here is a story that shows it.                                                        |
+| `fails after 2 steps`                                           | It can break, and here is a story that shows it.                                                         |
+| `no reachable state satisfies it`                               | A `possible` that can’t happen. Often Qedo also says [which part is never true](properties.md#possible). |
+| `no run contains this sequence of events`                       | A [scenario](events.md#scenarios) that can’t happen, and often how far a story gets.                     |
+| `could not be checked: not found in the part that was explored` | Qedo was [stopped](#incomplete) before it found what a `possible` asks for.                              |
+| `no step is possible here, and this is not a finished state`    | Everybody is stuck. This is a [deadlock](properties.md#deadlock-and-termination).                        |
+| `waits for …, but …`                                            | What somebody needs before it can go on, [when everybody is stuck](properties.md#waits).                 |
+| `(back to step 1; repeats forever)`                             | The story [goes round for ever](properties.md#lasso) from here.                                          |
+| `nothing more happens (the run stays here)`                     | The story stops, because nobody has to do anything.                                                      |
+| `the pattern is complete here`                                  | The [events](events.md) of a `never (…)` have all happened.                                              |
+| `from here, the condition can never become true again`          | There is no way back. This belongs to [`always possible`](properties.md#always-possible).                |
+| `tried a step and hit an error`                                 | Something went wrong in the middle of a step, for example a number got too big.                          |
+| `(for k = Kid[1])`                                              | The rule has a [`for each`](properties.md#for-each), and fails for this one.                             |
+| `lose a message from post`, `time passes`, `Kid[1] crashes`     | A step that nobody in the model does. It comes from a [channel, a timer or a fault](messaging.md).       |
 
 ### Did everything happen? `Never happened` {#never-happened}
 
@@ -164,9 +165,19 @@ done when jar == 1
 
 ```text
 Never happened: Bake.
+  Bake always waits for `jar == 0` (line 10)
 ```
 
 It is not a failure, but often a mistake. Here, `Eat` should say `jar > 0`. In a model where nothing happens, nearly every rule holds.
+
+The line below says what the step waits for, in every state. A step of a process is listed too, if there is something to say. If the process never gets to it, the line says `is never reached`. If another step has the same name, the line number of the step stands behind it. Qedo leaves such reasons out:
+
+- if it [couldn’t look at everything](#incomplete), if a step hit an error, or if there are more than a million states,
+- with [`ignore`](#ignore) and `skip orders on`,
+- if everybody is stuck, because the [deadlock](properties.md#waits) already says what each one waits for,
+- for a step that waits for more than three different things, or that has very many choices,
+- for a step that may be in its own way, such as one that sends two messages where one fits,
+- for an action of a copy that is never spawned.
 
 ### Did it look at everything? `Incomplete` {#incomplete}
 
@@ -658,7 +669,7 @@ Each line with `means` explains a word of the simple model in the words of this 
 | `check.all_hold`          | `true` if every rule holds, in what Qedo looked at                                                                                                           |
 | `check.incomplete`        | why Qedo couldn’t look at everything. If it could, this list is empty.                                                                                       |
 | `check.results`           | for each rule its `name`, its `verdict`, and the story as `trace`. The verdict is `holds`, `fails`, `witnessed` for a `possible` with a story, or `unknown`. |
-| `check.coverage`          | for each action whether it `happened`, and on which lines it stands                                                                                          |
+| `check.coverage`          | for each action whether it `happened`, on which lines it stands, and `why` it never happened, if Qedo can say                                                |
 | `check.states`            | the number of states                                                                                                                                         |
 | `check.graph`             | all states and steps, if there are at most 64 states and no orders were skipped                                                                              |
 | `check.error`             | why the model could not start                                                                                                                                |
