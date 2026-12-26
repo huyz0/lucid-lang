@@ -142,7 +142,8 @@ $ qedo check ticket_lock.qed
 The third rule says that a client which can take a step of the simpler model
 takes one at some point. It fails if the lock can leave a client out. With
 `(strongly fair)` in the simpler model, being able to again and again is enough.
-An `(unfair)` action, or an actor that `may pause`, gives no rule.
+An `(unfair)` action, or an actor that `may pause`, gives no rule. A simpler
+model with a `fair` line is refused.
 
 The rules of the simpler model about what happens later, such as `eventually`
 and `leads to`, then appear too, except those with

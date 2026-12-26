@@ -627,7 +627,7 @@ If such a rule fails, look at the lines with `could happen while this repeats`. 
 
 If a rule holds only because of promises, a line below it names them, as in the [last example](#strongly-fair). **Ask whether each of them is true in the real world.** In that example, the bus must really take Ana some day, and she must not stay in the garden for ever. `GoOut` is not in the line: the rule holds even if she never goes out.
 
-Qedo finds these by taking promises away, one after the other, as long as the rule still holds. So all that are named are needed together with the others. Sometimes a different set would do as well, and Qedo names only one. A [`fair` line](#fair-lines) is named as `a change by Take or Give`. Copies are named once, as in `Kid.Eat`, and after three names Qedo only says how many more there are.
+Qedo finds these by taking promises away, one after the other, as long as the rule still holds. So all that are named are needed together with the others. Sometimes a different set would do as well, and Qedo names only one. A [`fair` line](#fair-lines) is named with its place, as `a change by Take or Give (line 12)`. Copies are named once, as in `Kid.Eat`, and after three names Qedo only says how many more there are.
 
 The line never names that time goes on, or that [ignored messages](messaging.md#ignore) go away, even if the rule needs it. Nobody wrote these as a step, so they have no name.
 

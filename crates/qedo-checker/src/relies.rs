@@ -40,7 +40,10 @@ pub(crate) fn relies(
         };
         match groups.iter_mut().find(|(_, all)| first(&all[0])) {
             Some((_, all)) => all.push(i),
-            None => groups.push((format!("a change by {}", m.promised(promise)), vec![i])),
+            None => {
+                let (steps, place) = (m.promised(promise), &promise.place);
+                groups.push((format!("a change by {steps} ({place})"), vec![i]));
+            }
         }
     }
     let units: Vec<Vec<usize>> = groups.iter().map(|(_, all)| all.clone()).collect();

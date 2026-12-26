@@ -1,16 +1,16 @@
 Checking "Fair lines"
   ✓ "all in the box" holds
-      relies on fairness: a change by Add happens some day if it stays possible
+      relies on fairness: a change by Add (line 36) happens some day if it stays possible
   ✓ "the lamp goes on and off" holds
-      relies on fairness: a change by Look or Switch happens some day if it stays possible
+      relies on fairness: a change by Look or Switch (line 37) happens some day if it stays possible
   ✓ "kid 2 goes on" holds
-      relies on fairness: a change by Kid.Up or Kid.Rest happens some day if it stays possible
+      relies on fairness: a change by Kid.Up or Kid.Rest (line 38) happens some day if it stays possible
   ✓ "the blue cat eats" holds
-      relies on fairness: a change by Cat[blue].Feed happens some day if it is possible again and again, and a change by Look or Switch happens some day if it stays possible
+      relies on fairness: a change by Cat[blue].Feed (line 40) happens some day if it is possible again and again, and a change by Look or Switch (line 37) happens some day if it stays possible
   ✓ "the red cat eats" holds
-      relies on fairness: a change by Cat[red].Feed or Dog.Sleep happens some day if it is possible again and again, and a change by Look or Switch happens some day if it stays possible
+      relies on fairness: a change by Cat[red].Feed or Dog.Sleep (line 39) happens some day if it is possible again and again, and a change by Look or Switch (line 37) happens some day if it stays possible
   ✓ "the dog sleeps" holds
-      relies on fairness: a change by Cat[red].Feed or Dog.Sleep happens some day if it stays possible
+      relies on fairness: a change by Cat[red].Feed or Dog.Sleep (line 39) happens some day if it stays possible
   ✗ "somebody looks" fails after 15 steps (a run that repeats forever):
     0. initial state: box = {}, lamp = false, note = 0, Kid[1].n = 0, Kid[2].n = 0, Cat[red].fed = false, Cat[blue].fed = false, Dog.asleep = false, many (monitor) = 0
     1. Add: box = {1}

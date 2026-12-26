@@ -62,7 +62,7 @@ fn a_step_that_changes_nothing_does_not_count() {
     let line = relies(&format!("{BOX}fair: Add\n"));
     assert_eq!(
         line,
-        "a change by Add happens some day if it stays possible"
+        "a change by Add (line 5) happens some day if it stays possible"
     );
 }
 
@@ -75,7 +75,7 @@ fn now_and_then() {
     let line = relies(&format!("{}strongly fair: Go\n", round("x == 0")));
     assert_eq!(
         line,
-        "a change by Go happens some day if it is possible again and again, and Down happens \
+        "a change by Go (line 12) happens some day if it is possible again and again, and Down happens \
          some day if it stays possible"
     );
     let lines = why(&format!("{}fair: Go\n", round("x == 0")));
@@ -105,6 +105,31 @@ fn one_of_several_is_enough() {
     assert!(holds(&src));
     // Not named, so `Up` and `Down` need not happen again.
     assert!(!holds(&format!("{}fair: Up or Go\n", round("x < 2"))));
+}
+
+/// `Set` is always possible, but changes something only while `x` is 1.
+#[test]
+fn a_change_now_and_then() {
+    let src = |line: &str| {
+        format!(
+            "var x: 0..1 = 0\nvar y: 0..1 = 0\naction Flip:\n    x = 1 - x\naction Set:\n    \
+             y = max(y, x)\naction Too:\n    y = max(y, x)\n{line}\nexpect \"r\": eventually y == 1\n"
+        )
+    };
+    let rest = "only now and then, so `fair` in line 9 does not force";
+    let hint = "`strongly fair` would not allow this run";
+    let first = |line: &str| why(&src(line)).remove(0);
+    assert_eq!(
+        first("fair: Set\nfair: Too"),
+        format!("Set could happen while this repeats, but it changes something {rest} it; {hint}")
+    );
+    assert_eq!(
+        why(&src("fair: Set or Too")),
+        [format!(
+            "Set and Too could happen while this repeats, but they change something {rest} them; {hint}"
+        )]
+    );
+    assert!(holds(&src("strongly fair: Set or Too")));
 }
 
 /// An action in a `fair` line has no other promise.
@@ -171,11 +196,22 @@ fn copies() {
         let lines = why(&kids(line));
         assert!(lines.contains(&left_out.to_owned()), "{line}: {lines:?}");
     }
+    let empty = report(&kids("fair for each k in Kid where k != k: k.Up"));
+    let note =
+        "`fair` in line 7 promises nothing, because its `for each` has no values to go through.";
+    assert!(
+        empty.model.notes.iter().any(|n| n == note),
+        "{:?}",
+        empty.model.notes
+    );
     let each = relies(&kids("fair for each k in Kid: k.Up or k.Rest"));
     let what = "happens some day if it stays possible";
-    assert_eq!(each, format!("a change by Kid.Up or Kid.Rest {what}"));
+    assert_eq!(
+        each,
+        format!("a change by Kid.Up or Kid.Rest (line 7) {what}")
+    );
     let one = relies(&kids("fair: Kid[2].Up"));
-    assert_eq!(one, format!("a change by Kid[2].Up {what}"));
+    assert_eq!(one, format!("a change by Kid[2].Up (line 7) {what}"));
 }
 
 /// What only a monitor sees, or what `ignore` names, is no change.
@@ -314,6 +350,21 @@ fn mistakes() {
         (
             "fair: A.start",
             "`start` is a step of a process, and `fair` takes actions",
+        ),
+        ("fair: Nope", &format!("`Nope` is not an action; {takes}")),
+        ("fair: x or Go", &format!("`x` is not an action; {takes}")),
+        (
+            "fair for each a in A: a",
+            &format!("`a` is not an action; {takes}"),
+        ),
+        // Nothing is promised, but the names have to be right.
+        (
+            "fair for each i in None: A[i].Nope",
+            "`Nope` is not an action or a process step",
+        ),
+        (
+            "fair for each i in None: A[i].wait",
+            "`wait` is a step of a process, and `fair` takes actions",
         ),
         ("fair: A[3].Down", "`A` has copies 1 to 2, not 3"),
         (

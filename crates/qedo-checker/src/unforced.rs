@@ -26,8 +26,12 @@ enum Why {
     LeftOut,
     /// This promise is kept by another step.
     Kept(usize),
-    /// Nothing that this promise is about is possible all the time.
-    Rarely(usize),
+    /// No change that this promise is about is possible all the time. The
+    /// action itself may be: `always`.
+    Rarely {
+        promise: usize,
+        always: bool,
+    },
 }
 
 /// A line for every reason, with the actions, processes and handlers that are
@@ -77,7 +81,10 @@ pub(crate) fn unforced(
                 let line = m.promises.iter().position(same).expect("this one");
                 match paid[m.units.len() + i] {
                     true => Why::Kept(line),
-                    false => Why::Rarely(line),
+                    false => Why::Rarely {
+                        promise: line,
+                        always: times == states,
+                    },
                 }
             }
             (_, Some((actor, _))) => Why::Pauses(actor),
@@ -146,10 +153,15 @@ fn line(m: &Model, why: Why, who: &[&Unit]) -> Option<String> {
             let place = &m.promises[promise].place;
             format!("`fair` in {place} asks for only one of its steps, and another one happens")
         }
-        Why::Rarely(promise) => {
+        Why::Rarely { promise, always } => {
             let place = &m.promises[promise].place;
+            let changes = match (always, who.len()) {
+                (false, _) => "",
+                (true, 1) => "it changes something ",
+                (true, _) => "they change something ",
+            };
             format!(
-                "only now and then, so `fair` in {place} does not force {it}; \
+                "{changes}only now and then, so `fair` in {place} does not force {it}; \
                  `strongly fair` would not allow this run"
             )
         }

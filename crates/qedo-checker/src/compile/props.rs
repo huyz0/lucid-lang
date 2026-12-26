@@ -7,6 +7,9 @@ use crate::value::Value;
 use qedo_core::ast::{self, BinaryOp, ExprKind, ItemKind, QuantKind, SeqKind, UnaryOp};
 use qedo_core::Span;
 
+const FAIR_TAKES: &str = "`fair` takes actions, like `fair: Take or Give` or \
+                          `fair for each p in Phil: p.Take`";
+
 /// Whether an expression uses temporal operators (so it is not a plain
 /// condition on one state).
 fn temporal(e: &ast::Expr) -> bool {
@@ -322,11 +325,7 @@ impl Compiler<'_> {
                     ExprKind::Name(name) | ExprKind::Field { field: name, .. } => {
                         actions.push((part, name));
                     }
-                    _ => self.error(
-                        part.span,
-                        "`fair` takes actions, like `fair: Take or Give` or \
-                         `fair for each p in Phil: p.Take`",
-                    ),
+                    _ => self.error(part.span, FAIR_TAKES),
                 }
             }
             for binding in &bindings {
@@ -358,6 +357,9 @@ impl Compiler<'_> {
             }
             if bindings.is_empty() && self.diags.len() == errors {
                 self.promise_nothing(steps, &actions, &mut named);
+                let why = "its `for each` has no values to go through";
+                let note = format!("`fair` in {place} promises nothing, because {why}.");
+                self.m.note(steps.span, note);
             }
         }
         let mut whole: Vec<PromisedStep> = vec![];
@@ -395,39 +397,28 @@ impl Compiler<'_> {
             return;
         };
         for (action, name) in actions {
-            let base = match &action.kind {
-                ExprKind::Field { base, .. } => Some(match &base.kind {
+            let mut action = (*action).clone();
+            if let ExprKind::Field { base, .. } = &mut action.kind {
+                let actor = match &base.kind {
                     ExprKind::Index { base, .. } => base,
-                    _ => base,
-                }),
-                _ => None,
-            };
-            let actor = base.and_then(|base| match &base.kind {
-                ExprKind::Name(n) => match self.globals.get(&n.name) {
-                    Some(G::Actor(actor)) => Some(*actor),
-                    _ => None,
-                },
-                _ => None,
-            });
-            let step = match (base, actor, bindings.first()) {
-                (_, Some(actor), _) => {
-                    let who = Some((actor, None));
-                    let name = self.syms.intern(&name.name);
-                    Some(PromisedStep { who, name })
-                }
-                (Some(_), None, None) => {
+                    _ => &*base,
+                };
+                let is_actor = matches!(&actor.kind, ExprKind::Name(n)
+                    if matches!(self.globals.get(&n.name), Some(G::Actor(_))));
+                if is_actor {
+                    // `Kid[i].Up` is about `Kid.Up`, whatever `i` is.
+                    *base = actor.clone();
+                } else if bindings.is_empty() {
                     self.error(steps.span, "`for each` has no values here");
                     return;
                 }
-                (_, None, binding) => {
-                    let mut cx = Cx::constant();
-                    cx.asks = true;
-                    for (n, v) in binding.into_iter().flatten() {
-                        cx.bind_value(n, v.clone());
-                    }
-                    self.promised_step(&mut cx, action, name)
-                }
-            };
+            }
+            let mut cx = Cx::constant();
+            cx.asks = true;
+            for (n, v) in bindings.first().into_iter().flatten() {
+                cx.bind_value(n, v.clone());
+            }
+            let step = self.promised_step(&mut cx, &action, name);
             named.extend(step.map(|step| (step, action.span)));
         }
     }
@@ -438,6 +429,14 @@ impl Compiler<'_> {
         action: &ast::Expr,
         name: &ast::Ident,
     ) -> Option<PromisedStep> {
+        let is_name = matches!(action.kind, ExprKind::Name(_));
+        if is_name && !matches!(self.globals.get(&name.name), Some(G::Action)) {
+            self.error(
+                name.span,
+                format!("`{}` is not an action; {FAIR_TAKES}", name.name),
+            );
+            return None;
+        }
         let errors = self.diags.len();
         let EventPat::Step { who, name: event } = self.event(cx, action) else {
             return None;
