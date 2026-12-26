@@ -667,4 +667,15 @@ fn a_broadcast_waits_for_one() {
     let yes = Some("P[1], P[2], then P[1] again".to_owned());
     assert_eq!(circle(&src("")), yes);
     assert_eq!(circle(&src("            send X on box[P[1]]\n")), None);
+    let three = src("            send X on box[P[3]]\n").replace("count 2", "count 3");
+    assert_eq!(circle(&three), None);
+}
+
+/// A local that was known before the step changed anything.
+#[test]
+fn a_circle_through_a_local() {
+    let src = "actor P count 2:\n    var ok: bool = false\n    process:\n        \
+        let other = P[3 - me.id]\n        when other.ok and other != me\n        ok = true\n";
+    let yes = Some("P[1], P[2], then P[1] again".to_owned());
+    assert_eq!(circle(src), yes);
 }
