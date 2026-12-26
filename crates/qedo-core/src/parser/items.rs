@@ -71,6 +71,24 @@ impl<'a> Parser<'a> {
                 self.end_line()?;
                 ItemKind::Assume(e)
             }
+            T::Ident
+                if self.at_word("fair")
+                    || self.at_word("strongly") && self.nth_is_word(1, "fair") =>
+            {
+                let strongly = self.eat_word("strongly");
+                self.bump();
+                let steps = match self.eat(T::Colon) {
+                    true => self.expr_after_colon()?,
+                    false if self.at(T::For) => self.expr()?,
+                    false => {
+                        return Err(self.unexpected(
+                            "':' and the actions, like `fair: Take or Give`, or `for each`",
+                        ))
+                    }
+                };
+                self.end_line()?;
+                ItemKind::Fair { strongly, steps }
+            }
             T::View => {
                 self.bump();
                 self.expect(T::Colon, "after 'view'")?;

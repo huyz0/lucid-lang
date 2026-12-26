@@ -1,6 +1,6 @@
 //! Model errors: each snippet must be rejected with the given first message.
 
-fn first_error(src: &str) -> String {
+pub(crate) fn first_error(src: &str) -> String {
     match qedo_checker::check(src) {
         Ok(_) => "(the model compiled)".into(),
         Err(d) => d[0].message.clone(),

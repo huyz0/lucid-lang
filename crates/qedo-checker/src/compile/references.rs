@@ -693,6 +693,11 @@ impl Index {
                 self.expr(cx, value);
             }
             I::Scenario { pattern, .. } => self.event(cx, pattern),
+            I::Fair { steps, .. } => {
+                let asks = std::mem::replace(&mut self.asks, true);
+                self.expr(cx, steps);
+                self.asks = asks;
+            }
             I::Type { def, .. } => match def {
                 TypeDef::Alias(t) => self.ty(cx, t),
                 TypeDef::Record(fs) => {

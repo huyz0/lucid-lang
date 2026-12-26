@@ -893,7 +893,7 @@ impl Compiler<'_> {
     }
 
     /// Reports a step or action `name` that the actor of `who` does not have.
-    fn has_step(&mut self, a: u32, name: &ast::Ident, actions: bool) {
+    pub(super) fn has_step(&mut self, a: u32, name: &ast::Ident, actions: bool) {
         let scope = &self.actor_scopes[a as usize];
         if scope.labels.contains(&name.name) || actions && scope.actions.contains(&name.name) {
             return;

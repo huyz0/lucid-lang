@@ -462,6 +462,8 @@ struct Unit {
     name: String,
     /// The actor whose copies can take it, as the parameter `self`.
     each: Option<u32>,
+    /// The first of the model's units that this is.
+    of: crate::ir::Unit,
     text: String,
     fairness: Fairness,
     progress: Progress,

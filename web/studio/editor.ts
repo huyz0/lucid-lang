@@ -110,7 +110,7 @@ const linkedSource = StateField.define({
 });
 
 const tokens =
-  /@[A-Za-z_]\w*|#[^\n]*|"(?:\\.|[^"\\\n])*"?|\b(?:model|type|var|action|actor|expect|when|then|process|view|done|channel|const|on|monitor|count|as|show|if|else|choose|send|receive|return|let|for|in)\b|\b(?:possible|eventually|always|never|until|and|or|not|all|some|is|true|false)\b|\b(?:[A-Z]\w*|\d+)\b|[=+\-<>!|]+/g;
+  /@[A-Za-z_]\w*|#[^\n]*|"(?:\\.|[^"\\\n])*"?|^(?:strongly[ \t]+)?fair(?=\s*:|\s+for\b)|\b(?:model|type|var|action|actor|expect|when|then|process|view|done|channel|const|on|monitor|count|as|show|if|else|choose|send|receive|return|let|for|in)\b|\b(?:possible|eventually|always|never|until|and|or|not|all|some|is|true|false)\b|\b(?:[A-Z]\w*|\d+)\b|[=+\-<>!|]+/gm;
 const colors = EditorView.decorations.compute(["doc"], ({ doc }) => {
   const spans = [];
   for (const m of doc.toString().matchAll(tokens)) {

@@ -548,6 +548,69 @@ Now the rule holds:
 
 You need this when somebody else can take the chance away, such as another kid who takes the only spoon first. **Watch out:** use it only if it is true in the real world. A strong promise makes a rule hold, but it doesn’t make your program do it.
 
+### Only real changes count: `fair` {#fair-lines}
+
+A promise for an action is kept by any step of it, also by one that changes nothing. Kai tidies up here, and may put a toy that is in the box into the box again:
+
+```qedo
+model "Tidy up"
+
+type Toy = ball | doll | car
+
+var box: set of Toy = {}
+
+action PutAway(toy: Toy):
+    box = box | {toy}
+
+expect "all toys are away": eventually len(box) == 3
+```
+
+```text
+✗ "all toys are away" fails after 3 steps (a run that repeats forever):
+  0. initial state: box = {}
+  1. PutAway: box = {ball}
+  2. PutAway: box = {ball, doll}
+  3. PutAway (back to step 2; repeats forever)
+```
+
+A line of its own with `fair:` asks for more:
+
+```qedo
+model "Tidy up"
+
+type Toy = ball | doll | car
+
+var box: set of Toy = {}
+
+action PutAway(toy: Toy):
+    box = box | {toy}
+
+fair: PutAway
+
+expect "all toys are away": eventually len(box) == 3
+```
+
+> If an action could change something all the time, it does change something some day.
+
+Now the car must go into the box too, and the rule holds.
+
+The line can also name several actions, and then **one** of them is enough:
+
+| Line                                       | What it says                                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `fair: Take or Give`                       | If one of the two could change something all the time, one of them does some day |
+| `strongly fair: Take or Give`              | The same, if one of them could do so again and again                            |
+| `fair for each p in Kid: p.Take or p.Give` | One promise for each kid                                                        |
+| `fair: Kid.Take`                           | One promise for all kids together                                               |
+
+For an action of an actor, the line has to name the actor: `Kid.Take`, `Kid[1].Take`, or `p.Take` after `for each p in Kid`. For some of the kids, add `where`, as in `for each p in Kid where p in hungry`.
+
+These lines say all that is promised about an action that they name. So `fair: Take or Give` no longer promises that `Take` happens, and no `(unfair)` or `(strongly fair)` may stand at the action. An action can be in several lines. Only actions can be in them, not a process or an `on`, and not the actions of an actor that [`may pause`](messaging.md#pause).
+
+What [`ignore`](checking.md#ignore) names and what a [monitor](events.md#monitors) remembers don’t count as a change. The simpler model of [`refines … (progress)`](generated/refinement.md) can’t have such a line yet.
+
+If you know TLA+: `fair: A or B` is `WF_vars(A \/ B)`, and `strongly fair` is `SF_vars`.
+
 ### To whom the promise goes {#fair-units}
 
 Each of these has a promise of its own:
@@ -558,13 +621,15 @@ Each of these has a promise of its own:
 
 A **copy** is [one of several alike](language/actors.md#copies), such as `Kid[1]`. A value of a parameter, of a `pick` or in a message has no promise. `Eat(who: Names)` happens some day, but it may be Ana every time.
 
+A [`fair` line](#fair-lines) is one promise for all actions in it.
+
 If such a rule fails, look at the lines with `could happen while this repeats`. If the real one would do it, change the option.
 
 ### Which promises a rule needs: `relies on fairness` {#relies}
 
 If a rule holds only because of promises, a line below it names them, as in the [last example](#strongly-fair). **Ask whether each of them is true in the real world.** In that example, the bus must really take Ana some day, and she must not stay in the garden for ever. `GoOut` is not in the line: the rule holds even if she never goes out.
 
-Qedo finds these by taking promises away, one after the other, as long as the rule still holds. So all that are named are needed together with the others. Sometimes a different set would do as well, and Qedo names only one. Copies are named once, as in `Kid.Eat`, and after three names Qedo only says how many more there are.
+Qedo finds these by taking promises away, one after the other, as long as the rule still holds. So all that are named are needed together with the others. Sometimes a different set would do as well, and Qedo names only one. A [`fair` line](#fair-lines) is named with its place, as `a change by Take or Give (line 12)`. Copies are named once, as in `Kid.Eat`, and after three names Qedo only says how many more there are.
 
 The line never names that time goes on, or that [ignored messages](messaging.md#ignore) go away, even if the rule needs it. Nobody wrote these as a step, so they have no name.
 

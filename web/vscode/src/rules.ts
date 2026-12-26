@@ -10,7 +10,7 @@ const unescape = (text: string) =>
   text.replace(/\\(.)/g, (_, c: string) => ({ n: "\n", t: "\t" })[c] ?? c);
 
 const DECLARATION =
-  /^(model|const|type|var|def|action|actor|channel|monitor|expect|scenario|view|check|use|refines|assume|done|fair)\b/;
+  /^(model|const|type|var|def|action|actor|channel|monitor|expect|scenario|view|check|use|refines|assume|done|fair|strongly\s+fair)\b/;
 
 /** The lines of a text without comments. What is in brackets is one line. */
 function statements(text: string) {

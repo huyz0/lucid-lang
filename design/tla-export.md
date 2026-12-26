@@ -65,6 +65,7 @@ Worker_critical(self) ==
 | channel | a sequence, or a bag with `reorder` |
 | place in a `process` | the variable `pc` |
 | fair and strongly fair steps | `WF` and `SF` in `Fairness` |
+| `fair: Take or Give` | `WF_model(Take \/ Give)`, where `model` holds the variables without those of monitors, those that `ignore` names and the extra ones |
 | `was`, `last step is`, patterns | extra variables that remember the last step |
 | `enabled Client.start` | the condition `Can_Client_start(self)` |
 | `enabled (Server sends 2)` | `Sends_Server_Poll(Fits)`, with a test for the message |

@@ -293,6 +293,116 @@ impl ProductRow {
     }
 }
 
+/// Whether each step changes the model, if a `fair` line is about it. A step
+/// that only a monitor sees does not.
+fn changes(m: &Model, g: &Graph) -> Vec<bool> {
+    if m.promises.is_empty() {
+        return vec![];
+    }
+    let named = m.units.iter();
+    let named: Vec<bool> = named
+        .map(|unit| m.promises.iter().any(|p| p.is_about(unit)))
+        .collect();
+    let ignored = m.settings.ignored();
+    let slots = (0..).zip(&m.slots);
+    let own = slots.filter(|(i, slot)| !slot.is_monitor() && !ignored.contains(i));
+    let own: Vec<usize> = own.map(|(i, _)| i as usize).collect();
+    let watched = m.slots.iter().any(SlotInfo::is_monitor);
+    let mut all = Vec::with_capacity(g.edges.len());
+    for s in 0..g.states.len() as u32 {
+        let mut from = None;
+        all.extend(g.out(s).iter().map(|e| {
+            if e.unit == STUTTER || !named[e.unit as usize] || e.to == s {
+                return false;
+            }
+            !watched || {
+                let from = from.get_or_insert_with(|| g.state(s));
+                let to = g.state(e.to);
+                own.iter().any(|&i| from[i] != to[i])
+            }
+        }));
+    }
+    all
+}
+
+/// What a run owes: a step of each unit, and of each promise of the model.
+/// The numbers after those of the units are promises.
+struct Dues<'a> {
+    g: &'a Graph,
+    /// The promises about each unit, by number.
+    about: Vec<Vec<u32>>,
+    fairness: Vec<Fairness>,
+    /// See [`changes`]. Empty without promises.
+    changes: &'a [bool],
+}
+
+impl<'a> Dues<'a> {
+    fn new(m: &Model, ex: &'a Exploration) -> Dues<'a> {
+        let units = m.units.len();
+        let about = m.units.iter().map(|unit| {
+            let promises = (units as u32..).zip(&m.promises);
+            let about = promises.filter(|(_, p)| p.is_about(unit));
+            about.map(|(i, _)| i).collect()
+        });
+        let own = m.units.iter().map(|unit| unit.fairness);
+        Dues {
+            g: &ex.graph,
+            about: about.collect(),
+            fairness: own.chain(m.promises.iter().map(|p| p.fairness)).collect(),
+            changes: ex.changes.get_or_init(|| changes(m, &ex.graph)),
+        }
+    }
+
+    /// Whether step `ei` changes the model, and is one that a promise is about.
+    fn changing(&self, ei: u32) -> bool {
+        self.changes.get(ei as usize) == Some(&true)
+    }
+
+    /// Marks what a step of `unit` pays, if it `changes` the model.
+    fn pay(&self, unit: u32, changes: bool, flags: &mut [bool]) {
+        flags[unit as usize] = true;
+        if changes {
+            for &p in &self.about[unit as usize] {
+                flags[p as usize] = true;
+            }
+        }
+    }
+
+    /// Marks what edge `ei` pays.
+    fn pay_edge(&self, ei: u32, flags: &mut [bool]) {
+        let (unit, _) = step_of(self.g, ei);
+        if unit != STUTTER {
+            self.pay(unit, self.changing(ei), flags);
+        }
+    }
+
+    /// Marks what is possible in state `s`, using graph edges, including those
+    /// leaving the component, and the steps that have no edge.
+    fn enabled(&self, s: u32, flags: &mut [bool]) {
+        flags.fill(false);
+        for ei in self.g.out_range(s) {
+            self.pay_edge(ei, flags);
+        }
+        for (u, _) in self.g.cut_units(s) {
+            self.pay(u, true, flags);
+        }
+    }
+
+    /// Whether edge `ei` pays `due`.
+    fn pays(&self, ei: u32, due: u32) -> bool {
+        let (unit, _) = step_of(self.g, ei);
+        unit == due
+            || unit != STUTTER && self.changing(ei) && self.about[unit as usize].contains(&due)
+    }
+
+    /// Whether something in state `s` would pay `due`.
+    fn possible(&self, s: u32, due: u32) -> bool {
+        let would = |u: u32| u == due || self.about[u as usize].contains(&due);
+        self.g.out_range(s).any(|ei| self.pays(ei, due))
+            || self.g.cut_units(s).any(|(u, _)| would(u))
+    }
+}
+
 /// The edge number of a step that stays in a state where something can
 /// happen but nothing has to. The graph has no such edge: it is not a step of
 /// the model, only a choice that a run has.
@@ -300,15 +410,18 @@ const STAY: u32 = 0xFFFF_FFFE;
 
 /// Whether a run may stay in state `s` forever although steps are possible:
 /// as `stay` says.
-fn may_stay(m: &Model, stay: &Stay, g: &Graph, s: u32) -> bool {
+fn may_stay(dues: &Dues, stay: &Stay, flags: &mut [bool], s: u32) -> bool {
+    let g = dues.g;
     let out = g.out(s);
     if out.is_empty() || out.iter().any(|e| e.unit == STUTTER) {
         return false;
     }
-    let cut = g.cut_units(s).map(|cut| cut.0);
-    let mut units = out.iter().map(|e| e.unit).chain(cut);
-    matches!(stay, Stay::Anywhere(_))
-        || units.all(|u| m.units[u as usize].fairness == Fairness::Unfair)
+    if matches!(stay, Stay::Anywhere(_)) {
+        return true;
+    }
+    dues.enabled(s, flags);
+    let mut owed = flags.iter().zip(&dues.fairness);
+    owed.all(|(&possible, &fair)| !possible || fair == Fairness::Unfair)
 }
 
 /// Where the runs of a product may stay.
@@ -387,6 +500,8 @@ fn build_product(
     conds: &[Option<usize>],
 ) -> Result<Product, EvalError> {
     let g = &ex.graph;
+    let dues = Dues::new(m, ex);
+    let mut flags = vec![false; dues.fairness.len()];
     let mut index: Vec<_> = b
         .nodes
         .iter()
@@ -536,7 +651,7 @@ fn build_product(
             }
         }
         // Staying counts as progress, so it never breaks a progress rule.
-        if source != Letters::Progress && (stays || may_stay(m, &stay, g, s)) {
+        if source != Letters::Progress && (stays || may_stay(&dues, &stay, &mut flags, s)) {
             let mask = if let Some(mask) = stay_mask.get(s as usize) {
                 mask.clone()?
             } else if cache_masks {
@@ -664,20 +779,6 @@ fn sccs(p: &Product, subset: Option<&[u32]>, pos: &mut Vec<u32>) -> Vec<Vec<u32>
     out
 }
 
-/// Mark enabled units using graph edges, including those leaving the
-/// component, and the steps that have no edge.
-fn enabled(g: &Graph, s: u32, flags: &mut [bool]) {
-    flags.fill(false);
-    for e in g.out(s) {
-        if e.unit != STUTTER {
-            flags[e.unit as usize] = true;
-        }
-    }
-    for (u, _) in g.cut_units(s) {
-        flags[u as usize] = true;
-    }
-}
-
 /// Buffers as large as the product, shared by the nested searches.
 struct Scratch {
     pos: Vec<u32>,
@@ -696,9 +797,9 @@ impl Scratch {
 /// What a fair accepting cycle must visit.
 struct Need {
     accept: Vec<usize>,
-    /// Units that must take a step on the cycle.
+    /// Units and promises that must take a step on the cycle.
     take: Vec<u32>,
-    /// Units for which the cycle must pass a state where they are disabled.
+    /// Those for which the cycle must pass a state where they are disabled.
     disabled_at: Vec<u32>,
 }
 
@@ -716,7 +817,7 @@ fn effort(p: &Product, subset: Option<&[u32]>, units: usize) -> u64 {
 /// Takes the [`effort`] from `left`, and gives up when that is 0.
 fn fair_component(
     fair: &[Fairness],
-    g: &Graph,
+    dues: &Dues,
     b: &Buchi,
     p: &Product,
     subset: Option<&[u32]>,
@@ -745,10 +846,7 @@ fn fair_component(
         for &x in &comp {
             for &(t, ei) in p.out(x) {
                 if in_comp[t as usize] {
-                    let (u, _) = step_of(g, ei);
-                    if u != STUTTER {
-                        taken[u as usize] = true;
-                    }
+                    dues.pay_edge(ei, &mut taken);
                 }
             }
         }
@@ -761,7 +859,7 @@ fn fair_component(
         // paired with different automaton nodes. No need to sort or deduplicate.
         let mut en = vec![false; units];
         for &x in &comp {
-            enabled(g, p.nodes[x as usize].0, &mut en);
+            dues.enabled(p.nodes[x as usize].0, &mut en);
             for u in 0..units {
                 everywhere[u] &= en[u];
                 somewhere[u] |= en[u];
@@ -800,12 +898,12 @@ fn fair_component(
             .iter()
             .copied()
             .filter(|&x| {
-                enabled(g, p.nodes[x as usize].0, &mut en);
+                dues.enabled(p.nodes[x as usize].0, &mut en);
                 !strong_bad.iter().any(|&u| en[u])
             })
             .collect();
         sub.sort_unstable();
-        if let Some(found) = fair_component(fair, g, b, p, Some(&sub), scratch, left) {
+        if let Some(found) = fair_component(fair, dues, b, p, Some(&sub), scratch, left) {
             return Some(found);
         }
     }
@@ -872,9 +970,10 @@ pub fn check_ltl(
         }
     };
     let mut scratch = Scratch::new(&p);
-    let fair: Vec<Fairness> = m.units.iter().map(|unit| unit.fairness).collect();
+    let dues = Dues::new(m, ex);
     let mut left = u64::MAX;
-    let Some((comp, need)) = fair_component(&fair, g, b, &p, None, &mut scratch, &mut left) else {
+    let found = fair_component(&dues.fairness, &dues, b, &p, None, &mut scratch, &mut left);
+    let Some((comp, need)) = found else {
         return Verdict::Holds;
     };
     let mut in_comp = scratch.in_comp;
@@ -912,20 +1011,17 @@ pub fn check_ltl(
         }
     }
     for &u in &need.take {
-        if cycle.iter().any(|&(_, ei)| step_of(g, ei).0 == u) {
+        if cycle.iter().any(|&(_, ei)| dues.pays(ei, u)) {
             continue;
         }
-        let goal = |_: u32, e: Option<u32>| e.is_some_and(|ei| step_of(g, ei).0 == u);
+        let goal = |_: u32, e: Option<u32>| e.is_some_and(|ei| dues.pays(ei, u));
         if let Some(path) = path_within(&p, &in_comp, at, &goal) {
             at = path.last().expect("non-empty").0;
             cycle.extend(path);
         }
     }
     for &u in &need.disabled_at {
-        let goal = |t: u32, _: Option<u32>| {
-            let s = p.nodes[t as usize].0;
-            !g.out(s).iter().any(|e| e.unit == u) && !g.cut_units(s).any(|cut| cut.0 == u)
-        };
+        let goal = |t: u32, _: Option<u32>| !dues.possible(p.nodes[t as usize].0, u);
         if !goal(at, None) {
             if let Some(path) = path_within(&p, &in_comp, at, &goal) {
                 at = path.last().expect("non-empty").0;
@@ -962,6 +1058,10 @@ pub fn check_ltl(
         steps.push(step(*node, *ei));
     }
     let mut loop_start = steps.len() - 1;
+    let mut paid = vec![false; dues.fairness.len()];
+    for &(_, ei) in &cycle {
+        dues.pay_edge(ei, &mut paid);
+    }
     // The cycle ends at `entry`, the step `loop_start` points back to.
     let mut around: Vec<u32> = Vec::new();
     for (node, ei) in cycle {
@@ -991,8 +1091,17 @@ pub fn check_ltl(
         }
         leave_out.extend((0..).zip(works).filter(|(_, works)| !works).map(|(u, _)| u));
     }
-    let waiting = unforced(m, &leave_out, around.len(), |i, possible| {
-        enabled(g, around[i], possible)
+    // Units with a step that changes something.
+    let mut moves = vec![false; m.units.len()];
+    for &s in &around {
+        let steps = g.out_range(s).filter(|&ei| dues.changing(ei));
+        let steps = steps.map(|ei| g.edges[ei as usize].unit);
+        for u in steps.chain(g.cut_units(s).map(|cut| cut.0)) {
+            moves[u as usize] = true;
+        }
+    }
+    let waiting = unforced(m, &leave_out, around.len(), &moves, &paid, |i, possible| {
+        dues.enabled(around[i], possible)
     });
     Verdict::Fails(Trace {
         steps,
@@ -1126,9 +1235,9 @@ fn cost(m: &Model, condition: &E, values: u64) -> Option<u64> {
 /// So many states show how large they are.
 const SAMPLES: usize = 100;
 
-/// The fairness of each unit without which some of `rules`, which all hold,
-/// would fail: each of `groups` in turn gets as little as possible. The others
-/// keep theirs. Takes the steps that it looks at from `left`, and is `None` if
+/// The fairness of each unit and promise without which some of `rules`, which
+/// all hold, would fail: each of `groups` in turn gets as little as possible.
+/// The others keep theirs. Takes the steps that it looks at from `left`, and is `None` if
 /// there are more, or if it is not clear how long a condition takes that needs
 /// both ends of a step: it is evaluated again, also where the check did not
 /// need it.
@@ -1163,6 +1272,7 @@ pub(crate) fn needed_fairness(
     let (conditions, all) = estimate(size as u64, &automata, groups.len() as u64);
     left.checked_sub(all)?;
     *left -= conditions;
+    let dues = Dues::new(m, ex);
     let mut all = Vec::new();
     for &(b, frame, key) in rules {
         let conds = &ex.conds.of[&key];
@@ -1172,12 +1282,12 @@ pub(crate) fn needed_fairness(
     }
     // `None` if nothing is left.
     let mut hold = |fair: &[Fairness]| {
-        let found = all
-            .iter_mut()
-            .any(|(b, p, scratch)| fair_component(fair, g, b, p, None, scratch, left).is_some());
+        let found = all.iter_mut().any(|(b, p, scratch)| {
+            fair_component(fair, &dues, b, p, None, scratch, left).is_some()
+        });
         (*left != 0).then_some(!found)
     };
-    let mut fair: Vec<Fairness> = m.units.iter().map(|unit| unit.fairness).collect();
+    let mut fair = dues.fairness.clone();
     for group in groups {
         for less in [Fairness::Unfair, Fairness::Weak] {
             let mut with = fair.clone();

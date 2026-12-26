@@ -1,0 +1,35 @@
+Checking "Fair lines"
+  ✓ "all in the box" holds
+      relies on fairness: a change by Add (line 36) happens some day if it stays possible
+  ✓ "the lamp goes on and off" holds
+      relies on fairness: a change by Look or Switch (line 37) happens some day if it stays possible
+  ✓ "kid 2 goes on" holds
+      relies on fairness: a change by Kid.Up or Kid.Rest (line 38) happens some day if it stays possible
+  ✓ "the blue cat eats" holds
+      relies on fairness: a change by Cat[blue].Feed (line 40) happens some day if it is possible again and again, and a change by Look or Switch (line 37) happens some day if it stays possible
+  ✓ "the red cat eats" holds
+      relies on fairness: a change by Cat[red].Feed or Dog.Sleep (line 39) happens some day if it is possible again and again, and a change by Look or Switch (line 37) happens some day if it stays possible
+  ✓ "the dog sleeps" holds
+      relies on fairness: a change by Cat[red].Feed or Dog.Sleep (line 39) happens some day if it stays possible
+  ✗ "somebody looks" fails after 15 steps (a run that repeats forever):
+    0. initial state: box = {}, lamp = false, note = 0, Kid[1].n = 0, Kid[2].n = 0, Cat[red].fed = false, Cat[blue].fed = false, Dog.asleep = false, many (monitor) = 0
+    1. Add: box = {1}
+    2. Add: box = {1, 2}
+    3. Add: box = {1, 2, 3}
+    4. Switch: lamp = true
+    5. Cat[red].Feed: Cat[red].fed = true
+    6. Cat[blue].Feed: Cat[blue].fed = true
+    7. Dog.Sleep: Dog.asleep = true
+    8. Switch: lamp = false
+    9. Kid[1].Up: Kid[1].n = 1
+    10. Kid[2].Up: Kid[2].n = 1
+    11. Switch: lamp = true
+    12. Kid[1].Up: Kid[1].n = 2
+    13. Kid[1].Up: Kid[1].n = 0
+    14. Kid[2].Up: Kid[2].n = 2
+    15. Kid[2].Up (back to step 7; repeats forever)
+      Add, Look, Cat[red].Feed and 2 more could happen while this repeats, but they change nothing there, and `fair` counts only steps that do
+      Kid[1].Rest and Kid[2].Rest could happen while this repeats, but `fair` in line 38 asks for only one of its steps, and another one happens
+  ✓ no runtime errors
+  ✓ no deadlock
+2,304 reachable states, 22,368 steps, longest shortest path 13.

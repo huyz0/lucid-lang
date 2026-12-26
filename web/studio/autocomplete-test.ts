@@ -79,5 +79,23 @@ export async function testAutocomplete(page: Page) {
   );
   await keys.press("Tab");
   assert.match(await cm.innerText(), /always double$/);
+  // A `fair` line names actions, and `fair` is a word only at its start.
+  const kid =
+    "var fair: 0..1 = 0\naction Go:\n    fair = 1\nactor Kid count 2:\n    var n: 0..1 = 0\n    action Up:\n        n = 1\n";
+  await set(kid + "fair: Kid[1]");
+  await keys.type(".");
+  assert.deepEqual(await labels(), ["Up"]);
+  await keys.press("Tab");
+  assert.match(await cm.innerText(), /\nfair: Kid\[1\]\.Up$/);
+  await set(kid + "strongly fair for each k in Kid: ");
+  await keys.press("Alt+/");
+  assert.deepEqual((await labels()).sort(), ["Go", "Kid", "k"]);
+  await keys.press("Escape");
+  await keys.type("k.Up or Go");
+  const words = await page
+    .locator("#editor .tok-keyword")
+    .filter({ hasText: "fair" })
+    .allTextContents();
+  assert.deepEqual(words, ["strongly fair"]);
   await page.reload();
 }

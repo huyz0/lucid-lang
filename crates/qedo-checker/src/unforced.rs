@@ -19,19 +19,37 @@ enum Why {
     NowAndThen {
         hint: bool,
     },
+    /// Only a `fair` line is about it, and such a line does not count a step
+    /// that changes nothing.
+    Changes,
+    /// The `fair` lines name the action, but not for this copy.
+    LeftOut,
+    /// This promise is kept by another step.
+    Kept(usize),
+    /// No change that this promise is about is possible all the time. The
+    /// action itself may be: `always`.
+    Rarely {
+        promise: usize,
+        always: bool,
+    },
 }
 
 /// A line for every reason, with the actions, processes and handlers that are
 /// possible in a cycle of `states` states, without those to `leave_out`, such as
-/// the ones that happen there. `possible(i, ..)` marks the units that are possible in state `i` of the cycle.
+/// the ones that happen there. `possible(i, ..)` marks the units, and then the
+/// promises, that are possible in state `i` of the cycle. `moves` are the units
+/// with a step there that changes something, and `paid` marks the promises that
+/// are kept there.
 pub(crate) fn unforced(
     m: &Model,
     leave_out: &[u32],
     states: usize,
+    moves: &[bool],
+    paid: &[bool],
     possible: impl Fn(usize, &mut [bool]),
 ) -> Vec<String> {
     let mut times = vec![0; m.units.len()];
-    let mut flags = vec![false; m.units.len()];
+    let mut flags = vec![false; paid.len()];
     for i in 0..states {
         possible(i, &mut flags);
         for (times, &now) in times.iter_mut().zip(&flags) {
@@ -42,7 +60,7 @@ pub(crate) fn unforced(
         times[u as usize] = 0;
     }
     let mut all: BTreeMap<Why, Vec<&Unit>> = BTreeMap::new();
-    for (unit, times) in m.units.iter().zip(times) {
+    for ((u, unit), times) in m.units.iter().enumerate().zip(times) {
         // A handler has no event of its own.
         let hint = match unit.kind {
             UnitKind::Process => true,
@@ -50,10 +68,30 @@ pub(crate) fn unforced(
             _ => continue,
         };
         let pauses = unit.owner.filter(|&(a, _)| m.actors[a as usize].pauses);
+        // Every one of them allows the run, so the first says why.
+        let mut promises = m.promises.iter().enumerate();
+        let promise = promises.find(|(_, promise)| promise.is_about(unit));
         let why = match (unit.fairness, pauses) {
             _ if times == 0 => continue,
+            _ if promise.is_some() && !moves[u] => Why::Changes,
+            (Fairness::Unfair, None) if promise.is_some() => {
+                let (i, promise) = promise.expect("there is one");
+                // Those of one line are named together.
+                let same = |other: &Promise| other.line == promise.line;
+                let line = m.promises.iter().position(same).expect("this one");
+                match paid[m.units.len() + i] {
+                    true => Why::Kept(line),
+                    false => Why::Rarely {
+                        promise: line,
+                        always: times == states,
+                    },
+                }
+            }
             (_, Some((actor, _))) => Why::Pauses(actor),
-            (Fairness::Unfair, None) => Why::Unfair,
+            (Fairness::Unfair, None) => match m.in_promises.iter().any(|step| step.is(unit)) {
+                true => Why::LeftOut,
+                false => Why::Unfair,
+            },
             (Fairness::Weak, None) if times < states => Why::NowAndThen { hint },
             _ => continue,
         };
@@ -101,6 +139,31 @@ fn line(m: &Model, why: Why, who: &[&Unit]) -> Option<String> {
         Why::Pauses(actor) => {
             let actor = &m.actors[actor as usize].name;
             format!("{actor} `may pause`, so nothing forces {it}")
+        }
+        Why::Changes => {
+            let does = if who.len() == 1 {
+                "it changes"
+            } else {
+                "they change"
+            };
+            format!("{does} nothing there, and `fair` counts only steps that do")
+        }
+        Why::LeftOut => format!("no `fair` line is about {it}, so nothing forces {it}"),
+        Why::Kept(promise) => {
+            let place = &m.promises[promise].place;
+            format!("`fair` in {place} asks for only one of its steps, and another one happens")
+        }
+        Why::Rarely { promise, always } => {
+            let place = &m.promises[promise].place;
+            let changes = match (always, who.len()) {
+                (false, _) => "",
+                (true, 1) => "it changes something ",
+                (true, _) => "they change something ",
+            };
+            format!(
+                "{changes}only now and then, so `fair` in {place} does not force {it}; \
+                 `strongly fair` would not allow this run"
+            )
         }
         Why::NowAndThen { hint } => {
             let hint = match hint {

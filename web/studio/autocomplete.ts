@@ -77,6 +77,9 @@ const help: Record<string, string> = {
   check: "Configure bounds and parameter sweeps.",
   model: "Set the model’s display name.",
   scenario: "Describe a sequence of events to explore.",
+  fair: "One of these actions happens in the end, if one can keep changing the state.",
+  "strongly fair":
+    "One of these actions happens in the end, if one can change the state again and again.",
   monitor: "Observe events and check their history.",
   "state when": "Apply a color to reachable states satisfying a condition.",
   group: "Group graph states by one or more expressions.",

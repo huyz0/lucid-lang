@@ -196,6 +196,7 @@ impl<'a> Model<'a> {
                 ItemKind::Monitor(monitor) => m.monitors.push(&monitor.name.value),
                 ItemKind::Model(_)
                 | ItemKind::Scenario { .. }
+                | ItemKind::Fair { .. }
                 | ItemKind::View(_)
                 | ItemKind::Check(_) => {}
             }

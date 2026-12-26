@@ -41,6 +41,7 @@ fn main() {
             }
             ItemKind::DoneWhen(e) => format!("done when {}", sexpr(e)),
             ItemKind::Assume(e) => format!("assume {}", sexpr(e)),
+            ItemKind::Fair { steps, .. } => format!("fair {}", sexpr(steps)),
             ItemKind::View(v) => format!("view ({} lines)", v.len()),
             ItemKind::Check(c) => format!("check ({} settings)", c.len()),
             ItemKind::Use { path, .. } => format!("use {:?}", path.value),

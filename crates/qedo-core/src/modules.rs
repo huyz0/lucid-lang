@@ -805,7 +805,10 @@ fn declare_as(item: &mut ItemKind, place: &dyn Fn(&str) -> String) {
 fn belongs(item: &ItemKind) -> bool {
     match item {
         ItemKind::Expect { formula, .. } => !asks_possible(formula),
-        ItemKind::Monitor(_) | ItemKind::Assume(_) | ItemKind::Refines { .. } => true,
+        ItemKind::Monitor(_)
+        | ItemKind::Assume(_)
+        | ItemKind::Refines { .. }
+        | ItemKind::Fair { .. } => true,
         _ => false,
     }
 }
@@ -1112,7 +1115,8 @@ impl<'n> Names<'n> {
             ItemKind::Expect { formula: e, .. }
             | ItemKind::Scenario { pattern: e, .. }
             | ItemKind::DoneWhen(e)
-            | ItemKind::Assume(e) => self.expr(e),
+            | ItemKind::Assume(e)
+            | ItemKind::Fair { steps: e, .. } => self.expr(e),
             ItemKind::Type { def, .. } => match def {
                 TypeDef::Alias(t) => self.ty(t),
                 TypeDef::Record(fields) => self.fields(fields),

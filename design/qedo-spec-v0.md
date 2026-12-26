@@ -91,7 +91,7 @@ That is the whole workflow: declare state, declare actions, state what you expec
 
 ### 3.1 Files and layout
 
-One model per `.qed` file. Indentation (4 spaces, tabs rejected) groups lines; `qedo fmt` is canonical. Comments start with `#`. Top-level items may appear in any order and may refer to each other: `model`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `view`, `check`, `use`, `assume`.
+One model per `.qed` file. Indentation (4 spaces, tabs rejected) groups lines; `qedo fmt` is canonical. Comments start with `#`. Top-level items may appear in any order and may refer to each other: `model`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `fair`, `view`, `check`, `use`, `assume`.
 
 ### 3.2 Types and values
 
@@ -391,6 +391,7 @@ By default every **fairness unit** is weakly fair: if it is enabled continuously
 - Crashes, restarts, and losing or duplicating a message are never forced.
 - `(strongly fair)` asks for strong fairness: if it is enabled again and again, it eventually takes a step.
 - Parameters and `pick` choices are not separate units: fairness promises *some* step of the unit, not every choice.
+- `fair: Take or Give` is one promise about several actions: if a step of one of them that **changes the state** stays possible, some such step happens. `strongly fair: …` asks only that it is possible again and again. `fair for each p in Phil: p.Take or p.Give` makes a promise for each value. The line names the actor of each action (`Phil.Take`, `Phil[1].Take`, or `p` from `for each p in Phil`), so which actions it is about does not depend on any value. An action in such a line has no promise of its own, and it may be in several lines. A change of a variable that `ignore` names or that belongs to a monitor does not count. These lines are TLA+'s `WF_vars(A)` and `SF_vars(A)`.
 
 This default differs from TLA+, where nothing is fair unless stated. It matches what most people mean, and the TLA+ exporter writes the fairness conditions out explicitly. When a liveness result depends on fairness, the checker says which assumption it relied on ("relies on fairness: Light.Go happens some day if it stays possible").
 

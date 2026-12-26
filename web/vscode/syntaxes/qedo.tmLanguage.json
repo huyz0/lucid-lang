@@ -34,6 +34,10 @@
     },
     {
       "name": "keyword.declaration.qedo",
+      "match": "^(?:strongly[ \\t]+)?fair(?=\\s*:|\\s+for\\b)"
+    },
+    {
+      "name": "keyword.declaration.qedo",
       "match": "\\b(?:model|const|type|var|def|action|actor|channel|monitor|expect|scenario|view|check|use|assume|process)\\b"
     },
     {

@@ -4,12 +4,12 @@ Everything a model can contain except properties ([properties.md](properties.md)
 
 ## Files
 
-One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `assume`, `use`, `refines`, `view`, `check`.
+One model per `.qed` file. 4-space indentation (tabs rejected), `#` comments. Top-level items in any order, and they may refer to each other: `model "Name"`, `const`, `type`, `var`, `def`, `action`, `actor`, `channel`, `monitor`, `expect`, `scenario`, `done when`, `fair`, `assume`, `use`, `refines`, `view`, `check`.
 
 | Item | Read about it in |
 | --- | --- |
 | `const`, `type`, `var`, `def`, `assume`, `action`, `actor` | this page |
-| `expect`, `scenario`, `monitor`, `done when` | [properties.md](properties.md) |
+| `expect`, `scenario`, `monitor`, `done when`, `fair` | [properties.md](properties.md) |
 | `channel` | [messaging.md](messaging.md) |
 | `check` | [checking.md](checking.md#the-check-block) |
 | `view` | [views.md](views.md) |
@@ -162,7 +162,7 @@ when Lock.free                                      # every name of a module has
 Lock.held = me
 ```
 
-- A module is an ordinary model file. All it declares joins the model as `Lock.name`, including its actions and actors, which take steps. Its `expect` rules are checked too, as `name (Lock)`. Its `possible` rules, scenarios, `done when`, `check` and `view` are left out.
+- A module is an ordinary model file. All it declares joins the model as `Lock.name`, including its actions and actors, which take steps, and its `fair` lines. Its `expect` rules are checked too, as `name (Lock)`. Its `possible` rules, scenarios, `done when`, `check` and `view` are left out.
 - `with` gives a constant a value, a type another type or a range, and a variable, channel or actor one of this model. An actor given this way replaces the module's actor and its steps.
 - `actor A is Lock.Owner` takes the place of the module's actor and keeps its variables, steps and handlers. It has as many copies unless it says otherwise.
 - Always write `as`. Patterns work too: `use "patterns/lock" as Lock`.

@@ -90,6 +90,8 @@ fn context(parents: &[T], line: &[T]) -> (&'static str, &'static [&'static str])
                     "monitor",
                     "assume",
                     "done when",
+                    "fair",
+                    "strongly fair",
                     "view",
                     "check",
                     "use",
@@ -246,6 +248,43 @@ fn context(parents: &[T], line: &[T]) -> (&'static str, &'static [&'static str])
     )
 }
 
+/// The part of a `fair` line from its last `for each` on, if the cursor comes
+/// before the `:` of that `for each`.
+fn for_each(line: &[T]) -> Option<&[T]> {
+    let mut start = None;
+    // `all x in S:` in a `where` has a `:` of its own.
+    let mut inner = 0;
+    for (i, t) in line.iter().enumerate() {
+        match t {
+            T::For if start.is_none() => start = Some(i),
+            T::All | T::KwSome | T::Map if start.is_some() => inner += 1,
+            T::Colon if inner > 0 => inner -= 1,
+            T::Colon => start = None,
+            _ => {}
+        }
+    }
+    start.map(|i| &line[i..])
+}
+
+/// The same as [`context`] in a line that starts with `fair`.
+fn fair_context(line: &[T]) -> (&'static str, &'static [&'static str]) {
+    if let Some(part) = for_each(line) {
+        return match part {
+            [_] | [_, _] => ("name", &[]),
+            [.., T::Comma] if !part.contains(&T::In) => ("name", &[]),
+            _ => context(&[], part),
+        };
+    }
+    match line {
+        [] => ("operator", &["fair"]),
+        [_] => ("operator", &["for each"]),
+        [.., T::Dot] => ("member", &[]),
+        [.., T::Colon | T::Or] | [.., T::Colon | T::Or, T::LParen] => ("fair", &[]),
+        [.., T::Ident | T::RParen | T::RBracket] => ("operator", &["or"]),
+        _ => context(&[], line),
+    }
+}
+
 // The lexer supplies logical lines (including multiline parentheses) and
 // indentation. A marker swallowed by a string or comment has no token.
 pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
@@ -297,7 +336,18 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
     if !found {
         return None;
     }
-    let (mode, words) = context(&parents, &line);
+    let top = before[head..].split(|c: char| !(c.is_alphanumeric() || c == '_'));
+    let mut top = top.filter(|word| !word.is_empty());
+    let word = top.next();
+    let strongly = word == Some("strongly");
+    let fair = parents.is_empty() && !line.is_empty() && (strongly || word == Some("fair"));
+    let words_of_fair = &line[usize::from(strongly).min(line.len())..];
+    // Where the actions are, and not the values of `for each`.
+    let steps = fair && for_each(words_of_fair).is_none();
+    let (mode, words) = match fair {
+        true => fair_context(words_of_fair),
+        false => context(&parents, &line),
+    };
     let mut result = Completions {
         context: mode,
         keywords: words.to_vec(),
@@ -321,12 +371,15 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
     } else {
         ""
     };
-    let insert_at =
-        if mode == "member" && line.first() == Some(&T::Ident) && !line.contains(&T::Assign) {
-            head
-        } else {
-            from
-        };
+    let insert_at = if mode == "member"
+        && !fair
+        && line.first() == Some(&T::Ident)
+        && !line.contains(&T::Assign)
+    {
+        head
+    } else {
+        from
+    };
     let prefix = if insert_at != from {
         if parents.is_empty() {
             "def __probe = "
@@ -362,6 +415,7 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
         let suffix = after.find('\n').map_or("", |n| &after[n..]);
         let closing: String = closes.iter().rev().collect();
         let tail = match line.first() {
+            _ if fair && !steps => ": __action",
             Some(T::If | T::Elif | T::For) => ": assert true",
             Some(T::Send | T::Broadcast) if !line.contains(&T::On) => " on __channel",
             Some(T::Receive) if !line.contains(&T::From) => " from __channel",
@@ -395,7 +449,9 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
             for (name, &id) in table {
                 visible.insert(name, Some(id));
             }
-            result.keywords.push("id");
+            if !steps {
+                result.keywords.push("id");
+            }
         }
     } else {
         for scope in ["", p.owner.as_str()] {
@@ -441,6 +497,8 @@ pub fn complete(src: &str, from: usize, to: usize) -> Option<Completions> {
             "type" => matches!(s.kind, "type" | "actor" | "const"),
             "channel" => s.kind == "channel",
             "message" | "case" => s.kind == "state",
+            "member" if steps => s.kind == "action",
+            "fair" => matches!(s.kind, "action" | "actor" | "local"),
             "member" => matches!(s.kind, "var" | "action" | "then" | "timer"),
             "process" | "statement" => s.kind == "var",
             "check" => s.kind == "const",
@@ -510,6 +568,62 @@ mod tests {
         assert!(has(&q, "ready") && has(&q, "waiting") && !has(&q, "Ping"));
         let q = query("type Phase = idle | busy\nvar state: Phase = ");
         assert!(q.symbols.iter().any(|s| s.name == "idle" && s.preferred));
+    }
+    #[test]
+    fn fair_lines() {
+        let base =
+            "var x: 0..1 = 0\naction Go:\n    x = 1\nactor Kid count 2:\n    var n: 0..1 = 0\n    \
+            action Up:\n        n = 1\n    process:\n        n = 0\n        then wait\n";
+        let at = |line: &str| query(&format!("{base}{line}"));
+        let names =
+            |line: &str| -> Vec<String> { at(line).symbols.into_iter().map(|s| s.name).collect() };
+        for strongly in ["", "strongly "] {
+            let line = |text: &str| format!("{strongly}{text}");
+            assert_eq!(names(&line("fair: ")), ["Go", "Kid"]);
+            assert_eq!(names(&line("fair: Go or ")), ["Go", "Kid"]);
+            assert_eq!(names(&line("fair: Kid[1].")), ["Up"]);
+            assert_eq!(names(&line("fair:Go or ")), ["Go", "Kid"]);
+            assert_eq!(names(&line("fair: (")), ["Go", "Kid"]);
+            assert_eq!(names(&line("fair for each k in Kid: ")), ["Go", "Kid", "k"]);
+            assert_eq!(names(&line("fair for each k in Kid: k.")), ["Up"]);
+            assert!(names(&line("fair for each k in ")).contains(&"Kid".to_owned()));
+            assert_eq!(at(&line("fair ")).keywords, ["for each"]);
+            assert_eq!(at(&line("fair for each k ")).keywords, ["in"]);
+            assert_eq!(at(&line("fair for each ")).context, "name");
+            assert_eq!(at(&line("fair: Go ")).keywords, ["or"]);
+            assert_eq!(at(&line("fair: Kid[1] ")).keywords, ["or"]);
+            assert!(at(&line("fair: Kid[1].")).keywords.is_empty());
+        }
+        assert_eq!(at("strongly ").keywords, ["fair"]);
+        // A `where` is a condition, up to its own `:`.
+        let each = "fair for each k in Kid where ";
+        for part in [
+            "",
+            "k == Kid[1] or ",
+            "all j in Kid: ",
+            "k == Kid[1] or (k.n == 0 or ",
+        ] {
+            let q = at(&format!("{each}{part}"));
+            assert_eq!(q.context, "expression", "{part}");
+            assert!(has(&q, "k") && has(&q, "Kid"), "{part}");
+        }
+        assert!(names(&format!("{each}k.")).contains(&"n".to_owned()));
+        let all = "all j in Kid: j == k: ";
+        assert_eq!(names(&format!("{each}{all}")), ["Go", "Kid", "k"]);
+        // Each `for each` is the same.
+        let two = "fair for each k in Kid: for each ";
+        assert_eq!(at(two).context, "name");
+        assert_eq!(at(&format!("{two}j ")).keywords, ["in"]);
+        assert_eq!(at(&format!("{two}j, ")).context, "name");
+        assert_eq!(at(&format!("{two}i, j ")).keywords, ["in"]);
+        assert_eq!(names(&format!("{two}j in Kid: j.")), ["Up"]);
+        // These lines come before what they name, too.
+        let first = "fair: ";
+        let q = complete(&format!("{first}\n{base}"), first.len(), first.len()).unwrap();
+        assert!(has(&q, "Go") && !has(&q, "x"));
+        // Elsewhere it is a name.
+        let q = query("var fair: 0..1 = 0\naction Go:\n    fair ");
+        assert!(q.keywords.contains(&"or"), "{:?}", q.keywords);
     }
     #[test]
     fn context_and_suppression() {

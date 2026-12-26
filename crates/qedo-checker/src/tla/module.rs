@@ -40,6 +40,8 @@ struct Rules {
 struct Shape<'a> {
     units: &'a [Unit],
     memory: &'a Memory,
+    /// `WF_model(…)` for each `fair` line, and the steps that it is about.
+    promises: Vec<(&'static str, String)>,
     /// The variables that say how far each pattern has matched.
     marks: Vec<String>,
     /// Runs that end take one more step, which clears what is remembered.
@@ -47,6 +49,7 @@ struct Shape<'a> {
 }
 
 impl Shape<'_> {
+    /// The steps that are `(unfair)`, or that only a `fair` line is about.
     fn unfair(&self) -> impl Iterator<Item = &Unit> {
         let unfair = |u: &&Unit| u.fairness == Fairness::Unfair;
         self.units.iter().filter(unfair)
@@ -102,7 +105,29 @@ pub(super) fn write(
     }
     let runs = |p: &Property| p.instances.iter().any(|i| matches!(i.check, Check::Ltl(_)));
     let live = m.properties.iter().any(runs);
+    let model = match live && !m.promises.is_empty() {
+        true => w.global("model", None),
+        false => String::new(),
+    };
+    let promises = m.promises.iter().map(|promise| {
+        let steps = promise.steps.iter().flat_map(|step| {
+            let whole = step.of_any_copy();
+            let units = units.iter().filter(move |unit| whole.is(&unit.of));
+            units.map(|unit| match (unit.each, step.who) {
+                (Some(_), Some((a, Some(c)))) => format!("{}({})", unit.name, w.copy(a, c)),
+                _ => call(&w, unit),
+            })
+        });
+        let steps: Vec<String> = steps.collect();
+        let fair = match promise.fairness {
+            Fairness::Strong => "SF",
+            _ => "WF",
+        };
+        (fair, steps.join(" \\/ "))
+    });
+    let promises = promises.collect();
     let shape = Shape {
+        promises,
         units,
         memory,
         marks,
@@ -184,6 +209,18 @@ pub(super) fn write(
         out += &format!("\nVARIABLES {}\n", vars.join(", "));
     }
     out += &format!("vars == <<{}>>\n", vars.join(", "));
+    if !model.is_empty() {
+        let slots = m.slots.iter().zip(0..);
+        let watches = slots.filter(|(slot, _)| slot.is_monitor()).map(|(_, i)| i);
+        let hidden = watches.chain(m.settings.ignore.iter().copied());
+        let hidden: HashSet<usize> = hidden.map(|s: Slot| w.slots[s as usize].0).collect();
+        let own = (0..).zip(&w.vars).filter(|(i, _)| !hidden.contains(i));
+        let own: Vec<&str> = own.map(|(_, v)| v.name.as_str()).collect();
+        out += &format!(
+            "\n\\* What a step has to change to count for a `fair` line.\n{model} == <<{}>>\n",
+            own.join(", ")
+        );
+    }
     if !w.definitions.is_empty() {
         out += &format!("\n{}{}", w.recursive.concat(), w.definitions.concat());
     }
@@ -216,7 +253,10 @@ pub(super) fn write(
     if live && shape.owed() == "FairStep" {
         out += "\n\\* A run may stop where none of these is possible.\nFairStep ==\n";
         let fair = units.iter().filter(|u| u.fairness != Fairness::Unfair);
-        let fair: String = fair.map(|u| format!("    \\/ {}\n", call(&w, u))).collect();
+        let mut fair: String = fair.map(|u| format!("    \\/ {}\n", call(&w, u))).collect();
+        for (_, steps) in &shape.promises {
+            fair += &format!("    \\/ <<{steps}>>_{model}\n");
+        }
         out += if fair.is_empty() {
             "    FALSE\n"
         } else {
@@ -241,7 +281,7 @@ pub(super) fn write(
         steps += " \\/ Finish";
     }
     if live {
-        out += &fair(&w, &shape);
+        out += &fair(&w, &shape, &model);
         out += &format!("\nSpec == Init /\\ [][{steps}]_vars /\\ Fairness\n");
     } else {
         out += &format!("\nSpec == Init /\\ [][{steps}]_vars\n");
@@ -461,7 +501,7 @@ fn call(w: &Writer, u: &Unit) -> String {
 }
 
 /// The fairness of the steps, exactly as Qedo sees it.
-fn fair(w: &Writer, shape: &Shape) -> String {
+fn fair(w: &Writer, shape: &Shape, model: &str) -> String {
     let mut out = String::new();
     let mut lines = vec![];
     let mut idle = false;
@@ -490,6 +530,8 @@ fn fair(w: &Writer, shape: &Shape) -> String {
             None => fair,
         });
     }
+    let promises = shape.promises.iter();
+    lines.extend(promises.map(|(fair, steps)| format!("{fair}_{model}({steps})")));
     if shape.finish {
         // A run may also go on forever with steps that need not happen.
         let mut one = vec!["WF_vars(Finish)".to_string()];

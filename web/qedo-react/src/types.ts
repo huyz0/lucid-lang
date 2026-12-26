@@ -96,6 +96,7 @@ export interface Unit {
   name: string;
   kind: UnitKind;
   owner: string | null;
+  /** By itself: `unfair` also for an action that a `fair` line is about. */
   fairness: "unfair" | "weak" | "strong";
 }
 
