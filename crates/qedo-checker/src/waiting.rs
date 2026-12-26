@@ -91,7 +91,8 @@ struct Why {
     cut: bool,
     /// About a queue or a pool.
     queue: Option<String>,
-    /// That queue is empty.
+    /// That queue is empty. Only asked for a handler, which has no choices
+    /// before its message.
     empty: bool,
 }
 
@@ -136,7 +137,6 @@ impl Of<'_> {
             a.queue = None;
         }
         a.values.retain(|v| b.values.contains(v));
-        a.empty &= b.empty;
         a.cut |= b.cut;
         a
     }
