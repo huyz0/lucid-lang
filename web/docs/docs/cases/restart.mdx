@@ -3,6 +3,9 @@ slug: /cases/restart
 sidebar_label: Restart without lost requests
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Restart without losing requests
 
 **Use this when** you put a new version of your program on the servers while people are using it.
@@ -188,14 +191,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 let leaving = false;
 
-const server = http.createServer((request, response) => {
+const server = http.createServer(async (request, response) => {
+  let text = "";
   if (request.url === "/ready") {
     response.statusCode = leaving ? 503 : 200; // The sign on the door.
-    response.end();
-    return;
+  } else {
+    text = await answer(request); // Your own work. It must catch its own errors.
   }
   if (leaving) response.setHeader("Connection", "close");
-  answer(request, response); // Your own work.
+  response.end(text);
 });
 
 server.listen(8080);
@@ -210,16 +214,597 @@ process.once("SIGTERM", async () => {
 `SIGTERM` is the signal that asks a program to stop. The load balancer asks for `/ready` every few seconds, and 503 means “not any more”.
 
 - **How long is the wait?** In the model, the server sees that nobody comes any more. A real server can’t see that, so it waits for a fixed time. Measure how long your load balancer needs, and take a bit more, because a request may still be on its way.
-- **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself.
-- **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together.
-- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each last answer.
+- **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself. But it also doesn’t know yet that it is leaving, so it can’t say `Connection: close` during that time.
+- **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together. It also helps when somebody has opened a connection and never asks anything: Node waits for that one too.
+- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer from then on, also to the load balancer’s own question. It looks at the sign at the end, after the work, because the sign may have come up in the meantime.
 - **Start the new server first,** and wait until it is ready. Else the others have too much to do.
 - **Long work needs its own plan.** A big upload, a chat or a job in the background can take longer than you want to wait. Put it aside so that another server can go on, as in [Don’t lose a job](lost-job.mdx).
 - **A crash asks nobody.** Requests can always get lost, so let the other side try again, and make that safe: [Don’t charge twice](charge-twice.mdx).
 
 ## Check your code
 
-Try it for real. Start your servers with the load balancer in front, and let a small program send requests all the time, also slow ones. Restart one server after the other, and count the errors. There should be none. Then take out the wait and look whether your test finds the mistake. If it doesn’t, it may not send enough requests. Or your load balancer quietly tries the next server when a door is closed. That helps, but it can’t save a request that a server has already begun.
+### With a pretend load balancer
+
+A test can start two small web servers. They are real, but their work is only to wait. The load balancer is a pretend one: a variable that says where all requests go. Three customers ask all the time, and one more request is slow. Then the old server stops.
+
+You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`. This test needs no model.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="restart_test.go"
+package cases
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// A Server is a real web server, but its work is only to wait.
+type Server struct {
+	http    *httptest.Server
+	leaving atomic.Bool
+}
+
+func startServer() *Server {
+	s := &Server{}
+	s.http = httptest.NewServer(http.HandlerFunc(s.answer))
+	return s
+}
+
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/ready":
+		if s.leaving.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable) // The sign on the door.
+		}
+		return
+	case "/slow":
+		time.Sleep(2000 * time.Millisecond)
+	default:
+		time.Sleep(20 * time.Millisecond)
+	}
+	io.WriteString(w, "Here you are")
+}
+
+func (s *Server) Stop() {
+	s.leaving.Store(true)
+	time.Sleep(time.Second)                      // The load balancer notices.
+	s.http.Config.Shutdown(context.Background()) // Closes the door, and waits for the last answer.
+}
+
+// ask returns whether there was a good answer.
+func (s *Server) ask(path string) bool {
+	response, err := http.Get(s.http.URL + path)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	_, err = io.ReadAll(response.Body)
+	return err == nil && response.StatusCode == http.StatusOK
+}
+
+func TestRestart(t *testing.T) {
+	old, fresh := startServer(), startServer()
+	if !old.ask("/ready") {
+		t.Fatal("the old server must be ready at the start")
+	}
+
+	// The pretend load balancer sends everybody to the same server.
+	var target atomic.Pointer[Server]
+	target.Store(old)
+	var done atomic.Bool
+	var lost atomic.Int32
+	var customers sync.WaitGroup
+	for range 3 {
+		customers.Add(1)
+		go func() {
+			defer customers.Done()
+			for !done.Load() {
+				if !target.Load().ask("/") {
+					lost.Add(1)
+				}
+			}
+		}()
+	}
+	slow, stopped := make(chan bool), make(chan bool)
+	go func() { slow <- old.ask("/slow") }()
+	time.Sleep(200 * time.Millisecond)
+
+	go func() { old.Stop(); close(stopped) }()
+	time.Sleep(100 * time.Millisecond) // It takes a moment until the load balancer looks.
+	if !old.ask("/ready") {
+		target.Store(fresh)
+	}
+	<-stopped
+	done.Store(true)
+	customers.Wait()
+	fresh.Stop()
+
+	if n := lost.Load(); n > 0 {
+		t.Errorf("lost requests: %d", n)
+	}
+	if !<-slow {
+		t.Error("the slow request: no answer")
+	}
+	if target.Load() != fresh {
+		t.Error("the load balancer didn’t notice")
+	}
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/restart.rs"
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::Mutex;
+use std::thread::{scope, sleep};
+use std::time::Duration;
+
+/// A tiny real web server, but its work is only to wait. In your program, a
+/// library does what `run` does.
+struct Server {
+    address: SocketAddr,
+    leaving: AtomicBool,
+    closed: AtomicBool,
+}
+
+impl Server {
+    fn new(door: &TcpListener) -> Server {
+        let address = door.local_addr().unwrap();
+        Server { address, leaving: AtomicBool::new(false), closed: AtomicBool::new(false) }
+    }
+
+    /// Each request gets a thread. `scope` waits for all of them at the end.
+    fn run(&self, door: TcpListener) {
+        scope(|threads| {
+            for guest in door.incoming() {
+                if self.closed.load(SeqCst) {
+                    break;
+                }
+                threads.spawn(|| self.answer(guest.unwrap()));
+            }
+            drop(door);
+        });
+    }
+
+    fn answer(&self, mut guest: TcpStream) {
+        let mut request = BufReader::new(&guest).lines().map_while(Result::ok);
+        let first = request.next().unwrap_or_default();
+        request.find(|line| line.is_empty()); // The end of the request.
+        let mut status = "200 OK";
+        if first.contains(" /ready ") {
+            if self.leaving.load(SeqCst) {
+                status = "503 Service Unavailable"; // The sign on the door.
+            }
+        } else {
+            sleep(Duration::from_millis(if first.contains(" /slow ") { 2000 } else { 20 }));
+        }
+        let _ = write!(guest, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\nHere you are");
+    }
+
+    fn stop(&self) {
+        self.leaving.store(true, SeqCst);
+        sleep(Duration::from_millis(1000)); // The load balancer notices.
+        self.closed.store(true, SeqCst); // Closes the door.
+        let _ = TcpStream::connect(self.address); // Wakes `run`, so that it sees it.
+    }
+
+    /// Returns whether there was a good answer.
+    fn ask(&self, path: &str) -> bool {
+        let mut answer = String::new();
+        TcpStream::connect(self.address)
+            .and_then(|mut server| {
+                write!(server, "GET {path} HTTP/1.1\r\nHost: shop\r\nConnection: close\r\n\r\n")?;
+                server.read_to_string(&mut answer)
+            })
+            .is_ok_and(|_| answer.starts_with("HTTP/1.1 200"))
+    }
+}
+
+#[test]
+fn restart() {
+    let doors = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
+    let [old, fresh] = [Server::new(&doors[0]), Server::new(&doors[1])];
+    let [old_door, fresh_door] = doors;
+
+    // The pretend load balancer sends everybody to the same server.
+    let target = Mutex::new(&old);
+    let busy = AtomicBool::new(true);
+    let lost = AtomicUsize::new(0);
+    let customer = || {
+        while busy.load(SeqCst) {
+            let server = *target.lock().unwrap();
+            if !server.ask("/") {
+                lost.fetch_add(1, SeqCst);
+            }
+        }
+    };
+    scope(|threads| {
+        threads.spawn(|| fresh.run(fresh_door));
+        let running = threads.spawn(|| old.run(old_door));
+        let ready = old.ask("/ready");
+        let customers = [(); 3].map(|()| threads.spawn(customer));
+        let slow = threads.spawn(|| old.ask("/slow"));
+        sleep(Duration::from_millis(200));
+
+        threads.spawn(|| old.stop());
+        sleep(Duration::from_millis(100)); // It takes a moment until the load balancer looks.
+        if !old.ask("/ready") {
+            *target.lock().unwrap() = &fresh;
+        }
+        running.join().unwrap();
+        busy.store(false, SeqCst);
+        for customer in customers {
+            customer.join().unwrap();
+        }
+        fresh.stop();
+        assert!(ready, "ready at the start");
+        assert!(slow.join().unwrap(), "the slow request");
+    });
+    assert_eq!(lost.into_inner(), 0, "lost requests");
+    assert!(std::ptr::eq(target.into_inner().unwrap(), &fresh), "the load balancer didn’t notice");
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="restart.test.ts"
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, it } from "vitest";
+
+/** A real web server, but its work is only to wait. */
+class Server {
+  leaving = false;
+  address = "";
+  http = createServer(async (request, response) => {
+    if (request.url === "/ready") {
+      response.statusCode = this.leaving ? 503 : 200; // The sign on the door.
+    } else {
+      await sleep(request.url === "/slow" ? 2000 : 20);
+    }
+    if (this.leaving) response.setHeader("Connection", "close");
+    response.end("Here you are");
+  });
+
+  async start(): Promise<Server> {
+    await new Promise<void>((open) => this.http.listen(0, "127.0.0.1", open));
+    this.address = `http://127.0.0.1:${(this.http.address() as AddressInfo).port}`;
+    return this;
+  }
+
+  async stop() {
+    this.leaving = true;
+    await sleep(1000); // The load balancer notices.
+    await new Promise((done) => this.http.close(done)); // Waits for the last answer.
+  }
+
+  /** Returns whether there was a good answer. */
+  async ask(path: string): Promise<boolean> {
+    try {
+      const response = await fetch(this.address + path);
+      await response.text();
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+it("loses no request in a restart", async () => {
+  const old = await new Server().start();
+  const fresh = await new Server().start();
+  expect(await old.ask("/ready"), "ready at the start").toBe(true);
+
+  // The pretend load balancer sends everybody to the same server.
+  let target = old;
+  let busy = true;
+  let lost = 0;
+  const customer = async () => {
+    while (busy) if (!(await target.ask("/"))) lost++;
+  };
+  const customers = [customer(), customer(), customer()];
+  const slow = old.ask("/slow");
+  await sleep(200);
+
+  const stopping = old.stop();
+  await sleep(100); // It takes a moment until the load balancer looks.
+  if (!(await old.ask("/ready"))) target = fresh;
+  await stopping;
+  busy = false;
+  await Promise.all(customers);
+  await fresh.stop();
+
+  expect(lost, "lost requests").toBe(0);
+  expect(await slow, "the slow request").toBe(true);
+  expect(target, "the server at the end").toBe(fresh);
+}, 20_000);
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/RestartTest.java"
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+class RestartTest {
+  static final ExecutorService threads = Executors.newCachedThreadPool(work -> {
+    var thread = new Thread(work);
+    thread.setDaemon(true);
+    return thread;
+  });
+  static final HttpClient client = HttpClient.newHttpClient();
+
+  /** A real web server, but its work is only to wait. */
+  static class Server {
+    final HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    volatile boolean leaving = false;
+
+    Server() throws IOException {
+      http.setExecutor(threads);
+      http.createContext("/", exchange -> answer(exchange));
+      http.start();
+    }
+
+    void answer(HttpExchange exchange) throws IOException {
+      String path = exchange.getRequestURI().getPath();
+      int status = 200;
+      if (path.equals("/ready")) {
+        if (leaving) status = 503; // The sign on the door.
+      } else {
+        pause(path.equals("/slow") ? 2000 : 20);
+      }
+      byte[] text = "Here you are".getBytes();
+      exchange.getResponseHeaders().set("Connection", "close"); // Each guest is a new one.
+      exchange.sendResponseHeaders(status, text.length);
+      try (var body = exchange.getResponseBody()) {
+        body.write(text);
+      }
+    }
+
+    void stop() {
+      leaving = true;
+      pause(1000); // The load balancer notices.
+      http.stop(10); // Closes the door, and waits up to 10 seconds for the last answer.
+    }
+
+    /** Returns whether there was a good answer. */
+    boolean ask(String path) {
+      var address = URI.create("http://127.0.0.1:" + http.getAddress().getPort() + path);
+      try {
+        var response = client.send(HttpRequest.newBuilder(address).build(), BodyHandlers.ofString());
+        return response.statusCode() == 200;
+      } catch (IOException | InterruptedException e) {
+        return false;
+      }
+    }
+  }
+
+  static void pause(int milliseconds) {
+    try {
+      Thread.sleep(milliseconds);
+    } catch (InterruptedException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @Test
+  void restart() throws Exception {
+    var old = new Server();
+    var fresh = new Server();
+    assertTrue(old.ask("/ready"), "ready at the start");
+
+    // The pretend load balancer sends everybody to the same server.
+    var target = new AtomicReference<>(old);
+    var busy = new AtomicBoolean(true);
+    var lost = new AtomicInteger();
+    Runnable customer = () -> {
+      while (busy.get()) if (!target.get().ask("/")) lost.incrementAndGet();
+    };
+    var customers = new ArrayList<Future<?>>();
+    for (int i = 0; i < 3; i++) customers.add(threads.submit(customer));
+    var slow = threads.submit(() -> old.ask("/slow"));
+    pause(200);
+
+    var stopping = threads.submit(old::stop);
+    pause(100); // It takes a moment until the load balancer looks.
+    if (!old.ask("/ready")) target.set(fresh);
+    stopping.get();
+    busy.set(false);
+    for (var done : customers) done.get();
+    fresh.stop();
+
+    assertEquals(0, lost.get(), "lost requests");
+    assertTrue(slow.get(), "the slow request");
+    assertSame(fresh, target.get(), "the server at the end");
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/RestartTest.kt"
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse.BodyHandlers
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+private val threads = Executors.newCachedThreadPool { work -> thread(start = false, isDaemon = true) { work.run() } }
+private val client = HttpClient.newHttpClient()
+
+/** A real web server, but its work is only to wait. */
+private class Server {
+    @Volatile
+    var leaving = false
+    val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+
+    init {
+        http.executor = threads
+        http.createContext("/") { answer(it) }
+        http.start()
+    }
+
+    fun answer(exchange: HttpExchange) {
+        val path = exchange.requestURI.path
+        var status = 200
+        if (path == "/ready") {
+            if (leaving) status = 503 // The sign on the door.
+        } else {
+            Thread.sleep(if (path == "/slow") 2000 else 20)
+        }
+        val text = "Here you are".toByteArray()
+        exchange.responseHeaders.set("Connection", "close") // Each guest is a new one.
+        exchange.sendResponseHeaders(status, text.size.toLong())
+        exchange.responseBody.use { it.write(text) }
+    }
+
+    fun stop() {
+        leaving = true
+        Thread.sleep(1000) // The load balancer notices.
+        http.stop(10) // Closes the door, and waits up to 10 seconds for the last answer.
+    }
+
+    /** Returns whether there was a good answer. */
+    fun ask(path: String): Boolean {
+        val address = URI("http://127.0.0.1:${http.address.port}$path")
+        return try {
+            client.send(HttpRequest.newBuilder(address).build(), BodyHandlers.ofString()).statusCode() == 200
+        } catch (e: IOException) {
+            false
+        }
+    }
+}
+
+class RestartTest {
+    @Volatile
+    private var target = Server()
+
+    @Volatile
+    private var busy = true
+
+    @Test
+    fun restart() {
+        val old = target
+        val fresh = Server()
+        assertTrue(old.ask("/ready"), "ready at the start")
+
+        // The pretend load balancer sends everybody to the same server: `target`.
+        val lost = AtomicInteger()
+        val customers = List(3) {
+            thread { while (busy) if (!target.ask("/")) lost.incrementAndGet() }
+        }
+        val slow = threads.submit(Callable { old.ask("/slow") })
+        Thread.sleep(200)
+
+        val stopping = thread { old.stop() }
+        Thread.sleep(100) // It takes a moment until the load balancer looks.
+        if (!old.ask("/ready")) target = fresh
+        stopping.join()
+        busy = false
+        customers.forEach { it.join() }
+        fresh.stop()
+
+        assertEquals(0, lost.get(), "lost requests")
+        assertTrue(slow.get(), "the slow request")
+        assertSame(fresh, target, "the server at the end")
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The test itself decides when the load balancer looks at the sign: a tenth of a second after it is up.
+- The slow request begins before the sign is up, and ends after the door is closed. It must get its answer too.
+- In Rust, Java and Kotlin, each answer closes its connection. In Java and Kotlin that matters: their server goes on with connections that are already open, and the test wants to know what happens to new ones.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run Restart .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test restart
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run restart.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests RestartTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests RestartTest
+```
+
+</TabItem>
+</Tabs>
+
+It passes. Now delete the line with the comment “The load balancer notices”, and run it again. The test says that there were `lost requests`: the customers came to a closed door before the load balancer had looked.
+
+### With your real servers
+
+Now try it for real. Start your servers with the load balancer in front, and let a small program send requests all the time, also slow ones. Restart one server after the other, and count the errors. There should be none. Then take out the wait and look whether your test finds the mistake. If it doesn’t, it may not send enough requests. Or your load balancer quietly tries the next server when a door is closed. That helps, but it can’t save a request that a server has already begun.
 
 ## Try it yourself
 

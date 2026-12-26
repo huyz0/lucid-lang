@@ -91,6 +91,23 @@ seat() {
     try "$file" 's/\(mine :*=\) .*== guest/\1 true/' "644 of 990 orders fail" "$@"
 }
 
+# Reads from the copy, however old it is. $1: test file, then the test command.
+photo() {
+    file=$1
+    shift
+    try "$file" 's/[a-z.]*copy >= saved/true/' "12 of 15 orders fail" "$@"
+}
+
+# Stops without the wait, and then stops without waiting for the last answer.
+# $1: test file, $2: sed script that cuts off the slow request, $3: what
+# follows the name of a failed check, then the test command.
+restart() {
+    file=$1 cut=$2 failed=$3
+    shift 3
+    try "$file" '/The load balancer notices/d' "lost requests$failed" "$@"
+    try "$file" "$cut" "the slow request$failed" "$@"
+}
+
 for language in ${*:-go rust typescript java kotlin}; do
     cd "$here/$language"
     for model in *.qed; do
@@ -107,6 +124,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         pizza pizza_test.go go test -run PizzaOrder .
         report report_test.go go test -run DayReport .
         seat seat_test.go go test -run OneSeat .
+        photo photo_test.go go test -run NewPhoto .
+        restart restart_test.go 's/s.http.Config.Shutdown/s.http.Config.Close(); &/' \
+            ': ' go test -run Restart .
         ;;
     rust)
         click tests/click.rs 'let seen = self.account.lock().unwrap().paid;' \
@@ -118,6 +138,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         pizza tests/pizza.rs cargo test --test pizza
         report tests/report.rs cargo test --test report
         seat tests/seat.rs cargo test --test seat
+        photo tests/photo.rs cargo test --test photo
+        restart tests/restart.rs 's/let _ = write!(guest/if self.closed.load(SeqCst) { return; } &/' \
+            '$' cargo test --test restart
         ;;
     typescript)
         [ -d node_modules ] || npm install --no-package-lock
@@ -131,6 +154,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         pizza pizza.test.ts npx vitest run pizza.test.ts
         report report.test.ts npx vitest run report.test.ts
         seat seat.test.ts npx vitest run seat.test.ts
+        photo photo.test.ts npx vitest run photo.test.ts
+        restart restart.test.ts 's/this.http.close(done)/{ &; this.http.closeAllConnections(); }/' \
+            ': ' npx vitest run restart.test.ts
         ;;
     java)
         click src/test/java/ClickTest.java 'boolean seen = paid;' gradle test --tests ClickTest
@@ -141,6 +167,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         pizza src/test/java/PizzaTest.java gradle test --tests PizzaTest
         report src/test/java/ReportTest.java gradle test --tests ReportTest
         seat src/test/java/SeatTest.java gradle test --tests SeatTest
+        photo src/test/java/PhotoTest.java gradle test --tests PhotoTest
+        restart src/test/java/RestartTest.java 's/http.stop(10)/http.stop(0)/' ' ==>' \
+            gradle test --tests RestartTest
         ;;
     kotlin)
         click src/test/kotlin/ClickTest.kt 'val seen = paid;' gradle test --tests ClickTest
@@ -151,6 +180,9 @@ for language in ${*:-go rust typescript java kotlin}; do
         pizza src/test/kotlin/PizzaTest.kt gradle test --tests PizzaTest
         report src/test/kotlin/ReportTest.kt gradle test --tests ReportTest
         seat src/test/kotlin/SeatTest.kt gradle test --tests SeatTest
+        photo src/test/kotlin/PhotoTest.kt gradle test --tests PhotoTest
+        restart src/test/kotlin/RestartTest.kt 's/http.stop(10)/http.stop(0)/' ' ==>' \
+            gradle test --tests RestartTest
         ;;
     esac
     echo "$language: passes, and fails when broken"
