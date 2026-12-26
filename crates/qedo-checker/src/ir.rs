@@ -347,6 +347,54 @@ pub struct Unit {
     pub fairness: Fairness,
 }
 
+/// One `fair` line, for one choice of the values of its `for each`: some step
+/// of these actions that changes the state happens again and again, as long as
+/// one stays possible.
+#[derive(Clone, Debug)]
+pub struct Promise {
+    /// Which line it comes from: promises of one line have the same number.
+    pub line: usize,
+    /// `line 3`, for people.
+    pub place: String,
+    /// Never [`Fairness::Unfair`].
+    pub fairness: Fairness,
+    pub steps: Vec<PromisedStep>,
+}
+
+/// An action that a [`Promise`] is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PromisedStep {
+    /// The actor and its copy, or any copy. `None` for a top-level action.
+    pub who: Option<(u32, Option<u32>)>,
+    pub name: Sym,
+}
+
+impl PromisedStep {
+    /// The same action of all copies.
+    pub fn of_any_copy(self) -> PromisedStep {
+        let who = self.who.map(|(actor, _)| (actor, None));
+        PromisedStep { who, ..self }
+    }
+
+    pub fn is(&self, unit: &Unit) -> bool {
+        let UnitKind::Program { event, .. } = unit.kind else {
+            return false;
+        };
+        let owner = match (self.who, unit.owner) {
+            (None, None) => true,
+            (Some((a, c)), Some((b, d))) => a == b && c.is_none_or(|c| c == d),
+            _ => false,
+        };
+        owner && event == Some(self.name)
+    }
+}
+
+impl Promise {
+    pub fn is_about(&self, unit: &Unit) -> bool {
+        self.steps.iter().any(|step| step.is(unit))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Process {
     pub prog: u32,
@@ -577,7 +625,12 @@ impl SlotInfo {
     /// Whether this is a variable at the top of the model, which every actor
     /// can change.
     pub fn is_shared(&self) -> bool {
-        matches!(self.init, SlotInit::Var(_, None)) && !self.name.ends_with(" (monitor)")
+        matches!(self.init, SlotInit::Var(_, None)) && !self.is_monitor()
+    }
+
+    /// Whether this is a variable of a monitor.
+    pub fn is_monitor(&self) -> bool {
+        self.name.ends_with(" (monitor)")
     }
 }
 
@@ -670,6 +723,8 @@ pub struct Model {
     pub programs: Vec<Program>,
     pub defs: Vec<Def>,
     pub units: Vec<Unit>,
+    /// The `fair` lines. The actions in them are [`Fairness::Unfair`] units.
+    pub promises: Vec<Promise>,
     pub done_when: Option<E>,
     pub has_processes: bool,
     pub monitors: Vec<Monitor>,
@@ -708,6 +763,26 @@ impl Model {
     /// the file starts then.
     pub fn looks_at(&self, span: Span) -> bool {
         span.is_empty() && self.refined.iter().any(|at| at.start == span.start)
+    }
+
+    /// The actions that a promise is about, like `Take or Give`. If its line
+    /// makes one for each copy, this says `Phil.Take` for all of them.
+    pub fn promised(&self, promise: &Promise) -> String {
+        let same = self.promises.iter().filter(|p| p.line == promise.line);
+        let one = same.count() == 1;
+        let mut names: Vec<String> = Vec::new();
+        for step in &promise.steps {
+            let name = self.syms.name(step.name);
+            let name = match step.who {
+                None => name.to_owned(),
+                Some((a, Some(c))) if one => format!("{}.{name}", self.actor_copy_name(a, c)),
+                Some((a, _)) => format!("{}.{name}", self.actors[a as usize].name),
+            };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.join(" or ")
     }
 
     /// Whether an expression of a rule that `refines` made compares a variable

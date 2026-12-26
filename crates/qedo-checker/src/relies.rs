@@ -33,6 +33,16 @@ pub(crate) fn relies(
             None => groups.extend(name(m, unit).map(|name| (name, vec![u]))),
         }
     }
+    for (i, promise) in (m.units.len()..).zip(&m.promises) {
+        let first = |&v: &usize| {
+            let other = v.checked_sub(m.units.len()).map(|v| &m.promises[v]);
+            other.is_some_and(|other| other.line == promise.line)
+        };
+        match groups.iter_mut().find(|(_, all)| first(&all[0])) {
+            Some((_, all)) => all.push(i),
+            None => groups.push((format!("a change by {}", m.promised(promise)), vec![i])),
+        }
+    }
     let units: Vec<Vec<usize>> = groups.iter().map(|(_, all)| all.clone()).collect();
     let fair = needed_fairness(m, ex, rules, &units, workers, left)?;
     let of = |wanted: Fairness| {

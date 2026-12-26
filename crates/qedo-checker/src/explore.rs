@@ -180,6 +180,15 @@ impl Graph {
             .map(|&(_, unit, fails)| (unit, fails))
     }
 
+    /// The numbers of the steps that [`Graph::out`] gives.
+    pub fn out_range(&self, s: u32) -> std::ops::Range<u32> {
+        let i = s as usize;
+        match self.edge_start.get(i + 1) {
+            Some(end) => self.edge_start[i]..end,
+            None => 0..0,
+        }
+    }
+
     pub fn out(&self, s: u32) -> &[Edge] {
         assert!(self.complete, "the steps were not stored");
         let i = s as usize;
@@ -369,6 +378,8 @@ pub struct Exploration {
     pub workers: usize,
     /// State conditions evaluated for the later checks.
     pub conds: StateConds,
+    /// For the rules about whole runs, once one asks: see `live::changes`.
+    pub changes: std::sync::OnceLock<Vec<bool>>,
 }
 
 /// A model error found while computing initial states.
@@ -1970,6 +1981,7 @@ impl<'m> Builder<'m> {
                 max_depth: self.max_depth,
                 workers,
                 conds: self.conds,
+                changes: Default::default(),
             },
             self.results,
         )

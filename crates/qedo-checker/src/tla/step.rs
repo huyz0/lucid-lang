@@ -2339,6 +2339,7 @@ impl<'m> Writer<'m> {
         Ok(Some(Unit {
             name,
             each,
+            of: unit.clone(),
             text: format!("    {text}"),
             fairness: unit.fairness,
             progress: if progress {
@@ -2506,6 +2507,7 @@ impl<'m> Writer<'m> {
         Ok(Some(Unit {
             name,
             each,
+            of: unit.clone(),
             text: text.concat(),
             fairness: unit.fairness,
             progress: match good.is_empty() {

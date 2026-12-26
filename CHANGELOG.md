@@ -130,6 +130,7 @@ If you used the repository before this release, these names, results and rules c
 - Rules can look into a channel: `always len(net) <= 2`, `never Release in inbox[s]`.
 - `use "lock.qed" as Lock with N = 3` puts the declarations of another file into a model, and `actor Client is Lock.Owner` takes the place of an actor in it.
 - `use "library/quorums" as Q` gives a model ready definitions. `qedo library` lists the parts: quorums, clocks and graphs.
+- `fair: Take or Give` promises that one of these actions changes something some day if one can, as `WF_vars` does in TLA+. `strongly fair:` and `for each p in Phil:` work too.
 - `enabled A` asks in a property whether a step can happen now, `fold t from 0 for x in S: t + x` goes through a collection, and `choose x in S: P` is the first value that fits.
 - `refines "simple.qed" where x means …` checks that a model follows a simpler one, which can have actors with variables and processes. With `(progress)`, what must happen there must happen here too.
 - `qedo patterns` has eight simpler models to follow.

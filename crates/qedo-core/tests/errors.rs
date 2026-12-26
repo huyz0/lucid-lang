@@ -176,3 +176,31 @@ fn every_line_deletion_is_handled() {
         let _ = parse(&text);
     }
 }
+
+#[test]
+fn fair_lines() {
+    let good = "action Go:\n    x = 1\n";
+    for line in [
+        "fair: Go",
+        "strongly fair: Go or Go",
+        "fair for each p in P: p.Go",
+        "strongly fair for each p in P: p.Go",
+        "fair for each p in P:\n    p.Go or Go",
+    ] {
+        assert_eq!(
+            messages(&format!("{good}{line}\n{good}")),
+            [""; 0],
+            "{line}"
+        );
+    }
+    let what = "expected ':' and the actions, like `fair: Take or Give`, or `for each`";
+    has_error("fair\n", &format!("{what}, found end of line"));
+    has_error("fair Go\n", &format!("{what}, found 'Go'"));
+    has_error("strongly fair Go\n", &format!("{what}, found 'Go'"));
+    has_error("fair:\n", "expected an expression, found end of line");
+    has_error("fair: Go Go\n", "expected the end of the line, found 'Go'");
+    has_error("strongly: Go\n", "expected a declaration");
+    // Only at the start of a line at the top.
+    let names = "var fair: 0..1 = 0\nvar strongly: 0..1 = 0\naction Go:\n    fair = strongly\n";
+    assert_eq!(messages(names), [""; 0]);
+}

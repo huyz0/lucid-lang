@@ -1,0 +1,67 @@
+fair: L.Take or Take or p.Take
+strongly fair for each p in L.User where p != q: p.Go or L.User[1].Go or q.Go
+use "lock.qed" as L
+action Take:
+    x = 1
+var x: 0..1 = 0
+actor p:
+    action Take:
+        x = 0
+actor q:
+    action Go:
+        x = 0
+-----
+use "fair.qed" as F
+actor Kid count 2 is F.p
+var x: 0..1 = 0
+===== lock.qed
+action Take:
+    held = 1
+var held: 0..1 = 0
+actor User count 2:
+    action Go:
+        held = 0
+===== fair.qed
+strongly fair for each y in p: y.Go or Go or L.Take or L.User[1].Go
+use "lock.qed" as L
+var y: 0..1 = 0
+action Go:
+    y = 1
+fair: Go
+actor p count 2:
+    action Go:
+        y = 0
+=====>
+fair (or (or L.Take Take) (. p Take))
+strongly fair (for-each [p in L.User] where (!= p q) (or (or (. p Go) (. ([] L.User 1) Go)) (. q Go)))
+action Take:
+  x = 1
+var x: 0..1 = 0
+actor p:
+  action Take:
+    x = 0
+actor q:
+  action Go:
+    x = 0
+action L.Take:
+  L.held = 1
+var L.held: 0..1 = 0
+actor L.User count 2:
+  action Go:
+    L.held = 0
+-----
+actor Kid count 2:
+  action Go:
+    F.y = 0
+var x: 0..1 = 0
+strongly fair (for-each [F.y in Kid] (or (or (or (. F.y Go) F.Go) F.L.Take) (. ([] F.L.User 1) Go)))
+var F.y: 0..1 = 0
+action F.Go:
+  F.y = 1
+fair F.Go
+action F.L.Take:
+  F.L.held = 1
+var F.L.held: 0..1 = 0
+actor F.L.User count 2:
+  action Go:
+    F.L.held = 0

@@ -68,6 +68,7 @@ There is no special kind of file for modules. Every model can be one.
 | `const`, `type`, `var`, `def`, [`channel`](../messaging.md#channels)                                                                                     | yours to use, with the name in front                                |
 | `action`, `actor`                                                                                                                                        | they take steps in your model too                                   |
 | `assume`                                                                                                                                                 | leaves out beginnings in your model too                             |
+| [`fair:`](../properties.md#fair-lines)                                                                                                                   | promises the same in your model                                     |
 | `expect`, [`monitor`](../events.md#monitors)                                                                                                             | checked again, as `rule (Spoon)`, because your model may break them |
 | `expect` with `possible` as its first word, also behind `for each …:`, [`scenario`](../events.md#scenarios), `done when`, `check`, [`view`](../views.md) | left out, because they are about that file alone                    |
 

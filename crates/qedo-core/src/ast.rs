@@ -87,6 +87,12 @@ pub enum ItemKind {
     DoneWhen(Expr),
     /// `assume P`
     Assume(Expr),
+    /// `fair: Take or Give`, `strongly fair for each p in Phil: p.Take`
+    Fair {
+        strongly: bool,
+        /// The actions, joined by `or`, inside of any `for each`.
+        steps: Expr,
+    },
     /// `view:` block
     View(Vec<ViewItem>),
     /// `check:` block

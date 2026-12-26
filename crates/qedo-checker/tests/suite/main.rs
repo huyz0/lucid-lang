@@ -8,6 +8,7 @@ mod disk;
 mod export;
 mod golden;
 mod json;
+mod promises;
 mod reduce;
 mod relies;
 mod report;

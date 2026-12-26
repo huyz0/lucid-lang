@@ -100,6 +100,7 @@ impl Model {
             programs: vec![],
             defs: vec![],
             units: vec![],
+            promises: vec![],
             done_when: None,
             has_processes: false,
             monitors: vec![],
@@ -2159,6 +2160,7 @@ impl<'a> Compiler<'a> {
                 _ => {}
             }
         }
+        self.promises();
         self.monitors();
         self.properties();
         self.progress_property();

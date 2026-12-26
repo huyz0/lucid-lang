@@ -179,6 +179,10 @@ impl Outline {
             )),
             ItemKind::DoneWhen(e) => self.line(format!("done when {}", sexpr(e))),
             ItemKind::Assume(e) => self.line(format!("assume {}", sexpr(e))),
+            ItemKind::Fair { strongly, steps } => {
+                let strongly = if *strongly { "strongly " } else { "" };
+                self.line(format!("{strongly}fair {}", sexpr(steps)))
+            }
             ItemKind::View(items) => {
                 self.line("view:");
                 self.nested(|o| {

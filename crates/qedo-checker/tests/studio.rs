@@ -321,6 +321,31 @@ actor Worker (may crash, restart resetting flag):
     assert!(uses("resetting").is_empty());
 }
 
+/// Renaming finds what a `fair` line names, and tells the `k`s apart.
+#[test]
+fn fair_lines_name_actions_and_copies() {
+    let source = "fair for each k in Kid where k != Kid[1]: k.Up or Kid[2].Up or Go\n\
+        actor Kid count 2:\n    var n: 0..1 = 0\n    action Up:\n        n = 1\n\
+        action Go(k: 1..2):\n    assert k > 0\n";
+    let groups = resolve(source).unwrap();
+    let uses = |declared: usize| {
+        let symbol = groups
+            .iter()
+            .find(|s| s.declaration.start as usize == declared);
+        let uses = symbol.unwrap().uses.iter();
+        uses.map(|span| span.start as usize).collect::<Vec<_>>()
+    };
+    let at = |text: &str| source.find(text).unwrap();
+    assert_eq!(uses(at("k in")), [at("k != "), at("k.Up")]);
+    assert_eq!(uses(at("Up:")), [at("Up or"), at("Up or Go")]);
+    assert_eq!(
+        uses(at("Kid count")),
+        [at("Kid where"), at("Kid[1]"), at("Kid[2]")]
+    );
+    assert_eq!(uses(at("Go(")), [at("Go\n")]);
+    assert_eq!(uses(at("k: 1")), [at("k > 0")]);
+}
+
 #[test]
 fn incomplete_message_and_channel_arguments_keep_actor_scope() {
     let pre = r#"actor A:

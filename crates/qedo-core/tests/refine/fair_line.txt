@@ -1,0 +1,29 @@
+var x: 0..1 = 0
+action Up:
+    x = 1
+fair: Up
+=====
+var x: 0..1 = 0
+action Up:
+    x = 1
+strongly fair: Up
+refines "simple.qed" (progress)
+-----
+var x: 0..1 = 0
+action Up:
+    x = 1
+strongly fair: Up
+refines "simple.qed"
+=====
+error: simple.qed, line 4: `refines` does not support `(progress)` with a `fair` line
+ --> 5:9
+  |
+5 | refines "simple.qed" (progress)
+  |         ^^^^^^^^^^^^
+-----
+var x: 0..1 = 0
+action Up:
+  x = 1
+strongly fair Up
+expect "starts like simple.qed": (== x 0)
+expect "each step is a step of simple.qed": (always (or (== x (was x)) (and (in 1 (.. 0 1)) (== x 1))))

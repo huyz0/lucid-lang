@@ -49,6 +49,9 @@ impl Simple<'_> {
         let mut all = vec![];
         for item in &model.items {
             match &item.kind {
+                ItemKind::Fair { .. } => {
+                    return self.unsupported(item.span, "`(progress)` with a `fair` line")
+                }
                 ItemKind::Action(a) => {
                     let unit = ActorItem::Action(a.clone());
                     all.extend(self.happens(None, &unit)?);

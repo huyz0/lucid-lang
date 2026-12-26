@@ -83,6 +83,7 @@ class Model:
         self.pools = []
         self.defs = []
         self.events = []
+        self.actions = []
         self.settings = []
         # Definitions with parameters, of the model and of the current actor.
         self.outlines = seed % 4 == 1
@@ -802,6 +803,7 @@ class Model:
         self.guard(i + 1, scope)
         self.block(i + 1, scope, self.one([1, 2, 2, 3]))
         self.events.append(prefix + name)
+        self.actions.append((self.current, name))
         if good and self.often(40):
             # The same step again, but not marked.
             body = self.out[start:]
@@ -1039,7 +1041,32 @@ class Model:
         if not self.live and self.often(6):
             self.line(1, f"explore only where {self.bool(scope, 1)}")
         self.out += self.shared_defs
+        if self.live and self.actions and self.often(40):
+            self.fair()
         self.text = "\n".join(self.out) + "\n"
+
+    def fair(self):
+        """Lines that say of which actions a step has to happen."""
+        for _ in range(self.one([1, 1, 2, 3])):
+            strongly = "strongly " if self.often(35) else ""
+            some = self.r.sample(self.actions, min(len(self.actions), self.one([1, 2, 2, 3])))
+            a = some[0][0]
+            each = a and a["ref"] and self.often(60)
+            if each:
+                some = [s for s in some if s[0] in (a, None)]
+            names = []
+            for b, name in some:
+                at = next(i for i, l in enumerate(self.out) if re.match(rf" *action {name}\b", l))
+                self.out[at] = re.sub(r" \((un|strongly )fair\)|, (un|strongly )fair", "", self.out[at])
+                if b and b["ref"]:
+                    one = "x" if each else self.one([b["name"], *b["ref"].of])
+                    name = f"{one}.{name}"
+                elif b:
+                    name = f"{b['name']}.{name}"
+                names.append(name)
+            where = f" where x != {self.one(a['ref'].of)}" if each and self.often(20) else ""
+            head = f" for each x in {a['name']}{where}" if each else ""
+            self.line(0, f"{strongly}fair{head}: {' or '.join(names)}")
 
     def actor(self, a, scope):
         how = a["how"]
