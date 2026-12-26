@@ -1,5 +1,6 @@
 Checking "Bank"
   ✓ "every withdrawal is answered (not pending forever)" holds
+      relies on fairness: Client process happens some day if it stays possible
   ✓ "balances stay above the minimum" holds
   ✓ "money only goes down" holds
   ✓ no runtime errors

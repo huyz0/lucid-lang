@@ -92,6 +92,7 @@ expect "both payments get done": eventually (all p in Payment: p is done)
 
 ```text
 ✓ "both payments get done" holds
+    relies on fairness: Payment process happens some day if it stays possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

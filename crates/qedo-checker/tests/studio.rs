@@ -206,7 +206,7 @@ check:
     memory approximate
 "#;
     let mut models = compile(src, &qedo_core::parse(src).model).unwrap();
-    let (r, graph) = report::run_interactive(models.pop().unwrap());
+    let (r, graph) = report::run_interactive(models.pop().unwrap(), &mut 0);
     let state: Value =
         serde_json::from_str(&json::editor_state(&r.model, &graph.unwrap().state(0))).unwrap();
     assert_eq!(state["globals"]["x"]["v"], true);
@@ -355,7 +355,7 @@ fn internal_spellings_are_not_reserved_names() {
 fn an_interactive_check_keeps_every_step() {
     let src = "var x: 0..99 = 0\naction Up:\n    when x < 99\n    x += 1\n";
     let mut models = compile(src, &qedo_core::parse(src).model).unwrap();
-    let (_, graph) = report::run_interactive(models.pop().unwrap());
+    let (_, graph) = report::run_interactive(models.pop().unwrap(), &mut 0);
     assert_eq!(graph.unwrap().out(98)[0].to, 99);
 }
 

@@ -775,6 +775,10 @@ fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: 
         w.str(verdict);
         w.key("reason");
         w.opt_str(why);
+        if let Some(relies) = &res.relies {
+            w.key("relies");
+            w.str(relies);
+        }
         w.key("trace");
         match trace {
             Some(t) => self::trace(w, m, roles, t),

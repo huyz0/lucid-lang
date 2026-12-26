@@ -128,6 +128,7 @@ Two rules are always there, also if you don’t write them: `no runtime errors` 
 | Qedo prints                                                     | What it means                                                                                            |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `holds`                                                         | The rule is true in everything that Qedo looked at.                                                      |
+| `relies on fairness: …`                                         | The rule holds only because of [these promises](properties.md#relies). Are they true?                    |
 | `holds; it is reached in 2 steps`                               | It can happen, and here is a story that shows it.                                                        |
 | `fails after 2 steps`                                           | It can break, and here is a story that shows it.                                                         |
 | `no reachable state satisfies it`                               | A `possible` that can’t happen. Often Qedo also says [which part is never true](properties.md#possible). |
@@ -670,6 +671,7 @@ Each line with `means` explains a word of the simple model in the words of this 
 | `check.all_hold`          | `true` if every rule holds, in what Qedo looked at                                                                                                           |
 | `check.incomplete`        | why Qedo couldn’t look at everything. If it could, this list is empty.                                                                                       |
 | `check.results`           | for each rule its `name`, its `verdict`, and the story as `trace`. The verdict is `holds`, `fails`, `witnessed` for a `possible` with a story, or `unknown`. |
+| `relies`, in a result     | the [promises](properties.md#relies) that a rule which holds relies on, if there are any                                                                     |
 | `check.coverage`          | for each action whether it `happened`, on which lines it stands, and `why` it never happened, if Qedo can say                                                |
 | `check.states`            | the number of states                                                                                                                                         |
 | `check.graph`             | all states and steps, if there are at most 64 states and no orders were skipped                                                                              |

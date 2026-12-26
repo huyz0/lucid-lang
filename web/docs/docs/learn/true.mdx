@@ -68,11 +68,12 @@ Write a rule like this for every important thing that should be able to happen. 
 
 ```text
 ✓ "Ana gets a cookie" holds
+    relies on fairness: Eat and Bake happen some day if they stay possible
 ```
 
 </div>
 
-How can Qedo be so sure? Grandma could sit down and never bake again. Qedo assumes that she doesn’t: an action that stays possible happens sooner or later. This is called **fairness**.
+How can Qedo be so sure? Grandma could sit down and never bake again. Qedo assumes that she doesn’t: an action that stays possible happens sooner or later. This is called **fairness**, and the second line says for which actions the rule needs it.
 
 ## When Grandma goes on holiday
 

@@ -139,6 +139,8 @@ export interface Model extends Fields {
     results: {
       name: string;
       reason: string | null;
+      /** The fairness that a rule which holds relies on. */
+      relies?: string;
       verdict: string;
       binding?: string;
       trace?: Trace | null;

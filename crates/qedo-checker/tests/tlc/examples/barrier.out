@@ -1,6 +1,7 @@
 Checking "Barrier"
   ✓ "nobody leaves while others are outside" holds
   ✓ "it opens again and again" holds
+      relies on fairness: Come and Open happen some day if they stay possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 64 reachable states.

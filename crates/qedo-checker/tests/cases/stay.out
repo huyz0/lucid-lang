@@ -5,7 +5,9 @@ Checking "A request that may never come"
     2. nothing more happens (the run stays here) (back to step 1; repeats forever)
       Ask could happen while this repeats, but it is `(unfair)`, so nothing forces it
   ✓ "the light goes on before the wait" holds
+      relies on fairness: Light happens some day if it stays possible
   ✓ "a request is served" holds
+      relies on fairness: Serve happens some day if it stays possible
   ✗ "nobody has to shout" fails after 4 steps (a run that repeats forever):
     0. initial state: lit = false, asked = false, loud = false, served = false
     1. Ask: asked = true

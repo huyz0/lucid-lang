@@ -2,6 +2,7 @@ Checking "Grow-only counter"
   ✓ "nobody knows more about a node than itself" holds
   ✓ "numbers only grow" holds
   ✓ "all nodes agree in the end" holds
+      relies on fairness: Node.Gossip happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 2,616 reachable states.

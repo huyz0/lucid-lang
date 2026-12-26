@@ -106,6 +106,7 @@ expect "the old price does not stay": always eventually tag != 1
 
 ```text
 ✓ "the old price does not stay" holds
+    relies on fairness: Owner process happens some day if it stays possible
 ✓ no runtime errors
 ✓ no deadlock
 ```
@@ -184,6 +185,7 @@ expect "the old price does not stay": always eventually tag != 1
 
 ```text
 ✓ "the old price does not stay" holds
+    relies on fairness: Expire happens some day if it stays possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

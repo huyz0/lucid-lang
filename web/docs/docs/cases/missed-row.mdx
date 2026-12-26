@@ -171,6 +171,7 @@ expect "every order gets printed": eventually Printer.printed == {1, 2}
 
 ```text
 ✓ "every order gets printed" holds
+    relies on fairness: Shop process and Printer process happen some day if they stay possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

@@ -50,6 +50,7 @@ Nobody knows how long the post takes. But here every letter arrives in the end:
 
 ```text
 ✓ "Ana gets her cookie" holds
+    relies on fairness: Ana.Ask, Ana.on HereYouGo and Grandma.on CookiePlease happen some day if they stay possible
 ```
 
 </div>
@@ -187,6 +188,7 @@ expect "Ana gets her cookie": eventually Ana.cookies == 1
 
 ```text
 ✓ "Ana gets her cookie" holds
+    relies on fairness: Grandma.on CookiePlease happens some day if it is possible again and again, and Ana.Ask and Ana.on HereYouGo happen some day if they stay possible
 ✓ no runtime errors
 ✓ no deadlock
 ```

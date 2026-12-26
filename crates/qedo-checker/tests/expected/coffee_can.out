@@ -1,5 +1,6 @@
 Checking "Coffee can"
   ✓ "the can empties to one bean" holds
+      relies on fairness: TwoBlack, TwoWhite and Mixed happen some day if they stay possible
   ✓ "white parity is preserved" holds
   ✓ "beans only go down" holds
   ✓ no runtime errors

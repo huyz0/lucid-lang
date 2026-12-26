@@ -40,6 +40,7 @@ pub mod live;
 pub mod places;
 mod reads;
 mod reduce;
+mod relies;
 pub mod report;
 pub mod sorted;
 pub mod store;
@@ -122,6 +123,7 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
     // Whether a model of this sweep continued from its checkpoint, which
     // shows that the directory belongs to the same source and settings.
     let mut resumed = false;
+    let mut left = report::EFFORT;
     let mut reports: Vec<Report> = models
         .into_iter()
         .enumerate()
@@ -144,11 +146,11 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
                     disk: Some(d),
                     ..opts.clone()
                 };
-                let report = report::run_with(m, &opts);
+                let report = report::run_with(m, &opts, &mut left);
                 resumed |= saved && report.error.is_none();
                 report
             }
-            None => report::run_with(m, opts),
+            None => report::run_with(m, opts, &mut left),
         })
         .collect();
     // Some combinations of a sweep may have nothing to check, but not all.

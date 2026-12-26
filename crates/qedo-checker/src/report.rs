@@ -1,12 +1,13 @@
 //! Running every check of a model and writing the results in plain language.
 
 use crate::explore::{self, Exploration, Limits, PropResult, Trace, Verdict};
+use crate::fxhash::FxHashMap;
 use crate::ir::*;
 use crate::live;
 use crate::places::Covered;
 use crate::value::Value;
 use crate::waiting::LINES;
-use crate::{ignored, symmetry, unreached};
+use crate::{ignored, relies, symmetry, unreached};
 use std::fmt::Write as _;
 
 /// Everything found about one model (one combination of swept constants).
@@ -114,32 +115,43 @@ impl Report {
 pub(crate) const NO_START: &str =
     "no initial state satisfies the `assume` conditions, so there is nothing to check";
 
+/// What it may take to find out which fairness the rules of all models of a
+/// sweep rely on (see [`run_with`]). This does not depend on the computer, so
+/// the same check always gives the same result.
+pub const EFFORT: u64 = if cfg!(test) { 12_000 } else { 50_000_000 };
+
+/// If there are more temporal rules, or values of their `for each`, none gets a
+/// line about fairness: their automata take much memory.
+const INSTANCES: usize = 500;
+
 /// Checks a compiled model.
 pub fn run(m: Model) -> Report {
-    run_with(m, &explore::Options::default())
+    run_with(m, &explore::Options::default(), &mut { EFFORT })
 }
 
 /// Checks a compiled model with options: threads, progress, a stop signal,
-/// and settings that override the model's `check:` block.
-pub fn run_with(m: Model, opts: &explore::Options) -> Report {
-    run_inner(m, opts, None)
+/// and settings that override the model's `check:` block. All models of a sweep
+/// take from the same `left`, which starts with [`EFFORT`].
+pub fn run_with(m: Model, opts: &explore::Options, left: &mut u64) -> Report {
+    run_inner(m, opts, left, None)
 }
 
 /// Keep the encoded exploration for interactive grouping and on-demand queries.
 /// Batch checks still release their graph immediately after each model.
-pub fn run_interactive(m: Model) -> (Report, Option<explore::Graph>) {
+pub fn run_interactive(m: Model, left: &mut u64) -> (Report, Option<explore::Graph>) {
     let mut graph = None;
     let opts = explore::Options {
         all_steps: true,
         ..Default::default()
     };
-    let report = run_inner(m, &opts, Some(&mut graph));
+    let report = run_inner(m, &opts, left, Some(&mut graph));
     (report, graph)
 }
 
 fn run_inner(
     mut m: Model,
     opts: &explore::Options,
+    left: &mut u64,
     retained: Option<&mut Option<explore::Graph>>,
 ) -> Report {
     opts.apply(&mut m.settings);
@@ -211,9 +223,21 @@ fn run_inner(
     let decided = explore::par_map(outer, pending.len(), 1, |k| {
         let (pi, ii) = pending[k];
         let inst = &m.properties[pi].instances[ii];
-        decide(&m, &ex, inst, complete, inner, (pi, ii))
+        let automaton = match &inst.check {
+            Check::Ltl(f) => Some(live::negated_automaton(f)),
+            _ => None,
+        };
+        let automaton_of = automaton.as_ref();
+        let v = decide(&m, &ex, inst, automaton_of, complete, inner, (pi, ii));
+        // For the fairness that the rule relies on.
+        match v {
+            Verdict::Holds if products <= INSTANCES => (v, automaton),
+            _ => (v, None),
+        }
     });
-    for ((pi, ii), v) in pending.into_iter().zip(decided) {
+    let mut automata = FxHashMap::default();
+    for ((pi, ii), (v, automaton)) in pending.into_iter().zip(decided) {
+        automata.extend(automaton.map(|b| ((pi, ii), b)));
         found[pi][ii] = Some((v, String::new()));
     }
     let mut results = Vec::new();
@@ -254,11 +278,23 @@ fn run_inner(
                 goals.push((results.len(), (e, inst.frame)));
             }
         }
+        let relies_on = match verdict {
+            Verdict::Holds if complete => {
+                let rule = |(ii, inst): (usize, &Instance)| {
+                    let key = (pi, ii);
+                    automata.get(&key).map(|b| (b, inst.frame, key))
+                };
+                let rules: Vec<_> = p.instances.iter().enumerate().filter_map(rule).collect();
+                relies::relies(&m, &ex, &rules, ex.workers, left)
+            }
+            _ => None,
+        };
         let binding = match (&verdict, inst) {
             (Verdict::Fails(_) | Verdict::Unknown(_), Some(inst)) => inst.binding.clone(),
             _ => String::new(),
         };
         results.push(PropResult {
+            relies: relies_on,
             name: p.name.clone(),
             binding,
             verdict,
@@ -299,12 +335,14 @@ fn run_inner(
             m.units[unit].name, message
         ));
         results.push(PropResult {
+            relies: None,
             name: "no runtime errors".into(),
             binding: String::new(),
             verdict: Verdict::Fails(t),
         });
     } else {
         results.push(PropResult {
+            relies: None,
             name: "no runtime errors".into(),
             binding: String::new(),
             verdict: Verdict::Holds,
@@ -324,6 +362,7 @@ fn run_inner(
             None => Verdict::Holds,
         };
         results.push(PropResult {
+            relies: None,
             name: "no deadlock".into(),
             binding: String::new(),
             verdict: v,
@@ -383,6 +422,7 @@ fn decide(
     m: &Model,
     ex: &Exploration,
     inst: &Instance,
+    automaton: Option<&live::Buchi>,
     complete: bool,
     workers: usize,
     key: (usize, usize),
@@ -422,7 +462,10 @@ fn decide(
             }),
             Err(e) => Verdict::Unknown(e.message),
         },
-        Check::Ltl(f) => live::check_ltl(m, ex, f, frame, workers, key),
+        Check::Ltl(_) => {
+            let b = automaton.expect("the automaton of the formula");
+            live::check_ltl(m, ex, b, frame, workers, key)
+        }
     }
 }
 
@@ -624,6 +667,9 @@ pub fn render(r: &Report) -> String {
             }
             Verdict::Holds => {
                 let _ = writeln!(out, "  ✓ {label} holds");
+                if let Some(relies) = &res.relies {
+                    let _ = writeln!(out, "      relies on fairness: {relies}");
+                }
             }
             Verdict::Witnessed(t) => {
                 let _ = writeln!(

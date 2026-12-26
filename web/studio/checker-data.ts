@@ -85,6 +85,7 @@ const result = v.object({
           v.object({
             name: text,
             reason: v.nullable(text),
+            relies: v.exactOptional(text),
             verdict: text,
             binding: text,
             trace: v.nullable(trace),

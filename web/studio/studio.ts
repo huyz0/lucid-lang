@@ -1468,7 +1468,12 @@ function showModel(m: T.Model, resume?: Resume) {
       } else
         modal(
           name,
-          "<p>" + esc(reason || "Checker verdict — " + verdict) + "</p>",
+          "<p>" +
+            esc(reason || "Checker verdict — " + verdict) +
+            "</p>" +
+            (result.relies
+              ? "<p>" + esc("Relies on fairness: " + result.relies) + "</p>"
+              : ""),
         );
     };
     const stepButton = () => {

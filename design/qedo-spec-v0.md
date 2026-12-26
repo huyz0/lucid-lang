@@ -10,7 +10,7 @@
 > - **Language:** `sync` channels, `defer`, `urgent`, `state` blocks and `pause when`. A model that uses one of them gets an error.
 > - **Checker settings:** `memory approximate`, the strategies `pct` and `coverage`, and `engine symbolic` or `engine induct` in a `check` block. They give a note, and the check runs without them. [`qedo induct`](induction.md) is a command of its own: it proves many rules for every size at once, and with `--steps N` it is the bounded symbolic engine, for rules about single states.
 > - **Checker:** symmetry for rings and for liveness (§8.3), the proof attempt for `conserved` before the search (`qedo induct` proves such rules), and estimates such as "violated in 0.3% of runs".
-> - **Explanations in results:** a drawing of the wait-for cycle of a deadlock (a line below the run names it), and the fairness that a rule which holds depends on.
+> - **Explanations in results:** a drawing of the wait-for cycle of a deadlock (a line below the run names it).
 > - **Commands:** `fmt`, `repl`, `graph` and export to ITF. What was planned as `sim` is `qedo check --simulate`, and `qedo check` runs the scenarios that `test` was for.
 > - **Editors and Studio:** the block editor, the action table, the size of the state space before a check, marks for stale reads, the jump to the step that last wrote a value, checking on several cores in the browser, and hover, rename and formatting in the language server. Studio has its own rename.
 >
@@ -392,7 +392,7 @@ By default every **fairness unit** is weakly fair: if it is enabled continuously
 - `(strongly fair)` asks for strong fairness: if it is enabled again and again, it eventually takes a step.
 - Parameters and `pick` choices are not separate units: fairness promises *some* step of the unit, not every choice.
 
-This default differs from TLA+, where nothing is fair unless stated. It matches what most people mean, and the TLA+ exporter writes the fairness conditions out explicitly. When a liveness result depends on fairness, the checker says which assumption it relied on ("passes only because `Light.Go` is assumed not to be ignored forever").
+This default differs from TLA+, where nothing is fair unless stated. It matches what most people mean, and the TLA+ exporter writes the fairness conditions out explicitly. When a liveness result depends on fairness, the checker says which assumption it relied on ("relies on fairness: Light.Go happens some day if it stays possible").
 
 ### 5.5 Properties
 

@@ -26,5 +26,6 @@ Checking "Faults that need not happen"
     4. Server crashes: Server crashed = true
     5. nothing more happens (the run stays here) (back to step 4; repeats forever)
   ✓ "the first message is sent" holds
+      relies on fairness: Send happens some day if it stays possible
   ✓ no runtime errors
 40 reachable states, 102 steps, longest shortest path 7.

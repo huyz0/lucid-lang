@@ -2,6 +2,7 @@ Checking "Teaching concurrency"
   ✓ "someone reads a 1" holds
   ✓ "each writes before it reads" holds
   ✓ "all end" holds
+      relies on fairness: P process happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 723 reachable states.

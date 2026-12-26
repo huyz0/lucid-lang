@@ -1,6 +1,7 @@
 Checking "Peterson"
   ✓ "mutual exclusion" holds
   ✓ "no starvation" holds
+      relies on fairness: P process happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 26 reachable states.

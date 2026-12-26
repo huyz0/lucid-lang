@@ -1,6 +1,7 @@
 Checking "EWD 426"
   ✓ "always some token" holds
   ✓ "stabilizes" holds
+      relies on fairness: Other happens some day if it stays possible
   ✓ "can always stabilize" holds
   ✓ no runtime errors
   ✓ no deadlock

@@ -1,6 +1,7 @@
 Checking "EWD 840"
   ✓ "detection is correct" holds
   ✓ "termination is detected" holds
+      relies on fairness: InitiateProbe and PassToken happen some day if they stay possible
   ✓ no runtime errors
   ✓ no deadlock
 All 4 properties hold in all 1,566 reachable states.

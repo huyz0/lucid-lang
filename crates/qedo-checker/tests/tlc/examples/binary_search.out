@@ -3,6 +3,7 @@ Checking "Binary search"
   ✓ "a result is right" holds
   ✓ "it is not passed over" holds
   ✓ "it ends" holds
+      relies on fairness: Step happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 6 properties hold in all 1,971 reachable states.

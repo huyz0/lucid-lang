@@ -12,6 +12,7 @@ Checking "Two-phase commit"
     8. Manager[r2] received DoCommit: Manager[r2].state = committed, to_rm[Manager[r2]] = []
     9. Manager[r3] received DoCommit: Manager[r3].state = committed, to_rm[Manager[r3]] = []
   ✓ "everyone decides" holds
+      relies on fairness: Manager.ChooseToAbort happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 457 reachable states.

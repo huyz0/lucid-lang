@@ -1,6 +1,7 @@
 Checking "Processes"
   ✓ "two entries each at most" holds
   ✓ "workers finish" holds
+      relies on fairness: Worker process happens some day if it stays possible
   ✓ "alternate" holds
   ✓ "the log fills" holds; it is reached in 5 steps:
     0. initial state: turn = 1, log = [], Worker[1].rounds = 0, Worker[1] is at start, Worker[2].rounds = 0, Worker[2] is at start

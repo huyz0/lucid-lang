@@ -2,6 +2,7 @@ Checking "Chang-Roberts"
   ✓ "one leader" holds
   ✓ "the largest id wins" holds
   ✓ "everyone learns the leader" holds
+      relies on fairness: Node.Initiate, Node.on Elect and Node.on Leader happen some day if they stay possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 324 reachable states.

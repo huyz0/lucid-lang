@@ -1,5 +1,6 @@
 Checking "Liveness"
   ✓ "keeps cycling" holds
+      relies on fairness: Next happens some day if it stays possible
   ✗ "green then yellow" fails after 6 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Next: light = green
@@ -11,6 +12,7 @@ Checking "Liveness"
       Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
       Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "red until green" holds
+      relies on fairness: Next happens some day if it stays possible
   ✗ "cars leave" fails after 5 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Arrive: cars = 1
@@ -31,6 +33,7 @@ Checking "Liveness"
     7. Next: light = yellow
     8. Next (back to step 0; repeats forever)
   ✓ "never stuck at red" holds
+      relies on fairness: Next happens some day if it stays possible
   ✗ "next is green" fails after 5 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Arrive: cars = 1
@@ -41,6 +44,7 @@ Checking "Liveness"
       Arrive could happen while this repeats, but it is `(unfair)`, so nothing forces it
       Leave could happen while this repeats, but only now and then, so nothing forces it; `(strongly fair)` would force it
   ✓ "always yellow" holds
+      relies on fairness: Next happens some day if it stays possible
   ✗ "cars clear and lights cycle" fails after 5 steps (a run that repeats forever):
     0. initial state: light = red, cars = 0
     1. Arrive: cars = 1

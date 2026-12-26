@@ -16,6 +16,7 @@ Checking "Enabled"
     0. initial state: lock = 0, got = 0, Client[1].tries = 0, Client[1] is at start, Client[2].tries = 0, Client[2] is at start, wire = [], seen (monitor) = 0
     1. Client[1] ran step start: lock = 1, Client[1] is at inside
   ✓ "in time" holds
+      relies on fairness: Client process happens some day if it stays possible
   ✗ "fails" fails after 1 step:
     0. initial state: lock = 0, got = 0, Client[1].tries = 0, Client[1] is at start, Client[2].tries = 0, Client[2] is at start, wire = [], seen (monitor) = 0
     1. Client[1] ran step start: lock = 1, Client[1] is at inside

@@ -1,6 +1,7 @@
 Checking "Blocking queue"
   ✓ "never over capacity" holds
   ✓ "items keep flowing" holds
+      relies on fairness: Producer process and Consumer process happen some day if they stay possible
   ✓ "progress: no cycle without a progress step" holds
   ✓ no runtime errors
   ✓ no deadlock

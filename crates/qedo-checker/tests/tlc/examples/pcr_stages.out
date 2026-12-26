@@ -1,5 +1,6 @@
 Checking "PCR in stages"
   ✓ "the primers are used up" holds
+      relies on fairness: HeatUp, Cool, Anneal and 1 more happen some day if they stay possible
   ✓ "starts like pcr_clean.qed" holds
   ✓ "each step is a step of pcr_clean.qed" holds
   ✓ no runtime errors

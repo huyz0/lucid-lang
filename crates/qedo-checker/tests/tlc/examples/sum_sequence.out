@@ -2,6 +2,7 @@ Checking "Sum of a list"
   ✓ "the total so far" holds
   ✓ "the total is right" holds
   ✓ "it ends" holds
+      relies on fairness: Step happens some day if it stays possible
   ✓ no runtime errors
   ✓ no deadlock
 All 5 properties hold in all 4,492 reachable states.
