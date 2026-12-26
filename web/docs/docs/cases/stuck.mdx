@@ -55,11 +55,12 @@ expect "both payments get done": eventually (all p in Payment: p is done)
   no step is possible here, and this is not a finished state
     Payment[ana] at lock_other waits for `not locked[other(me)]` (line 14), but locked[ben] = true since step 2 (Payment[ben])
     Payment[ben] at lock_other waits for `not locked[other(me)]` (line 14), but locked[ana] = true since step 1 (Payment[ana])
+    In a circle, each waits on something about the next: Payment[ana], Payment[ben], then Payment[ana] again
 ```
 
 </div>
 
-Ana’s payment has Ana’s account and waits for Ben’s. Ben’s payment has Ben’s account and waits for Ana’s. Each has what the other needs, and nobody lets go. This is a **deadlock**. Under the story, Qedo says for each payment what it waits for, and since when.
+Ana’s payment has Ana’s account and waits for Ben’s. Ben’s payment has Ben’s account and waits for Ana’s. Each has what the other needs, and nobody lets go. This is a **deadlock**. Under the story, Qedo says for each payment what it waits for, and since when. The last line says that they wait for each other in a circle.
 
 Qedo finds it in two steps. In a real program, both payments must start within the same blink of an eye, and that is why it took a year.
 

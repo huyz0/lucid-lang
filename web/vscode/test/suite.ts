@@ -150,6 +150,17 @@ expect "": always x`;
     assert.equal(said[1], "both transfers can finish passed");
   });
 
+  it("says what each one waits for when a model gets stuck", async () => {
+    const text = "var x: 0..1 = 0\naction Up:\n    when x > 0\n    x = 0\n";
+    const model = await write("stuck.qed", text);
+    const { said } = await run(api.profiles.check, [model]);
+    assert.match(
+      said.join("\n"),
+      /no deadlock failed: Fails after 0 steps\n[^]*\nUp waits for `x > 0` \(line 3\), but x = 0 since the start$/,
+    );
+    await vscode.workspace.fs.delete(file("stuck.qed"));
+  });
+
   it("checks one rule", async () => {
     const rule = item("lock.qed").children.get("=one at a time");
     assert.ok(rule);

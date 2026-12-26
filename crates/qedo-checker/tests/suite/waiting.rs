@@ -430,3 +430,241 @@ actor A:
         ]
     );
 }
+
+/// The line about a circle, without what is the same in all of them.
+fn circle(src: &str) -> Option<String> {
+    let start = "In a circle, each waits on something about the next: ";
+    let last = waiting(src).pop()?;
+    Some(last.strip_prefix(start)?.to_owned())
+}
+
+/// A ring of copies, each of which waits for the next.
+#[test]
+fn a_long_circle_is_cut() {
+    let ring = |n: usize| {
+        circle(&format!(
+            "actor R count {n}:\n    var ready: bool = false\n    process:\n        \
+             when R[me.id mod {n} + 1].ready\n"
+        ))
+        .unwrap()
+    };
+    assert_eq!(ring(2), "R[1], R[2], then R[1] again");
+    let ten = "R[1], R[2], R[3], R[4], R[5], R[6], R[7], R[8], R[9], R[10]";
+    assert_eq!(ring(10), format!("{ten}, then R[1] again"));
+    assert_eq!(ring(12), format!("{ten}, 2 more, then R[1] again"));
+}
+
+/// What `A` and `B` wait for, with a third one that waits for nobody.
+#[test]
+fn what_makes_a_circle() {
+    let two = |a: &str, b: &str| {
+        circle(&format!(
+            "type M = X | Y\ntype R = {{ who: P or none, n: 0..3 }}\ntype Name = ana | ben\n\
+             channel box per P: M max 1\nvar r: R = R {{ who: P[2], n: 0 }}\n\
+             var turn: P = P[2]\nvar both: set of P = {{P[1], P[2]}}\n\
+             var at: map P to 0..3 = map p in P: 0\nvar row: list of P max 3 = [P[2]]\n\
+             var by: map 0..1 to P = map k in 0..1: P[2]\nvar name: Name = ben\n\
+             var pair: (P, 0..3) = (P[2], 0)\nvar later: P = P[3]\nvar by3: map P to P = map p in P: P[2]\n\
+             actor N in Name:\n    process:\n        when name == me and by[0] == P[1]\n\
+             actor P count 3:\n    var ok: bool = false\n    \
+             var pal: P = P[2]\n    process:\n        if me.id == 1:\n            {a}\n        elif me.id == 2:\n            {b}\n        \
+             else:\n            when ok\n        ok = true\n"
+        ))
+    };
+    let back = "when P[1].ok";
+    let yes = Some("P[1], P[2], then P[1] again".to_owned());
+    for a in [
+        "when P[2].ok",
+        "when P[2] is done",
+        "when turn == me",
+        "when r.who == me",
+        "when r == R { who: me, n: 1 }",
+        "when row == [me]",
+        "when by == (map k in 0..1: P[1])",
+        "when pair == (P[1], 1)",
+        // Its own, but only to say who is meant.
+        "when pal.ok",
+        // It changes something else first.
+        "later = P[2]\n            pick k from {1 for z in 1..1 if turn == me}",
+        // Whom the value names says more than whose it is.
+        "when by3[P[3]] == me",
+    ] {
+        assert_eq!(two(a, back), yes, "{a}");
+    }
+    for a in [
+        // Its own, or nobody's.
+        "when ok",
+        "when not (ok or not P[2].ok)",
+        "when P[2].ok or at[me] == 1",
+        "when pal == me",
+        "let t = turn\n            when t == me",
+        // A place in a map that somebody else can have set.
+        "when at[P[2]] == 1",
+        "when r.n == 1",
+        // More than one, or somebody else.
+        "when both == {}",
+        "when P[3].ok",
+        "when P[2].ok or P[3].ok",
+        "when P[3].ok or turn == me",
+        // Nobody's, so anybody could change it.
+        "when P[2].ok or r.n == 1",
+        // Choices that look at different things.
+        "pick k from {2, 3}\n            when P[k].ok or turn == me",
+        // What the step itself has set before.
+        "later = P[2]\n            pick k from {1 for z in 1..1 if later == me}",
+        "later = P[2]\n            let l = later\n            pick k from {1 for z in 1..1 if l == me}",
+    ] {
+        assert_eq!(two(a, back), None, "{a}");
+    }
+    // A name stands for the copy that has it, and copies of more than one
+    // actor can be in a circle.
+    let through = two("when N[ana] is done", back);
+    let names = "N[ana], N[ben], P[2], P[1], then N[ana] again";
+    assert_eq!(through.as_deref(), Some(names));
+}
+
+/// Two that write to each other, and both queues are full.
+#[test]
+fn a_circle_of_full_queues() {
+    let src = |to: &str| {
+        format!(
+            "type M = X | Y\nchannel box per P: M max 1\nactor P count 2:\n    process:\n        \
+             send X on box[{to}]\n        then again\n        send X on box[{to}]\n"
+        )
+    };
+    let yes = Some("P[1], P[2], then P[1] again".to_owned());
+    assert_eq!(circle(&src("P[3 - me.id]")), yes);
+    assert_eq!(circle(&src("me")), None);
+}
+
+/// `turn = ben` names the copy `K[ben]`.
+#[test]
+fn a_circle_through_a_name() {
+    let src = r"type Name = ana | ben
+var turn: Name = ben
+actor K in Name:
+    process:
+        when D.ok
+actor D:
+    var ok: bool = false
+    process:
+        when turn == ana
+";
+    assert_eq!(circle(src).as_deref(), Some("K[ben], D, then K[ben] again"));
+}
+
+/// Also if somebody waits for it from outside, in any order.
+#[test]
+fn a_circle_among_others() {
+    let on = |name: &str, other: &str| {
+        format!("actor {name}:\n    var ok: bool = false\n    process:\n        when {other}.ok\n")
+    };
+    let of = |all: &[(&str, &str)]| {
+        circle(&all.iter().map(|(a, b)| on(a, b)).collect::<String>()).unwrap_or_default()
+    };
+    let src = [("A", "D"), ("B", "E"), ("C", "D"), ("D", "C"), ("E", "B")];
+    assert_eq!(of(&src), "C, D, then C again");
+    let src = [("A", "B"), ("B", "C"), ("C", "B")];
+    assert_eq!(of(&src), "B, C, then B again");
+    let src = [("A", "C"), ("B", "A"), ("C", "B")];
+    assert_eq!(of(&src), "A, C, B, then A again");
+    // Those that wait for one who waits for something else come first.
+    let ok = "actor Z:\n    var ok: bool = false\n    process:\n        when ok\n";
+    let src = on("A", "Z") + &on("B", "A") + &on("C", "D") + &on("D", "C") + ok;
+    assert_eq!(circle(&src).as_deref(), Some("C, D, then C again"));
+    let src = on("A", "Z") + &on("B", "A") + &on("C", "B") + ok;
+    assert_eq!(circle(&src), None);
+}
+
+/// The step fills the queue itself, so nobody else can help.
+#[test]
+fn a_step_in_its_own_way_makes_no_circle() {
+    let src = r"type M = X | Y
+channel box per P: M max 1
+actor P count 2:
+    process:
+        send X on box[P[3 - me.id]]
+        send X on box[P[3 - me.id]]
+";
+    assert!(waiting(src)[0].ends_with("but box[P[2]] is full by then, in the same step"));
+    assert_eq!(circle(src), None);
+}
+
+/// Everything that a copy waits for must be about the same other one.
+#[test]
+fn another_way_on_makes_no_circle() {
+    let with = |more: &str| {
+        circle(&format!(
+            "type M = X | Y\nchannel box per P: M max 1\nvar gate: bool = false\nvar n: 0..1 = 0\n\
+             actor O:\n    var ok: bool = false\n    process:\n        when ok\nactor P count 2:\n    \
+             var ok: bool = false\n    process:\n        when P[3 - me.id].ok\n{more}"
+        ))
+    };
+    let yes = Some("P[1], P[2], then P[1] again".to_owned());
+    assert_eq!(with(""), yes);
+    let act = |when: &str| with(&format!("    action Act:\n        when {when}\n"));
+    assert_eq!(act("P[3 - me.id] is done"), yes);
+    for when in ["gate", "ok", "O.ok", "P[3 - me.id].ok or gate"] {
+        assert_eq!(act(when), None, "{when}");
+    }
+    let on = "    on X from box[me]:\n        ok = true\n";
+    assert_eq!(with(on), None);
+}
+
+/// Each copy of the circle has a line, not only a place among those that are
+/// counted.
+#[test]
+fn a_circle_has_its_lines() {
+    let src = "actor P count 3:\n    var ok: bool = false\n".to_owned();
+    let act = |i| format!("    action A{i}:\n        when P[me.id mod 3 + 1].ok\n");
+    let lines = waiting(&(src + &(0..5).map(act).collect::<String>()));
+    let who: Vec<&str> = lines[..11].iter().map(|line| &line[..4]).collect();
+    assert_eq!(who[..5], ["P[1]"; 5]);
+    assert_eq!(who[5..9], ["P[2]"; 4]);
+    assert_eq!(who[9..], ["P[3]", "and "]);
+
+    let src = "actor A count 14:\n    var ok: bool = false\n    process:\n        when ok\n\
+        actor Z count 2:\n    var ok: bool = false\n    process:\n        when Z[3 - me.id].ok\n";
+    let lines = waiting(src);
+    let who: Vec<&str> = lines[..11]
+        .iter()
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    let shown = "A[1] A[2] A[3] A[4] A[5] A[6] A[7] A[8] Z[1] Z[2] and";
+    assert_eq!(who.join(" "), shown);
+    assert_eq!(lines[10], "and 6 more");
+    assert!(lines[11].ends_with(": Z[1], Z[2], then Z[1] again"));
+}
+
+/// What a map says about a copy counts if this copy has set it.
+#[test]
+fn a_circle_through_a_map() {
+    let src = |first: &str, who: &str| {
+        format!(
+            "var taken: map P to bool = map p in P: false\nactor P count 2:\n    process:\n        \
+             {first}\n        then swap\n        when not taken[P[3 - me.id]]\n\
+             actor Guest count 2:\n    var go: bool = false\n    process:\n        \
+             {who}\n        then sit\n        when go\n"
+        )
+    };
+    let own = src("taken[me] = true", "when not go");
+    assert_eq!(circle(&own).as_deref(), Some("P[1], P[2], then P[1] again"));
+    let guests = src("when not taken[me]", "taken[P[me.id]] = true");
+    assert_eq!(circle(&guests), None);
+}
+
+/// A message to all that does not fit in more than one queue.
+#[test]
+fn a_broadcast_waits_for_one() {
+    let src = |others: &str| {
+        format!(
+            "type M = X | Y\nchannel box per P: M max 1\nactor P count 2:\n    \
+             var ok: bool = false\n    process:\n        if me.id == 1:\n            \
+             send X on box[P[2]]\n{others}            then again\n            \
+             broadcast Y on box\n        else:\n            when P[1].ok\n"
+        )
+    };
+    let yes = Some("P[1], P[2], then P[1] again".to_owned());
+    assert_eq!(circle(&src("")), yes);
+    assert_eq!(circle(&src("            send X on box[P[1]]\n")), None);
+}
