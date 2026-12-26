@@ -1048,6 +1048,10 @@ fn items(m: &Model, set: &E) -> Option<u64> {
             _ => None,
         };
     }
+    if let K::Call(def, values) = &set.k {
+        let body = &m.defs[*def as usize].body;
+        return values.is_empty().then(|| items(m, body)).flatten();
+    }
     match constant(set)? {
         Value::Set(items) => Some(items.len() as u64),
         Value::List(items) => Some(items.len() as u64),
@@ -1058,49 +1062,63 @@ fn items(m: &Model, set: &E) -> Option<u64> {
 /// So many definitions may call each other in a condition.
 const CALLS: usize = 5;
 
-/// The number of parts of a condition, with those of the definitions that it
-/// calls, and how often each is evaluated at most: as if each set was gone
-/// through inside of all the others. `None` if it is not clear from the text,
-/// because it goes through a set that depends on the state, for example.
-fn parts(m: &Model, condition: &E, calls: usize) -> Option<(u64, u64)> {
-    let mut sum = 0u64;
-    let mut times = Some(1u64);
+/// What a condition consists of, with the definitions that it calls.
+#[derive(Clone, Copy)]
+struct Parts {
+    /// How many expressions there are.
+    count: u64,
+    /// How many values the constants and ranges in it have.
+    values: u64,
+    /// How often each is evaluated at most: as if each set was gone through
+    /// inside of all the others.
+    times: u64,
+}
+
+/// `None` if it is not clear from the text, because it goes through a set that
+/// depends on the state, for example.
+fn parts(m: &Model, condition: &E, calls: usize) -> Option<Parts> {
+    let part = |values, times| Parts {
+        count: 0,
+        values,
+        times,
+    };
+    let mut all = Some(part(0, 1));
     crate::visit::walk(condition, &mut |e| {
-        let (more, often) = match &e.k {
-            K::Quant { domain, binds, .. }
-            | K::Comprehension { domain, binds, .. }
-            | K::Fold { domain, binds, .. } => {
-                let often = |items: u64| items.saturating_pow(binds.len() as u32);
-                (0, items(m, domain).map(often))
+        let more = match &e.k {
+            K::Quant { domain, binds, .. } | K::Comprehension { domain, binds, .. } => {
+                items(m, domain).map(|items| part(0, items.saturating_pow(binds.len() as u32)))
             }
-            K::Binary(BinaryOp::Range, ..) => match items(m, e) {
-                Some(items) => (items, Some(1)),
-                None => (0, None),
-            },
+            K::Binary(BinaryOp::Range, ..) => items(m, e).map(|items| part(items, 1)),
+            K::Lit(value) => Some(part(value::size(value) as u64, 1)),
             K::Call(def, _) => {
                 let body = &m.defs[*def as usize].body;
-                let body = calls.checked_sub(1).and_then(|calls| parts(m, body, calls));
-                body.map_or((0, None), |(sum, times)| (sum, Some(times)))
+                calls.checked_sub(1).and_then(|calls| parts(m, body, calls))
             }
-            K::Enabled(_)
+            // The result of a fold can grow with each item.
+            K::Fold { .. }
+            | K::Enabled(_)
             | K::Builtin(
                 Builtin::Range | Builtin::Powerset | Builtin::Closure | Builtin::Reachable,
                 _,
-            ) => (0, None),
-            _ => (0, Some(1)),
+            ) => None,
+            _ => Some(part(0, 1)),
         };
-        sum = sum.saturating_add(1).saturating_add(more);
-        times = times.zip(often).map(|(a, b)| a.saturating_mul(b));
+        all = all.zip(more).map(|(all, more)| Parts {
+            count: all.count.saturating_add(more.count).saturating_add(1),
+            values: all.values.saturating_add(more.values),
+            times: all.times.saturating_mul(more.times),
+        });
     });
-    Some((sum, times?))
+    all
 }
 
 /// What it takes at most to evaluate a condition (see [`effort`]) in states
-/// with so many `values`: these are read again, and may be compared.
+/// with so many `values`: as if each part of it read all that there are.
 fn cost(m: &Model, condition: &E, values: u64) -> Option<u64> {
-    let (sum, times) = parts(m, condition, CALLS)?;
-    let all = sum.saturating_mul(times);
-    Some(all.saturating_add(EVALUATE + 2 * values))
+    let parts = parts(m, condition, CALLS)?;
+    let each = parts.values.saturating_add(values);
+    let all = parts.count.saturating_mul(parts.times).saturating_mul(each);
+    Some(all.saturating_add(EVALUATE))
 }
 
 /// The fairness of each unit without which some of `rules`, which all hold,
@@ -1189,7 +1207,8 @@ mod tests {
     fn a_condition_costs_as_much_as_it_goes_through() {
         let of = |condition: &str| {
             let mut src = "const Few = {1, 2, 3}\nvar x: 0..2 = 0\n\
-                def twice(a: int) = a + x\ndef d1 = x\n"
+                def twice(a: int) = a + x\ndef d1 = x\n\
+                def Two = 1..2\ndef upto(a: int) = 1..a\n"
                 .to_string();
             for i in 2..=6 {
                 src += &format!("def d{i} = d{}\n", i - 1);
@@ -1202,29 +1221,33 @@ mod tests {
             };
             cost(&m, &negated_automaton(f).atoms[0], 7)
         };
-        // Seven values in a state are read.
-        let of = |condition: &str| of(condition).map(|cost| cost - 114);
-        assert_eq!(of("x != was x"), Some(4));
-        assert_eq!(of("some i in Few: i == was x"), Some(6 * 3));
-        assert_eq!(of("some i, j in Few: i == j + was x"), Some(8 * 9));
+        let of = |condition: &str| of(condition).map(|cost| cost - EVALUATE);
+        // Each part reads the seven values of a state.
+        assert_eq!(of("x != was x"), Some(4 * 7));
+        // `Few` and what is in it are four more.
+        assert_eq!(of("some i in Few: i == was x"), Some(6 * 3 * 11));
+        assert_eq!(of("some i, j in Few: i == j + was x"), Some(8 * 9 * 11));
         let nested = "some i in Few: some j in Few: i == j + was x";
-        assert_eq!(of(nested), Some(10 * 9));
-        assert_eq!(of("some i in {1, 2, 2}: i == was x"), Some(9 * 2));
-        // The range has 3 parts, and 5 values.
-        assert_eq!(of("some i in 2..6: i == was x"), Some((8 + 5) * 5));
-        assert_eq!(of("some i in 2..7 - 1: i == was x"), Some((10 + 5) * 5));
-        assert_eq!(of("was x in 2..1"), Some(6));
+        assert_eq!(of(nested), Some(10 * 9 * 15));
+        assert_eq!(of("some i in {1, 2, 2}: i == was x"), Some(9 * 2 * 10));
+        assert_eq!(of("some i in [1, 2, 2]: i == was x"), Some(9 * 3 * 10));
+        // Two numbers and the five of the range.
+        assert_eq!(of("some i in 2..6: i == was x"), Some(8 * 5 * 14));
+        assert_eq!(of("some i in 2..7 - 1: i == was x"), Some(10 * 5 * 15));
+        assert_eq!(of("was x in 2..1"), Some(6 * 9));
         // With the parts of the definition.
-        assert_eq!(of("was x == twice(1)"), Some(5 + 3));
-        assert_eq!(of("was x == d5"), Some(4 + 5));
-        let fold = "(fold s from 0 for i in Few: s + i) == was x";
-        assert_eq!(of(fold), Some(9 * 3));
+        assert_eq!(of("was x == twice(1)"), Some((5 + 3) * 8));
+        assert_eq!(of("was x == d5"), Some((4 + 5) * 7));
+        assert_eq!(of("some i in Two: i == was x"), Some((6 + 1) * 2 * 10));
         for unclear in [
             "some i in 0..x: i == was x",
             "some i in {x, 1}: i == was x",
+            "some i in {1} | (1..3): i == was x",
+            "some i in upto(2): i == was x",
             "was x == d6",
             "was x == 1 and enabled Up",
             "{was x} in powerset({1, 2})",
+            "(fold s from 0 for i in Few: s + i) == was x",
         ] {
             assert_eq!(of(unclear), None);
         }
