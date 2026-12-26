@@ -3,6 +3,9 @@ slug: /cases/missed-row
 sidebar_label: Don’t miss a row
 ---
 
+import Tabs from "@theme/Tabs";
+import TabItem from "@theme/TabItem";
+
 # Don’t miss a row
 
 **Use this when** a program looks into a table again and again for new rows: to print them, to send them on, to copy them to another place.
@@ -197,7 +200,478 @@ UPDATE orders SET printed_at = now() WHERE id IN (17, 18);
 
 Open two windows of your database. In the first, begin a transaction and insert an order, but don’t commit. In the second, insert another order and let your program run. Now commit the first one, and let the program run again. Did it take both?
 
-You can write this as a test too, with two connections. It needs no luck, because you choose the order.
+You can write this as a test too. It needs no luck, because the test chooses the order. It starts a database of its own, a real PostgreSQL, and stops it at the end. That is called an **embedded** database. Zoe, Tim and the printer have one connection each.
+
+You find the code in the folder `examples/database-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `database-cases` wherever it says `cookie-jar`. This test needs no model, and nothing else from Qedo: in TypeScript, `npm install --no-package-lock` is enough. In Go you need version 1.23 or newer, and in Rust 1.94.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```go title="orders_test.go"
+package cases
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Printer struct {
+	conn    *pgx.Conn
+	printed []int64
+}
+
+// Print prints all orders that have no mark yet.
+func (p *Printer) Print(ctx context.Context) ([]int64, error) {
+	rows, err := p.conn.Query(ctx, "SELECT id FROM orders WHERE printed_at IS NULL ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	paper, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	p.printed = append(p.printed, paper...)
+	return paper, err
+}
+
+// Mark marks the orders that are on the paper.
+func (p *Printer) Mark(ctx context.Context, paper []int64) error {
+	_, err := p.conn.Exec(ctx, "UPDATE orders SET printed_at = now() WHERE id = ANY ($1)", paper)
+	return err
+}
+
+const add = "INSERT INTO orders (thing) VALUES ('robot')"
+
+// newOrders starts a database with an empty table. It returns what Zoe and Tim
+// use to run SQL, and the printer. Each has a connection.
+func newOrders(t *testing.T) (zoe, tim func(sql string), printer *Printer) {
+	address := startDatabase(t)
+	connect := func() *pgx.Conn {
+		conn, err := pgx.Connect(context.Background(), address)
+		check(t, err)
+		t.Cleanup(func() { conn.Close(context.Background()) })
+		return conn
+	}
+	customer := func() func(string) {
+		conn := connect()
+		return func(sql string) {
+			_, err := conn.Exec(context.Background(), sql)
+			check(t, err)
+		}
+	}
+	zoe, tim = customer(), customer()
+	zoe("CREATE TABLE orders (id bigserial PRIMARY KEY, thing text, printed_at timestamptz)")
+	return zoe, tim, &Printer{conn: connect()}
+}
+
+func TestOrderShowsUpLate(t *testing.T) {
+	ctx := context.Background()
+	zoe, tim, printer := newOrders(t)
+	zoe("BEGIN")
+	zoe(add) // Order 1. Nobody else can see it yet.
+	tim(add) // Order 2.
+	paper, err := printer.Print(ctx)
+	check(t, err)
+	zoe("COMMIT")
+	check(t, printer.Mark(ctx, paper))
+	paper, err = printer.Print(ctx)
+	check(t, err)
+	check(t, printer.Mark(ctx, paper))
+	if !slices.Equal(printer.printed, []int64{2, 1}) {
+		t.Errorf("printed %v", printer.printed)
+	}
+}
+
+func TestOrderInTheMiddle(t *testing.T) {
+	ctx := context.Background()
+	zoe, tim, printer := newOrders(t)
+	zoe(add) // Order 1.
+	paper, err := printer.Print(ctx)
+	check(t, err)
+	tim(add) // Order 2, before the marks.
+	check(t, printer.Mark(ctx, paper))
+	paper, err = printer.Print(ctx)
+	check(t, err)
+	check(t, printer.Mark(ctx, paper))
+	if !slices.Equal(printer.printed, []int64{1, 2}) {
+		t.Errorf("printed %v", printer.printed)
+	}
+}
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```rust title="tests/orders.rs"
+mod database;
+
+use database::Database;
+use postgres::{Client, Error, NoTls};
+
+struct Printer {
+    conn: Client,
+    printed: Vec<i64>,
+}
+
+impl Printer {
+    /// Prints all orders that have no mark yet.
+    fn print(&mut self) -> Result<Vec<i64>, Error> {
+        let sql = "SELECT id FROM orders WHERE printed_at IS NULL ORDER BY id";
+        let paper: Vec<i64> = self.conn.query(sql, &[])?.iter().map(|row| row.get("id")).collect();
+        self.printed.extend(&paper);
+        Ok(paper)
+    }
+
+    /// Marks the orders that are on the paper.
+    fn mark(&mut self, paper: &[i64]) -> Result<(), Error> {
+        let sql = "UPDATE orders SET printed_at = now() WHERE id = ANY ($1)";
+        self.conn.execute(sql, &[&paper])?;
+        Ok(())
+    }
+}
+
+const ADD: &str = "INSERT INTO orders (thing) VALUES ('robot')";
+
+/// Zoe, Tim and the printer have a connection each.
+fn people(database: &Database) -> Result<(Client, Client, Printer), Error> {
+    let connect = || Client::connect(&database.address(), NoTls);
+    let mut zoe = connect()?;
+    zoe.batch_execute(
+        "CREATE TABLE orders (id bigserial PRIMARY KEY, thing text, printed_at timestamptz)",
+    )?;
+    Ok((zoe, connect()?, Printer { conn: connect()?, printed: vec![] }))
+}
+
+#[test]
+fn shows_up_late() -> Result<(), Error> {
+    let database = Database::start();
+    let (mut zoe, mut tim, mut printer) = people(&database)?;
+    zoe.batch_execute("BEGIN")?;
+    zoe.batch_execute(ADD)?; // Order 1. Nobody else can see it yet.
+    tim.batch_execute(ADD)?; // Order 2.
+    let paper = printer.print()?;
+    zoe.batch_execute("COMMIT")?;
+    printer.mark(&paper)?;
+    let paper = printer.print()?;
+    printer.mark(&paper)?;
+    assert_eq!(printer.printed, [2, 1], "printed");
+    Ok(())
+}
+
+#[test]
+fn in_the_middle() -> Result<(), Error> {
+    let database = Database::start();
+    let (mut zoe, mut tim, mut printer) = people(&database)?;
+    zoe.batch_execute(ADD)?; // Order 1.
+    let paper = printer.print()?;
+    tim.batch_execute(ADD)?; // Order 2, before the marks.
+    printer.mark(&paper)?;
+    let paper = printer.print()?;
+    printer.mark(&paper)?;
+    assert_eq!(printer.printed, [1, 2], "printed");
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```ts title="orders.test.ts"
+import { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { startDatabase } from "./database";
+
+class Printer {
+  connection: Client;
+  printed: number[] = [];
+
+  constructor(connection: Client) {
+    this.connection = connection;
+  }
+
+  /** Prints all orders that have no mark yet. */
+  async print(): Promise<number[]> {
+    const sql = "SELECT id FROM orders WHERE printed_at IS NULL ORDER BY id";
+    const paper = (await this.connection.query(sql)).rows.map((row) => Number(row.id));
+    this.printed.push(...paper);
+    return paper;
+  }
+
+  /** Marks the orders that are on the paper. */
+  async mark(paper: number[]) {
+    const sql = "UPDATE orders SET printed_at = now() WHERE id = ANY ($1)";
+    await this.connection.query(sql, [paper]);
+  }
+}
+
+const ADD = "INSERT INTO orders (thing) VALUES ('robot')";
+let database: Awaited<ReturnType<typeof startDatabase>>;
+let zoe: Client, tim: Client, printer: Printer; // Each has a connection.
+
+beforeAll(async () => {
+  database = await startDatabase();
+  zoe = new Client(database.login);
+  tim = new Client(database.login);
+  printer = new Printer(new Client(database.login));
+  for (const client of [zoe, tim, printer.connection]) await client.connect();
+}, 60_000);
+
+afterAll(async () => {
+  for (const client of [zoe, tim, printer.connection]) await client.end();
+  await database.stop();
+});
+
+beforeEach(async () => {
+  await zoe.query("DROP TABLE IF EXISTS orders");
+  await zoe.query(
+    "CREATE TABLE orders (id bigserial PRIMARY KEY, thing text, printed_at timestamptz)",
+  );
+  printer.printed = [];
+});
+
+it("prints an order that shows up late", async () => {
+  await zoe.query("BEGIN");
+  await zoe.query(ADD); // Order 1. Nobody else can see it yet.
+  await tim.query(ADD); // Order 2.
+  const paper = await printer.print();
+  await zoe.query("COMMIT");
+  await printer.mark(paper);
+  await printer.mark(await printer.print());
+  expect(printer.printed).toEqual([2, 1]);
+});
+
+it("prints an order that comes in the middle", async () => {
+  await zoe.query(ADD); // Order 1.
+  const paper = await printer.print();
+  await tim.query(ADD); // Order 2, before the marks.
+  await printer.mark(paper);
+  await printer.mark(await printer.print());
+  expect(printer.printed).toEqual([1, 2]);
+});
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```java title="src/test/java/OrdersTest.java"
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class OrdersTest {
+  static class Printer {
+    final Connection connection;
+    final List<Long> printed = new ArrayList<>();
+
+    Printer(Connection connection) {
+      this.connection = connection;
+    }
+
+    /** Prints all orders that have no mark yet. */
+    List<Long> print() throws SQLException {
+      var sql = "SELECT id FROM orders WHERE printed_at IS NULL ORDER BY id";
+      var paper = new ArrayList<Long>();
+      try (var query = connection.prepareStatement(sql); var rows = query.executeQuery()) {
+        while (rows.next()) paper.add(rows.getLong("id"));
+      }
+      printed.addAll(paper);
+      return paper;
+    }
+
+    /** Marks the orders that are on the paper. */
+    void mark(List<Long> paper) throws SQLException {
+      var sql = "UPDATE orders SET printed_at = now() WHERE id = ANY (?)";
+      try (var update = connection.prepareStatement(sql)) {
+        update.setArray(1, connection.createArrayOf("bigint", paper.toArray()));
+        update.executeUpdate();
+      }
+    }
+  }
+
+  static final String ADD = "INSERT INTO orders (thing) VALUES ('robot')";
+
+  // Each test has a database of its own, and each person has a connection.
+  EmbeddedPostgres database;
+  Connection zoe;
+  Connection tim;
+  Printer printer;
+
+  @BeforeEach
+  void startDatabase() throws Exception {
+    database = EmbeddedPostgres.start();
+    zoe = database.getPostgresDatabase().getConnection();
+    tim = database.getPostgresDatabase().getConnection();
+    printer = new Printer(database.getPostgresDatabase().getConnection());
+    run(zoe, "CREATE TABLE orders (id bigserial PRIMARY KEY, thing text, printed_at timestamptz)");
+  }
+
+  @AfterEach
+  void stopDatabase() throws Exception {
+    database.close();
+  }
+
+  static void run(Connection connection, String sql) throws SQLException {
+    try (var statement = connection.createStatement()) {
+      statement.execute(sql);
+    }
+  }
+
+  @Test
+  void showsUpLate() throws SQLException {
+    run(zoe, "BEGIN");
+    run(zoe, ADD); // Order 1. Nobody else can see it yet.
+    run(tim, ADD); // Order 2.
+    var paper = printer.print();
+    run(zoe, "COMMIT");
+    printer.mark(paper);
+    printer.mark(printer.print());
+    assertEquals(List.of(2L, 1L), printer.printed, "printed");
+  }
+
+  @Test
+  void inTheMiddle() throws SQLException {
+    run(zoe, ADD); // Order 1.
+    var paper = printer.print();
+    run(tim, ADD); // Order 2, before the marks.
+    printer.mark(paper);
+    printer.mark(printer.print());
+    assertEquals(List.of(1L, 2L), printer.printed, "printed");
+  }
+}
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```kotlin title="src/test/kotlin/OrdersTest.kt"
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres
+import java.sql.Connection
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+private const val ADD = "INSERT INTO orders (thing) VALUES ('robot')"
+
+class OrdersTest {
+    class Printer(val connection: Connection) {
+        val printed = mutableListOf<Long>()
+
+        /** Prints all orders that have no mark yet. */
+        fun print(): List<Long> {
+            val sql = "SELECT id FROM orders WHERE printed_at IS NULL ORDER BY id"
+            val rows = connection.createStatement().executeQuery(sql)
+            val paper = buildList { while (rows.next()) add(rows.getLong("id")) }
+            printed += paper
+            return paper
+        }
+
+        /** Marks the orders that are on the paper. */
+        fun mark(paper: List<Long>) {
+            val sql = "UPDATE orders SET printed_at = now() WHERE id = ANY (?)"
+            val update = connection.prepareStatement(sql)
+            update.setArray(1, connection.createArrayOf("bigint", paper.toTypedArray()))
+            update.executeUpdate()
+        }
+    }
+
+    // Each test has a database of its own, and each person has a connection.
+    private val database = EmbeddedPostgres.start()
+    private val zoe = database.postgresDatabase.connection
+    private val tim = database.postgresDatabase.connection
+    private val printer = Printer(database.postgresDatabase.connection)
+
+    init {
+        zoe.run("CREATE TABLE orders (id bigserial PRIMARY KEY, thing text, printed_at timestamptz)")
+    }
+
+    @AfterEach
+    fun stopDatabase() = database.close()
+
+    private fun Connection.run(sql: String) {
+        createStatement().use { it.execute(sql) }
+    }
+
+    @Test
+    fun showsUpLate() {
+        zoe.run("BEGIN")
+        zoe.run(ADD) // Order 1. Nobody else can see it yet.
+        tim.run(ADD) // Order 2.
+        val paper = printer.print()
+        zoe.run("COMMIT")
+        printer.mark(paper)
+        printer.mark(printer.print())
+        assertEquals(listOf(2L, 1L), printer.printed, "printed")
+    }
+
+    @Test
+    fun inTheMiddle() {
+        zoe.run(ADD) // Order 1.
+        val paper = printer.print()
+        tim.run(ADD) // Order 2, before the marks.
+        printer.mark(paper)
+        printer.mark(printer.print())
+        assertEquals(listOf(1L, 2L), printer.printed, "printed")
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+- The first test is the story of this page: order 1 gets its number first, but shows up after order 2.
+- The second test is about the marks: order 2 comes while order 1 is being printed.
+
+In Go, Rust and TypeScript, a small file next to the test starts the database. In Java and Kotlin, the library does it all. The first time takes longer, because PostgreSQL gets downloaded. (In TypeScript, `npm install` has already done that.) PostgreSQL usually refuses to start as the user `root`, so run the test as a normal user, also in a container.
+
+<Tabs groupId="language">
+<TabItem value="go" label="Go">
+
+```sh
+go test -run Order .
+```
+
+</TabItem>
+<TabItem value="rust" label="Rust">
+
+```sh
+cargo test --test orders
+```
+
+</TabItem>
+<TabItem value="typescript" label="TypeScript">
+
+```sh
+npx vitest run orders.test.ts
+```
+
+</TabItem>
+<TabItem value="java" label="Java">
+
+```sh
+gradle test --tests OrdersTest
+```
+
+</TabItem>
+<TabItem value="kotlin" label="Kotlin">
+
+```sh
+gradle test --tests OrdersTest
+```
+
+</TabItem>
+</Tabs>
+
+Both pass. Now put the mistakes in, one after the other:
+
+- In `print`, look behind the biggest number that has a mark. Write `WHERE id > (SELECT coalesce(max(id), 0) FROM orders WHERE printed_at IS NOT NULL)` instead of `WHERE printed_at IS NULL`. The first test fails: only order 2 was printed.
+- Take that back. In `mark`, add `OR printed_at IS NULL` at the end of the SQL. Both tests fail: one order gets a mark, but nobody has printed it.
 
 ## Try it yourself
 

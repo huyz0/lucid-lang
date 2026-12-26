@@ -83,7 +83,10 @@ assert.ok(outputs >= 20, `Only ${outputs} printed results found`);
 
 // The code on these pages is that of the examples, whose test.sh runs it.
 const jar = join(here, "../../examples/cookie-jar");
-const sources = [jar, join(here, "../../examples/practical-cases")].flatMap((folder) =>
+const cases = ["practical-cases", "database-cases"].map((name) =>
+  join(here, "../../examples", name),
+);
+const sources = [jar, ...cases].flatMap((folder) =>
   readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter((file) => !file.includes("node_modules"))
     .map((file) => join(folder, file)),
@@ -105,6 +108,8 @@ for (const page of [
   "cases/one-in-charge",
   "cases/just-saved",
   "cases/restart",
+  "cases/no-connections",
+  "cases/missed-row",
   "generated/go",
   "generated/jvm",
   "generated/rust",
@@ -115,7 +120,9 @@ for (const page of [
   for (const [, title = "", body] of text.matchAll(/^```\w+ title="([^"]+)"\n([\s\S]*?)^```$/gm)) {
     // Models that the case itself is about are only on the page.
     if (
-      /^(robot|price-tag|typing|party|chat|team|seat|pizza|report|photo|restart)\.qed$/.test(title)
+      /^(robot|price-tag|typing|party|chat|team|seat|pizza|report|photo|restart|shop|orders)\.qed$/.test(
+        title,
+      )
     )
       continue;
     const same = sources.some(
@@ -127,7 +134,7 @@ for (const page of [
     files++;
   }
 }
-assert.equal(files, 88);
+assert.equal(files, 98);
 
 // The answers of qedo verify to the diaries on the page about logs.
 const logs = readFileSync(join(here, "docs/connect/logs.mdx"), "utf8");

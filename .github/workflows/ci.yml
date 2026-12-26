@@ -254,6 +254,7 @@ jobs:
           (cd web && npm ci && npm run build -w qedo-trace)
           sh examples/cookie-jar/test.sh go rust typescript
           sh examples/practical-cases/test.sh go rust typescript
+          sh examples/database-cases/test.sh go rust typescript
       - name: Compare the pictures on the pages with the drawings of today
         env:
           QEDO: ${{ github.workspace }}/target/release/qedo
@@ -444,6 +445,7 @@ jobs:
         run: |
           sh ../../examples/cookie-jar/test.sh java kotlin
           sh ../../examples/practical-cases/test.sh java kotlin
+          sh ../../examples/database-cases/test.sh java kotlin
       - name: Tests and coverage
         run: gradle check
       - name: One command runs every generated test of the bank
