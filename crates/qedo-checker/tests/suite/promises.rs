@@ -261,21 +261,16 @@ fn sizes() {
 #[test]
 fn no_values_at_one_size() {
     for line in [
-        "fair for each k in Kid where k.id < N: right(k).Up",
         "fair for each k in Kid where k.id < N: Kid[k.id + 1].Up",
-        "fair for each k in {Kid[1], Kid[N]} - {Kid[1]}: k.Up",
+        "fair for each k in Kid where k in Rest: k.Up",
         "fair for each i in 2..N: Kid[i].Up",
-        "fair for each i in 2..N: right(Kid[i - 1]).Up",
         "fair for each i, j in 2..N: for each k in Kid where k.id == i: k.Up",
-        "fair for each me in Kid where me.id > 1: (me if me.id > 1 else Kid[2]).Up",
-        "fair for each k in {Kid[1], Kid[N]} - {Kid[1]}: other(k).Up",
-        "fair for each k in Rest: k.Up",
-        // `Cat` has such an action too.
-        "actor Cat:\n    var m: 0..1 = 0\n    action Up:\n        m = 1\nfair for each k in Kid where k in Rest: k.Up",
+        "fair for each Kid in Kid where Kid.id > 1: Kid.Up",
     ] {
         let src = format!(
             "const N = 1\nactor Kid count N:\n    var n: 0..1 = 0\n    action Up:\n        n = 1\n\
-             const Rest = Kid - {{Kid[1]}}\ndef right(k: Kid) = Kid[k.id + 1]\ndef other(k: Kid) = (right(k) if k.id == 1 else k)\n{line}\n\
+             actor Cat:\n    var n: 0..1 = 0\n    action Up:\n        n = 1\n\
+             const Rest = Kid - {{Kid[1]}}\n{line}\n\
              expect \"r\": eventually Kid[N].n == 1\ncheck:\n    N in 1..2\n    deadlock off\n"
         );
         let reports = qedo_checker::check(&src).unwrap_or_else(|e| panic!("{line}\n{e:?}"));
@@ -348,32 +343,32 @@ fn a_file_with_such_a_line() {
 
 #[test]
 fn mistakes() {
-    let pre = "const None = {}\nvar x: 0..1 = 0\naction Go:\n    x = 1\n\
+    let pre = "const None = {}\ndef next(a: A) = a\nvar x: 0..1 = 0\naction Go:\n    x = 1\n\
         action Off (unfair):\n    x = 0\naction On (progress, strongly fair):\n    x = 1\n\
         actor A count 2:\n    process:\n        x = 1\n        then wait\n        x = 0\n    \
         action Up (strongly fair):\n        x = 1\n    action Down:\n        x = 0\n\
         actor B (may pause):\n    action Up:\n        x = 1\n";
     let takes =
         "`fair` takes actions, like `fair: Take or Give` or `fair for each p in Phil: p.Take`";
+    let unclear = "it is not clear which actor this `Down` is of";
     for (line, want) in [
         ("fair: Go", "(the model compiled)"),
         ("strongly fair: Go or A.Down", "(the model compiled)"),
-        ("fair for each a in None: a.Down", "(the model compiled)"),
         ("fair: Go and Go", takes),
         ("fair: x == 1", takes),
         ("fair: not Go", takes),
         ("fair: Go or (Go and Go)", takes),
         (
             "fair: Off",
-            "`Off` is `(unfair)` in line 5, so it cannot be in a `fair` line",
+            "`Off` is `(unfair)`, so it cannot be in a `fair` line",
         ),
         (
             "fair: On",
-            "`On` is `(strongly fair)` in line 7, so it cannot be in a `fair` line",
+            "`On` is `(strongly fair)`, so it cannot be in a `fair` line",
         ),
         (
             "fair: A[1].Up",
-            "`Up` is `(strongly fair)` in line 14, so it cannot be in a `fair` line",
+            "`A.Up` is `(strongly fair)`, so it cannot be in a `fair` line",
         ),
         (
             "fair: B.Up",
@@ -381,11 +376,11 @@ fn mistakes() {
         ),
         (
             "fair: A.wait",
-            "`wait` is a step of a process, and `fair` takes actions",
+            "`A.wait` is a step of a process, and `fair` takes actions",
         ),
         (
             "fair: A.start",
-            "`start` is a step of a process, and `fair` takes actions",
+            "`A.start` is a step of a process, and `fair` takes actions",
         ),
         ("fair: Nope", &format!("`Nope` is not an action; {takes}")),
         ("fair: x or Go", &format!("`x` is not an action; {takes}")),
@@ -396,16 +391,23 @@ fn mistakes() {
         // Nothing is promised, but the names have to be right.
         (
             "fair for each i in None: A[i].Nope",
-            "`Nope` is not an action or a process step",
+            "`A` has no action or step named `Nope`",
         ),
         (
             "fair for each i in None: A[i].wait",
-            "`wait` is a step of a process, and `fair` takes actions",
+            "`A.wait` is a step of a process, and `fair` takes actions",
         ),
         ("fair: A[3].Down", "`A` has copies 1 to 2, not 3"),
+        ("fair for each a in None: a.Down", unclear),
+        ("fair for each a in A - {A[1]}: a.Down", unclear),
+        ("fair for each a in 1..2: a.Down", unclear),
+        ("fair for each a in A: a[1].Down", unclear),
+        ("fair for each a in A: next(a).Down", unclear),
+        ("fair: Nope.Down", unclear),
+        ("fair: A[1].x.Down", unclear),
         (
-            "fair for each a in None: a.Up",
-            "`for each` has no values here, so it is not clear whose `Up` this is",
+            "fair: A[me].Down",
+            "`me` is only meaningful inside an actor",
         ),
         (
             "fair for each a in x: A[a].Down",

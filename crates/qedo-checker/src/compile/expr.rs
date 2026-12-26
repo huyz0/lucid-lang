@@ -389,7 +389,7 @@ impl Compiler<'_> {
     }
 
     /// An expression whose value is only used as a collection without an order.
-    pub(super) fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
+    fn members(&mut self, cx: &mut Cx, e: &ast::Expr) -> E {
         if let ExprKind::Unary {
             op: UnaryOp::Was,
             operand,
@@ -893,7 +893,7 @@ impl Compiler<'_> {
     }
 
     /// Reports a step or action `name` that the actor of `who` does not have.
-    fn has_step(&mut self, a: u32, name: &ast::Ident, actions: bool) {
+    pub(super) fn has_step(&mut self, a: u32, name: &ast::Ident, actions: bool) {
         let scope = &self.actor_scopes[a as usize];
         if scope.labels.contains(&name.name) || actions && scope.actions.contains(&name.name) {
             return;
@@ -1413,7 +1413,7 @@ fn may_vary(t: &Ty) -> bool {
 }
 
 /// The actor of which all values of a type are copies.
-pub(super) fn copies_of(t: Ty) -> Option<u32> {
+fn copies_of(t: Ty) -> Option<u32> {
     match t {
         Ty::Actor { actor, .. } => Some(actor),
         Ty::OneOf(s) => {

@@ -603,6 +603,8 @@ The line can also name several actions, and then **one** of them is enough:
 | `fair for each p in Kid: p.Take or p.Give` | One promise for each kid                                                        |
 | `fair: Kid.Take`                           | One promise for all kids together                                               |
 
+For an action of an actor, the line has to name the actor: `Kid.Take`, `Kid[1].Take`, or `p.Take` after `for each p in Kid`. For some of the kids, add `where`, as in `for each p in Kid where p in hungry`.
+
 These lines say all that is promised about an action that they name. So `fair: Take or Give` no longer promises that `Take` happens, and no `(unfair)` or `(strongly fair)` may stand at the action. An action can be in several lines. Only actions can be in them, not a process or an `on`, and not the actions of an actor that [`may pause`](messaging.md#pause).
 
 What [`ignore`](checking.md#ignore) names and what a [monitor](events.md#monitors) remembers don’t count as a change. The simpler model of [`refines … (progress)`](generated/refinement.md) can’t have such a line yet.
