@@ -1040,6 +1040,11 @@ fn items(m: &Model, set: &E) -> Option<u64> {
         });
         simple.then(|| eval_const(m, e, &mut vec![]).ok()).flatten()
     };
+    // A constant definition consists of its value.
+    let set = match &set.k {
+        K::Call(def, _) => &m.defs[*def as usize].body,
+        _ => set,
+    };
     if let K::Binary(BinaryOp::Range, first, last) = &set.k {
         return match (constant(first)?, constant(last)?) {
             (Value::Int(a), Value::Int(b)) => {
@@ -1047,10 +1052,6 @@ fn items(m: &Model, set: &E) -> Option<u64> {
             }
             _ => None,
         };
-    }
-    if let K::Call(def, values) = &set.k {
-        let body = &m.defs[*def as usize].body;
-        return values.is_empty().then(|| items(m, body)).flatten();
     }
     match constant(set)? {
         Value::Set(items) => Some(items.len() as u64),

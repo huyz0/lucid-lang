@@ -150,3 +150,24 @@ fn a_rule_for_very_many_values() {
     assert!(of(500).is_some());
     assert_eq!(of(501), None);
 }
+
+/// The check never evaluates them: `x < 3` is enough.
+#[test]
+fn definitions_that_call_themselves() {
+    let of = |condition: &str| {
+        relies(&format!(
+            "var x: 0..2 = 0\ndef A = A\ndef B = C\ndef C = B\ndef D(n: int) = D(n)\n\
+             action Up:\n    x = (x + 1) mod 3\n\
+             expect \"r\": always eventually (x < 3 or ({condition}))\n"
+        ))
+    };
+    for condition in [
+        "some i in A: i == was x",
+        "some i in B: i == was x",
+        "some i in D(1): i == was x",
+        "was x == A",
+        "was x == D(1)",
+    ] {
+        assert_eq!(of(condition), None, "{condition}");
+    }
+}
