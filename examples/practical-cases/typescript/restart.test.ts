@@ -11,7 +11,7 @@ class Server {
     if (request.url === "/ready") {
       response.statusCode = this.leaving ? 503 : 200; // The sign on the door.
     } else {
-      await sleep(request.url === "/slow" ? 1500 : 20);
+      await sleep(request.url === "/slow" ? 2000 : 20);
     }
     if (this.leaving) response.setHeader("Connection", "close");
     response.end("Here you are");

@@ -191,14 +191,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 let leaving = false;
 
-const server = http.createServer((request, response) => {
-  if (leaving) response.setHeader("Connection", "close");
+const server = http.createServer(async (request, response) => {
+  let text = "";
   if (request.url === "/ready") {
     response.statusCode = leaving ? 503 : 200; // The sign on the door.
-    response.end();
-    return;
+  } else {
+    text = await answer(request); // Your own work.
   }
-  answer(request, response); // Your own work.
+  if (leaving) response.setHeader("Connection", "close");
+  response.end(text);
 });
 
 server.listen(8080);
@@ -206,7 +207,6 @@ server.listen(8080);
 process.once("SIGTERM", async () => {
   leaving = true;
   await sleep(15_000); // The load balancer notices.
-  server.keepAliveTimeout = 1; // Don’t wait for more on an open connection.
   server.close(() => process.exit(0)); // Closes the door, and waits for the last answer.
 });
 ```
@@ -214,9 +214,9 @@ process.once("SIGTERM", async () => {
 `SIGTERM` is the signal that asks a program to stop. The load balancer asks for `/ready` every few seconds, and 503 means “not any more”.
 
 - **How long is the wait?** In the model, the server sees that nobody comes any more. A real server can’t see that, so it waits for a fixed time. Measure how long your load balancer needs, and take a bit more, because a request may still be on its way.
-- **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself.
+- **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself. But it also doesn’t know yet that it is leaving, so it can’t say `Connection: close` during that time.
 - **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together.
-- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer to a request that comes from then on, also to the load balancer’s own question. An older request can still leave its connection open, and Node waits some seconds for more. `keepAliveTimeout` makes that short.
+- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer from then on, also to the load balancer’s own question. It looks at the sign at the end, after the work, because the sign may have come up in the meantime.
 - **Start the new server first,** and wait until it is ready. Else the others have too much to do.
 - **Long work needs its own plan.** A big upload, a chat or a job in the background can take longer than you want to wait. Put it aside so that another server can go on, as in [Don’t lose a job](lost-job.mdx).
 - **A crash asks nobody.** Requests can always get lost, so let the other side try again, and make that safe: [Don’t charge twice](charge-twice.mdx).
@@ -266,7 +266,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	case "/slow":
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(2000 * time.Millisecond)
 	default:
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -387,7 +387,7 @@ impl Server {
                 status = "503 Service Unavailable"; // The sign on the door.
             }
         } else {
-            sleep(Duration::from_millis(if first.contains(" /slow ") { 1500 } else { 20 }));
+            sleep(Duration::from_millis(if first.contains(" /slow ") { 2000 } else { 20 }));
         }
         let _ = write!(guest, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\nHere you are");
     }
@@ -473,7 +473,7 @@ class Server {
     if (request.url === "/ready") {
       response.statusCode = this.leaving ? 503 : 200; // The sign on the door.
     } else {
-      await sleep(request.url === "/slow" ? 1500 : 20);
+      await sleep(request.url === "/slow" ? 2000 : 20);
     }
     if (this.leaving) response.setHeader("Connection", "close");
     response.end("Here you are");
@@ -583,7 +583,7 @@ class RestartTest {
       if (path.equals("/ready")) {
         if (leaving) status = 503; // The sign on the door.
       } else {
-        pause(path.equals("/slow") ? 1500 : 20);
+        pause(path.equals("/slow") ? 2000 : 20);
       }
       byte[] text = "Here you are".getBytes();
       exchange.getResponseHeaders().set("Connection", "close"); // Each guest is a new one.
@@ -694,7 +694,7 @@ private class Server {
         if (path == "/ready") {
             if (leaving) status = 503 // The sign on the door.
         } else {
-            Thread.sleep(if (path == "/slow") 1500 else 20)
+            Thread.sleep(if (path == "/slow") 2000 else 20)
         }
         val text = "Here you are".toByteArray()
         exchange.responseHeaders.set("Connection", "close") // Each guest is a new one.

@@ -42,7 +42,7 @@ impl Server {
                 status = "503 Service Unavailable"; // The sign on the door.
             }
         } else {
-            sleep(Duration::from_millis(if first.contains(" /slow ") { 1500 } else { 20 }));
+            sleep(Duration::from_millis(if first.contains(" /slow ") { 2000 } else { 20 }));
         }
         let _ = write!(guest, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\nHere you are");
     }

@@ -44,7 +44,7 @@ class RestartTest {
       if (path.equals("/ready")) {
         if (leaving) status = 503; // The sign on the door.
       } else {
-        pause(path.equals("/slow") ? 1500 : 20);
+        pause(path.equals("/slow") ? 2000 : 20);
       }
       byte[] text = "Here you are".getBytes();
       exchange.getResponseHeaders().set("Connection", "close"); // Each guest is a new one.

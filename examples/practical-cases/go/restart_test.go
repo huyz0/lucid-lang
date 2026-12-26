@@ -31,7 +31,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	case "/slow":
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(2000 * time.Millisecond)
 	default:
 		time.Sleep(20 * time.Millisecond)
 	}

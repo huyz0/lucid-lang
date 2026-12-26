@@ -36,7 +36,7 @@ private class Server {
         if (path == "/ready") {
             if (leaving) status = 503 // The sign on the door.
         } else {
-            Thread.sleep(if (path == "/slow") 1500 else 20)
+            Thread.sleep(if (path == "/slow") 2000 else 20)
         }
         val text = "Here you are".toByteArray()
         exchange.responseHeaders.set("Connection", "close") // Each guest is a new one.
