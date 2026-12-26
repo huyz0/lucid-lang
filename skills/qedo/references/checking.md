@@ -46,10 +46,10 @@ Checking "Two transfers"
 - Each numbered line is one atomic step: who ran what, then only the variables that changed. Message steps read `Server received Request(…), sent Reply(…)`; faults and time read `Server crashes`, `lose a message from net`, `time passes`.
 - Counterexamples are shortest, except for liveness, in random runs, with `skip orders on`, and when the check was cut short. A liveness failure ends with `(back to step K; repeats forever)` (a lasso), or `nothing more happens (the run stays here)`.
 - `for each` failures name the instance: `(for t = Teller[1])`.
-- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it`. If the search was cut short it is no failure: `not found in the part that was explored`.
+- `possible` and `scenario` passes print a witness. A `possible` failure says `no reachable state satisfies it` and which part of an `and` is never true, or never together with the ones before it. A `scenario` failure says how far a run gets: ``a run can get to `A then B`, but `C` never follows``. If the search was cut short it is no failure: `not found in the part that was explored`.
 - `always possible` failures end with `from here, the condition can never become true again`.
 - Runtime errors end with the step that failed and why: `` `m[ana]` would become 4; its type is 0..3 ``.
-- `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Treat it as a hint that the model may not do what you think.
+- `Never happened: …` lists steps that never ran (dead code, or a guard that is never true). Lines below it say why: ``Bake always waits for `jar == 0` (line 10)`` or `is never reached`; only after a complete check without a deadlock, `ignore` or `skip orders on`. Treat it as a hint that the model may not do what you think.
 - `Incomplete: …` means a limit cut the search (depth, states, `explore only where`, or an `int` leaving its bound). A pass is then not a proof.
 - `Note: …` reports settings that are accepted but not implemented, and properties that hold only because their condition never happens (see properties.md, Vacuity).
 
@@ -156,7 +156,7 @@ The checker stores every reachable state. The product of all variable ranges is 
 
 ## JSON and pictures
 
-`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "coverage": [{"name", "line", "lines", "happened"}], "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states, unless orders of steps were skipped (then `"skipped_orders": true`). Read it with a script when you need exact values.
+`qedo check --json model.qed` prints `{"version", "models": [{"name", "sweep", "globals", "actors", "channels", "properties", "check": {"states", "all_hold", "incomplete", "coverage": [{"name", "line", "lines", "happened", "why"}], "results": [{"name", "verdict", "reason", "trace"}], "graph"}}]}`; the state graph is included for models with at most 64 states, unless orders of steps were skipped (then `"skipped_orders": true`). Read it with a script when you need exact values.
 
 In the qedo repo, `web/qedo-render` turns a model into SVG or PNG (model diagram, state, timeline, sequence diagram, state graph):
 

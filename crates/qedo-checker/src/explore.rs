@@ -2656,7 +2656,7 @@ fn advance(
         let keep = match link {
             Link::Then => true,
             Link::Immediately => false,
-            Link::Without(w) => !step_matches(m, w, &mut frame, prev, state, events, progress)?,
+            Link::Without(w, _) => !step_matches(m, w, &mut frame, prev, state, events, progress)?,
         };
         if keep {
             out |= 1 << i;
@@ -2667,6 +2667,23 @@ fn advance(
 
 /// Searches for the shortest run containing the pattern.
 pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<Trace>, EvalError> {
+    Ok(follow_pattern(m, ex, p)?.ok())
+}
+
+/// How far runs get in a pattern that none completes.
+pub(crate) struct Partly {
+    /// How many events some run gets to.
+    pub events: usize,
+    /// The states after the last of them, or later in its run.
+    pub states: Vec<u32>,
+}
+
+/// As [`find_pattern`]; without such a run, how far some run gets.
+pub(crate) fn follow_pattern(
+    m: &Model,
+    ex: &Exploration,
+    p: &Pattern,
+) -> Result<Result<Trace, Partly>, EvalError> {
     let g = &ex.graph;
     // A pattern has 1 to 63 events (checked when compiling).
     let full = 1u64 << (p.events.len() - 1);
@@ -2700,7 +2717,7 @@ pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<T
                 cur = parent;
             }
             path.reverse();
-            return Ok(Some(Trace::from_path(g, &path)));
+            return Ok(Ok(Trace::from_path(g, &path)));
         }
         let from = g.state(s);
         for e in g.out(s) {
@@ -2718,7 +2735,45 @@ pub fn find_pattern(m: &Model, ex: &Exploration, p: &Pattern) -> Result<Option<T
             queue.push_back(nid);
         }
     }
-    Ok(None)
+    // Bit `i` says that a run got to the first `i + 1` events.
+    let got = nodes.iter().fold(0, |got, (_, mask, _, _)| got | mask);
+    let events = (u64::BITS - got.leading_zeros()) as usize;
+    let there = nodes
+        .iter()
+        .filter(|(_, mask, _, _)| mask.leading_zeros() == got.leading_zeros());
+    Ok(Err(Partly {
+        events,
+        states: there.map(|(s, _, _, _)| *s).collect(),
+    }))
+}
+
+/// Whether `event` happens in some step after one of the states `from`.
+pub(crate) fn happens_after(
+    m: &Model,
+    ex: &Exploration,
+    event: &EventPat,
+    frame: usize,
+    from: &[u32],
+) -> Result<bool, EvalError> {
+    let g = &ex.graph;
+    let mut frame = vec![Value::None; frame.max(1)];
+    let mut seen = vec![false; g.states.len()];
+    let mut todo = from.to_vec();
+    while let Some(s) = todo.pop() {
+        if std::mem::replace(&mut seen[s as usize], true) {
+            continue;
+        }
+        let state = g.state(s);
+        for e in g.out(s).iter().filter(|e| e.unit != STUTTER) {
+            let (events, progress) = &g.events[e.ev as usize];
+            let to = g.state(e.to);
+            if step_matches(m, event, &mut frame, &state, &to, events, *progress)? {
+                return Ok(true);
+            }
+            todo.push(e.to);
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

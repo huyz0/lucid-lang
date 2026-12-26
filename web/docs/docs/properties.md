@@ -221,6 +221,29 @@ Write one `possible` for every good thing in your model. If nobody can ever eat,
 
 If it fails, there is no story to show, because none gets there. Qedo prints `no reachable state satisfies it`. A state is **reachable** if some story leads to it.
 
+If the rule has several parts joined by `and`, Qedo can often say which of them is in the way:
+
+```qedo
+model "Two cookies"
+
+var jar: 0..2 = 2
+var lid: bool = false
+
+action Eat:
+    when jar > 0 and not lid
+    jar -= 1
+
+done when jar == 0
+
+expect "empty and closed": possible jar == 0 and lid
+```
+
+```text
+✗ "empty and closed" fails: no reachable state satisfies it: `lid` (line 12) is never true
+```
+
+The jar gets empty, but nobody ever closes the lid. If the parts come true, only never together, Qedo says how far it gets: ``some state satisfies `jar == 1` (line 12), but none of those satisfies `jar == 0` (line 12)``.
+
 **Watch out:** a rule with `possible` stands alone. You can’t join two of them with `and`, so write two rules. Only [`always possible`](#always-possible) and [`for each …: possible`](#for-each) go together.
 
 ### There is always a way back: `always possible` {#always-possible}

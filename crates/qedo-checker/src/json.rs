@@ -749,6 +749,10 @@ fn check(w: &mut W, src: &str, lines: &LineIndex, m: &Model, roles: &[Role], r: 
         w.close(']');
         w.key("happened");
         w.bool(c.happened);
+        if let Some(why) = &c.why {
+            w.key("why");
+            w.str(why);
+        }
         w.close('}');
     }
     w.close(']');

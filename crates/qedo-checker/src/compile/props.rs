@@ -464,12 +464,13 @@ impl Compiler<'_> {
             .map(|k| match k {
                 SeqKind::Then => Link::Then,
                 SeqKind::Immediately => Link::Immediately,
-                SeqKind::Without(w) => Link::Without(event(w)),
+                SeqKind::Without(w) => Link::Without(event(w), w.span),
             })
             .collect();
         cx.pattern = false;
         Pattern {
             events,
+            spans: parts.iter().map(|p| p.span).collect(),
             links,
             frame: cx.frame as usize,
         }

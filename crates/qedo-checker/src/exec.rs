@@ -167,6 +167,9 @@ struct Work<'s> {
     events: Vec<Event>,
     /// How many times `pick` has chosen so far.
     picks: usize,
+    /// For [`Halt::late`]: `None` before a change that a local can come from.
+    /// Only the step's own messages count, and only once it takes one.
+    late: Option<Vec<Local>>,
 }
 
 impl<'s> Work<'s> {
@@ -177,6 +180,7 @@ impl<'s> Work<'s> {
             frame,
             events: Vec::new(),
             picks: 0,
+            late: None,
         }
     }
 
@@ -205,6 +209,7 @@ impl<'s> Work<'s> {
             frame: pool::copy(&self.frame),
             events: self.events.clone(),
             picks: self.picks,
+            late: self.late.clone(),
         }
     }
 }
@@ -308,6 +313,11 @@ pub(crate) struct Halt {
     pub at: usize,
     pub state: Vec<Value>,
     pub frame: Vec<Value>,
+    /// The slots that the step has written so far, also with the same value.
+    pub wrote: Vec<u32>,
+    /// The locals that it has set after it changed something they can come
+    /// from.
+    pub late: Vec<Local>,
 }
 
 /// Where the choices of a step stop.
@@ -577,7 +587,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 step: event.map(|name| Event::Step {
                     who: unit.owner,
                     name,
-                    at: 0,
+                    at: ACTION,
                 }),
                 progress: *progress,
                 process: false,
@@ -1004,6 +1014,8 @@ impl Run<'_> {
                 at,
                 state: st!(w).to_vec(),
                 frame: w.frame.clone(),
+                wrote: w.changes.iter().map(|(slot, _)| *slot).collect(),
+                late: w.late.clone().unwrap_or_default(),
             });
         } else {
             halts.more = true;
@@ -1044,6 +1056,21 @@ impl Run<'_> {
         loop {
             let ins = &self.prog.code[pc];
             let span = ins.span;
+            if self.halts.is_some() {
+                let sent = || w.events.iter().any(|e| matches!(e, Event::Send { .. }));
+                let own = match ins.i {
+                    I::Assign { .. } | I::Spawn { .. } | I::StartTimer { .. } => true,
+                    // It can take its own message.
+                    I::Receive { .. } => sent(),
+                    _ => false,
+                };
+                if own && w.late.is_none() {
+                    w.late = Some(Vec::new());
+                }
+                if let Some(late) = &mut w.late {
+                    ins.i.sets(late);
+                }
+            }
             match &ins.i {
                 I::Assign { target, op, value } => {
                     let res = self.assign(&mut w, target, *op, value);
@@ -1778,6 +1805,7 @@ impl Run<'_> {
                 frame,
                 events,
                 picks: w.picks,
+                late: w.late.clone(),
             });
         }
         Ok(out)

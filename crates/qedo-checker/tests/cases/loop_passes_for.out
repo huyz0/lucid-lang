@@ -4,3 +4,6 @@ Checking model
     1. Empty: s = {}
   ✓ no runtime errors
 All 2 properties hold in all 1,728 reachable states.
+Never happened:
+  Empty_list.a_ is never reached
+  No_range.a_ is never reached

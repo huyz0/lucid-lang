@@ -1,0 +1,28 @@
+Checking "Why a goal, a step or a scenario is never reached"
+  ✗ "one part" fails: no reachable state satisfies it: `lid` (line 24) is never true
+  ✗ "two parts" fails: no reachable state satisfies it: `lid` (line 25) is never true
+  ✗ "never together" fails: no reachable state satisfies it: some state satisfies `jar == 1` (line 26), but none of those satisfies `jar == 2` (line 26)
+  ✗ "no parts" fails: no reachable state satisfies it
+  ✗ "through a step" fails: no reachable state satisfies it
+  ✗ "for each" (for n = 3) fails: no reachable state satisfies it: `jar == n` (line 29) is never true
+  ✗ "scenario: first" fails: no run contains this sequence of events: `Close` never happens
+  ✗ "scenario: first state" fails: no run contains this sequence of events: `[lid]` is never true
+  ✗ "scenario: follows" fails: no run contains this sequence of events: a run can get to `Bake then Kid.Eat then Kid.Eat`, but `Close` never follows
+  ✗ "scenario: very next" fails: no run contains this sequence of events: a run can get to `Bake then immediately Kid.Eat`, but `Bake` is never the very next step
+  ✗ "scenario: not at all next" fails: no run contains this sequence of events: a run can get to `Bake`, but `Close` never follows
+  ✗ "scenario: without" fails: no run contains this sequence of events: a run can get to `Bake`, but `Bake` never follows without `Kid.Eat` in between
+  ✗ "scenario: not at all without" fails: no run contains this sequence of events: a run can get to `Bake`, but `Close` never follows
+  ✗ "scenario: a condition" fails: no run contains this sequence of events: a run can get to `Bake`, but `[jar == 1 and lid]` is never true after a later step
+  ✗ "scenario: long" fails: no run contains this sequence of events: a run can get to event 6, `Bake`, but `Close` never follows
+  ✓ "scenario: impossible" holds
+  ✗ "scenario: a copy" (for k = Kid[1]) fails: no run contains this sequence of events: a run can get to `Bake then k.Eat`, but `Close` never follows
+  ✗ "scenario: a condition next" fails: no run contains this sequence of events: a run can get to `Bake`, but `[jar == 0]` is never true after the very next step
+  ✗ "scenario: a condition without" fails: no run contains this sequence of events: a run can get to `Bake`, but `[jar == 0]` is never true after a later step without `Kid.Eat` in between
+  ✗ "scenario: true only at the event" fails: no run contains this sequence of events: a run can get to `Bake`, but `[jar == 2]` is never true after the very next step
+  ✓ no runtime errors
+  ✓ no deadlock
+6 reachable states, 11 steps, longest shortest path 4.
+Never happened: Close.
+  Close always waits for `jar > 2 or lid` (line 13)
+  Cook.rest always waits for `tired` (line 20)
+  Cook.sleep is never reached

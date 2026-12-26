@@ -139,6 +139,8 @@ export interface Covered {
   /** The first and last line of each part. Steps can share lines. */
   lines: [number, number][];
   happened: boolean;
+  /** What stops a step that never happened, if a complete check can say. */
+  why?: string;
 }
 
 export type Verdict = "holds" | "witnessed" | "fails" | "unknown";

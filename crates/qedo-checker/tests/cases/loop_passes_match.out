@@ -4,3 +4,11 @@ Checking model
     1. First ran step start: First.skip_ = true
   ✓ no runtime errors
 All 2 properties hold in all 32 reachable states.
+Never happened:
+  All.b is never reached
+  Rest.a is never reached
+  Some_.a is never reached
+  First.b is never reached
+  Fields.b is never reached
+  OneField.a is never reached
+  OneField.b is never reached

@@ -233,10 +233,51 @@ scenario "three cookies": Eat then Eat then Eat
 ```
 
 ```text
-✗ "scenario: three cookies" fails: no run contains this sequence of events
+✗ "scenario: three cookies" fails: no run contains this sequence of events: a run can get to `Eat then Eat`, but `Eat` never follows
 ```
 
-A **run** is a story from a start of the model, one step after another.
+A **run** is a story from a start of the model, one step after another. Qedo says how far the best one gets, and which event is missing after that. Here are some of the ways it can say so:
+
+```qedo
+model "Stories that can't happen"
+
+var jar: 0..2 = 2
+
+action Eat:
+    when jar > 0
+    jar -= 1
+
+action Bake:
+    when jar == 0
+    jar = 2
+
+action Burn:
+    when jar > 2
+    jar = 0
+
+scenario "burn first": Burn then Eat
+scenario "too many": [jar > 2] then Eat
+scenario "burn later": Bake then Burn
+scenario "at once": Eat then Bake then immediately Bake
+scenario "still full": Bake then, without Eat, Bake
+scenario "full again": Bake then immediately [jar == 2]
+```
+
+```text
+✗ "scenario: burn first" fails: no run contains this sequence of events: `Burn` never happens
+✗ "scenario: too many" fails: no run contains this sequence of events: `[jar > 2]` is never true
+✗ "scenario: burn later" fails: no run contains this sequence of events: a run can get to `Bake`, but `Burn` never follows
+✗ "scenario: at once" fails: no run contains this sequence of events: a run can get to `Eat then Bake`, but `Bake` is never the very next step
+✗ "scenario: still full" fails: no run contains this sequence of events: a run can get to `Bake`, but `Bake` never follows without `Eat` in between
+✗ "scenario: full again" fails: no run contains this sequence of events: a run can get to `Bake`, but `[jar == 2]` is never true after the very next step
+```
+
+In the stories “at once” and “still full”, somebody does bake again later, but only after eating. The jar in “full again” is full right after `Bake`, but a condition needs a step of its own, and the next one is `Eat`. And why does nobody burn cookies? Qedo says [that too](checking.md#never-happened):
+
+```text
+Never happened: Burn.
+  Burn always waits for `jar > 2` (line 14)
+```
 
 ## A helper that watches and takes notes: `monitor` {#monitors}
 

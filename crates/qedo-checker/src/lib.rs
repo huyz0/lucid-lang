@@ -48,6 +48,7 @@ pub mod suggest;
 pub mod symmetry;
 pub mod tla;
 pub mod ty;
+mod unreached;
 mod vacuity;
 pub mod value;
 pub mod visit;
