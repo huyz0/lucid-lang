@@ -1,0 +1,21 @@
+Checking "Waiting for messages"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 5 steps:
+    0. initial state: Desk[ana].got = false, Desk[ben].got = false, Reader is at start, Ear is at start, Eye is at start, wide = [], empty = [], mail[Desk[ana]] = [], mail[Desk[ben]] = []
+    1. Fill, sent Hi(all: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]): wide = [Hi(all: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30])]
+    2. Post, sent Bye: mail[Desk[ana]] = [Bye], mail[Desk[ben]] = [Bye]
+    3. Desk[ana] received Bye: Desk[ana].got = true, mail[Desk[ana]] = []
+    4. Desk[ben] received Bye: Desk[ben].got = true, mail[Desk[ben]] = []
+    5. Post, sent Bye: mail[Desk[ana]] = [Bye], mail[Desk[ben]] = [Bye]
+    no step is possible here, and this is not a finished state
+      Fill waits to `send Hi([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,…` (line 26), but wide is full
+      Post waits to `broadcast Bye on mail` (line 33), but mail[Desk[ana]] is full
+      Desk[ana] waits for a message, but empty is empty
+      Desk[ana].on Bye waits for `not got` (line 22), but Desk[ana].got = true since step 3 (Desk[ana])
+      Desk[ben] waits for a message, but empty is empty
+      Desk[ben].on Bye waits for `not got` (line 22), but Desk[ben].got = true since step 4 (Desk[ben])
+      Reader at start waits to `receive Bye from wide` (line 30), but the next one in wide does not fit
+      Ear at start waits for `Desk[ana].id == ben` (line 37)
+      Eye at start waits for `Reader is done or Ear is at start and Ear is done` (line 41), but Reader is at start since the start and Ear is at start since the start
+12 reachable states, 18 steps, longest shortest path 5.
+Never happened: Desk[ana].on Hi, Desk[ana].on Bye, Desk[ben].on Hi, Desk[ben].on Bye, Reader process, Ear process, Eye process.

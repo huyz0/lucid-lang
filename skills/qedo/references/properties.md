@@ -48,7 +48,7 @@ Mark useful work `(progress)` on an action, or `then label (progress)` on a proc
 
 ## Deadlock and termination
 
-A state with no possible step fails "no deadlock" unless every process is done or `done when P` holds (top level, e.g. `done when Sender.next == 3`). `check:` with `deadlock off` disables it. A FIFO channel whose head message no handler accepts is a common cause (messaging.md).
+A state with no possible step fails "no deadlock" unless every process is done or `done when P` holds (top level, e.g. `done when Sender.next == 3`). `check:` with `deadlock off` disables it. A FIFO channel whose head message no handler accepts is a common cause (messaging.md). Below the run, a line for each action, handler and process says where it stops and which values it looks at, with the step that set them: ``Phil[1] at take_second waits for `free(right(me))` (line 12), but holder[2] = Phil[2] since step 2 (Phil[2])``. It does not say that the step is possible once that value changes.
 
 ## Event patterns
 

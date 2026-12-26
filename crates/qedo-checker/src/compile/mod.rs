@@ -15,7 +15,7 @@ use crate::ir::*;
 use crate::ty::Ty;
 use crate::value::{Names, Sym, Value};
 use qedo_core::ast::{self, ExprKind, ItemKind, Multiplicity, TypeDef, TypeKind};
-use qedo_core::modules::can_list;
+use qedo_core::modules::{can_list, Sources};
 use qedo_core::{Diagnostic, LineIndex, Span};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -116,12 +116,16 @@ impl Model {
             refined: vec![],
             constants: HashSet::new(),
             symmetry: None,
+            sources: Default::default(),
         }
     }
 
     /// Moves what a module declares to where `ast` names the module, for
     /// reports about the model's own file.
     fn place(&mut self, ast: &ast::Model) {
+        for p in &mut self.programs {
+            p.spans = p.code.iter().map(|ins| ins.span).collect();
+        }
         let programs = self.programs.iter_mut();
         let code = programs.flat_map(|p| p.code.iter_mut().map(|ins| &mut ins.span));
         let properties = self.properties.iter_mut().map(|p| &mut p.span);
@@ -151,10 +155,15 @@ pub fn compile(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnost
 /// Like `compile`, but what comes from a module keeps its place there, which
 /// `ast::Model::place` understands.
 pub fn compile_unplaced(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
-    compile_all(src, model).map_err(|errors| {
+    let mut models = compile_all(src, model).map_err(|errors| {
         let placed = errors.into_iter().map(|e| model.place(e));
-        placed.collect()
-    })
+        placed.collect::<Vec<_>>()
+    })?;
+    let sources = Arc::new(Sources::new(src, model));
+    for m in &mut models {
+        m.sources = sources.clone();
+    }
+    Ok(models)
 }
 
 fn compile_all(src: &str, model: &ast::Model) -> Result<Vec<Model>, Vec<Diagnostic>> {
@@ -1775,6 +1784,7 @@ impl<'a> Compiler<'a> {
         let (fairness, progress) = self.unit_modifiers(&a.modifiers);
         let prog = self.m.programs.len() as u32;
         self.m.programs.push(Program {
+            spans: vec![],
             code,
             frame: cx.frame as usize,
             names: std::mem::take(&mut cx.names),
@@ -1900,6 +1910,7 @@ impl<'a> Compiler<'a> {
                         });
                         let prog = self.m.programs.len() as u32;
                         self.m.programs.push(Program {
+                            spans: vec![],
                             code,
                             frame: cx.frame as usize,
                             names: cx.names,

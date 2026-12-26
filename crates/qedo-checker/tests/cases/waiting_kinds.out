@@ -1,0 +1,17 @@
+Checking "Waiting for all kinds of conditions"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 0 steps:
+    0. initial state: a = 1, b = 2, got = Ping, some_items = [], few = {1}, row = { n: 0, on: false }
+    no step is possible here, and this is not a finished state
+      Length waits for `len(some_items) == 3` (line 15), but some_items = [] since the start
+      AVariant waits for `got == Pong(n: a)` (line 18), but got = Ping since the start and a = 1 since the start
+      ARecord waits for `row == Row { n: b, on: true }` (line 21), but row = { n: 0, on: false } since the start and b = 2 since the start
+      ASet waits for `0 in {a, b}` (line 24), but a = 1 since the start and b = 2 since the start
+      ATuple waits for `(a, 1) == (1, b)` (line 27), but a = 1 since the start and b = 2 since the start
+      Every waits for `all k in few: k > a` (line 30), but few = {1} since the start and a = 1 since the start
+      Minus waits for `-a > 0` (line 33), but a = 1 since the start
+      NotBoth waits for `(a == 2 and b == 2) or row.on` (line 36), but a = 1 since the start and row.on = false since the start
+      Either waits for `not (a == 1 or b == 2)` (line 39), but a = 1 since the start
+      IfThen waits for `not (a == 2 implies b == 9)` (line 42), but a = 1 since the start
+1 reachable state, 0 steps, longest shortest path 0.
+Never happened: Length, AVariant, ARecord, ASet, ATuple, Every, Minus, NotBoth, Either, IfThen.

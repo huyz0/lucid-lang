@@ -1,0 +1,42 @@
+# Conditions about parts of values, copies and timers.
+model "Waiting for parts"
+
+type Row = { n: 0..9, on: bool }
+
+var a: 0..3 = 1
+var b: 0..3 = 2
+var table: map 0..3 to Row = map k in 0..3: Row { n: k, on: false }
+
+action Part:
+    when table[a].on
+
+action PartOfTwo(k: 2..2):
+    when table[k].n == a
+
+action Parts:
+    when a == 1 and b == 1 and (a == 2 or b == 3) and 1 / (b - 2) == 1 and a == 3
+
+actor Last:
+    process:
+        when all k in Kid: k is done
+
+actor Lazy:
+    process:
+        when Last is done
+
+actor Kid count 2:
+    timer nap: 0..1
+    var mine: Row = Row { n: 0, on: false }
+
+    action Sleep:
+        when nap == none
+        start nap for 1
+
+    action Wake:
+        when nap expired and mine.on
+
+    action Other:
+        when Kid[3 - me.id].mine.on
+
+    action Number:
+        when me.id == 3

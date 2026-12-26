@@ -454,6 +454,8 @@ expect "Ana can get a yes": possible Ana.happy
 In a channel that keeps the order, only the first message can come out. If nobody has an `on` or a `receive` for it, it blocks all the others:
 
 ```qedo
+model "The first letter"
+
 type Letter = Hello | Please
 
 channel post: Letter max 1
@@ -492,11 +494,15 @@ Never happened: Grandma.on Please.
   0. initial state: Ana is at start, Grandma.asked = false, post = []
   1. Ana ran step start, sent Hello: Ana is at ask, post = [Hello]
   no step is possible here, and this is not a finished state
+    Ana at ask waits to `send Please on post` (line 11), but post is full
+    Grandma.on Please waits for `Please` (line 15), but the next one in post is `Hello`
 ```
 
 If she should just throw it away, say so:
 
 ```qedo
+model "The first letter"
+
 type Letter = Hello | Please
 
 channel post: Letter max 1
@@ -607,6 +613,8 @@ There is another answer:
   1. Kid[1] crashes: Kid[1] crashed = true
   2. Kid[2] crashes: Kid[2] crashed = true
   no step is possible here, and this is not a finished state
+    Kid[1] has crashed
+    Kid[2] has crashed
 ```
 
 Both kids crash, and then nothing can happen any more. If that is fine for you, say so with [`done when` or `deadlock off`](properties.md#deadlock-and-termination).

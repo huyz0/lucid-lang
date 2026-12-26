@@ -6,7 +6,7 @@
 //! last part. The file of modules is shared by models that a line of `-----`
 //! separates.
 
-use qedo_core::{refine, Span};
+use qedo_core::{modules::Sources, refine, Span};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -110,4 +110,45 @@ fn values_belong_to_a_module() {
     assert!(can("A.Names", "A.ana") && can("A.B.Names", "A.ana"));
     assert!(!can("Names", "A.ana") && !can("A.Names", "A.B.ana"));
     assert!(!can("AB.Names", "A.ana") && !can("B.Names", "A.ana"));
+}
+
+/// The text of each declaration, from the file that has it.
+#[test]
+fn sources() {
+    let load = |path: &str| {
+        Ok(match path {
+            "one.qed" => "# one\nvar a: 0..1 = 0\n".to_owned(),
+            _ => "var b: 0..2 = 0\n\naction Go:\n    b = 1\n".to_owned(),
+        })
+    };
+    let text = "use \"one.qed\" as A\nuse \"two.qed\" as B\nvar own: bool = true\n";
+    let parsed = refine::parse(text, Some(&load));
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let mut sources = Sources::new(text, &parsed.model);
+    let read = |sources: &Sources| {
+        let items = parsed.model.items.iter();
+        let found = items.filter_map(|i| {
+            let (text, place) = sources.read(i.span)?;
+            Some((
+                text.trim_end().to_owned(),
+                place.unwrap_or("nowhere".into()),
+            ))
+        });
+        found.collect::<std::collections::BTreeSet<_>>()
+    };
+    let all = |own: &str| {
+        let all = [
+            ("var a: 0..1 = 0", "one.qed, line 2"),
+            ("var b: 0..2 = 0", "two.qed, line 1"),
+            ("action Go:\n    b = 1", "two.qed, line 3"),
+            ("var own: bool = true", own),
+        ];
+        all.map(|(text, place)| (text.to_owned(), place.to_owned()))
+            .into()
+    };
+    assert_eq!(read(&sources), all("line 3"));
+    sources.made = true;
+    assert_eq!(read(&sources), all("nowhere"));
+    // What the model does not write has no text.
+    assert_eq!(sources.read(Span::default()), None);
 }

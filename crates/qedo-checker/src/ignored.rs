@@ -177,6 +177,7 @@ impl Work<'_> {
             steps: run,
             loop_start: t.loop_start,
             failure,
+            waiting: vec![],
         })
     }
 

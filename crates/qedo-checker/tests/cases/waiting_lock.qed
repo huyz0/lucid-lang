@@ -1,0 +1,8 @@
+model "Waiting for a lock"
+
+const N = 1
+var held: 0..N = 0
+
+action Take:
+    when held < N
+    held += 1

@@ -13,7 +13,7 @@ use crate::ty::{Misfit, Ty};
 use crate::value::{Sym, Value};
 use qedo_core::ast::AssignOp;
 use qedo_core::Span;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 /// One result of trying a unit in a state.
@@ -249,6 +249,8 @@ struct Run<'a> {
     int_bound: (i64, i64),
     only: Option<Only<'a>>,
     patience: Option<&'a Patience<'a>>,
+    /// Takes the places where the step stops, if somebody asks for them.
+    halts: Option<&'a RefCell<Halts>>,
 }
 
 /// Which values a `pick` takes, when that is fewer than all.
@@ -299,6 +301,37 @@ impl<'a> Patience<'a> {
     }
 }
 
+/// Where a step stops because it is not possible: the instruction, with the
+/// state so far and the locals.
+#[derive(Clone, Debug)]
+pub(crate) struct Halt {
+    pub at: usize,
+    pub state: Vec<Value>,
+    pub frame: Vec<Value>,
+}
+
+/// Where the choices of a step stop.
+#[derive(Default)]
+pub(crate) struct Halts {
+    pub all: Vec<Halt>,
+    /// More choices stop at the places in `all`.
+    pub more: bool,
+}
+
+/// So many choices of a step are kept.
+const HALTS: usize = 100;
+
+/// Every place where unit `u` stops in `state`.
+pub(crate) fn halts(m: &Model, state: &[Value], u: usize) -> Halts {
+    let halts = RefCell::default();
+    let bounds = Bounds {
+        halts: Some(&halts),
+        ..Bounds::new(m)
+    };
+    unit_steps(m, state, u, bounds, &mut Vec::new());
+    halts.into_inner()
+}
+
 /// What a step may do that differs between those who ask for it.
 #[derive(Clone, Copy)]
 struct Bounds<'a> {
@@ -308,6 +341,7 @@ struct Bounds<'a> {
     args: &'a [Value],
     only: Option<Only<'a>>,
     patience: Option<&'a Patience<'a>>,
+    halts: Option<&'a RefCell<Halts>>,
 }
 
 impl Bounds<'_> {
@@ -317,6 +351,7 @@ impl Bounds<'_> {
             args: &[],
             only: None,
             patience: None,
+            halts: None,
         }
     }
 
@@ -447,9 +482,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
     let int_bound = (i64::MIN, i64::MAX);
     let bounds = Bounds {
         int: int_bound,
-        args: &[],
-        only: None,
-        patience: None,
+        ..Bounds::new(env.m)
     };
     let env = &Env {
         m: env.m,
@@ -460,6 +493,7 @@ pub(crate) fn can_step(env: &Env, pat: &EventPat, frame: &mut Vec<Value>) -> R<b
         progress: env.progress,
         int_bound,
         depth: Cell::new(env.depth.get()),
+        reads: None,
     };
     for (u, unit) in env.m.units.iter().enumerate() {
         // Most units have one action, which says enough to pass them over.
@@ -552,6 +586,7 @@ fn unit_steps(m: &Model, state: &[Value], u: usize, bounds: Bounds, out: &mut Ve
                 int_bound: bounds.int,
                 only: bounds.only,
                 patience: bounds.patience,
+                halts: bounds.halts,
             };
             let mut frame = new_frame(p.frame);
             for (ins, v) in p.code.iter().zip(bounds.args) {
@@ -803,6 +838,7 @@ fn process_step(m: &Model, state: &[Value], unit: &Unit, bounds: Bounds, out: &m
         int_bound: bounds.int,
         only: bounds.only,
         patience: bounds.patience,
+        halts: bounds.halts,
     };
     r.exec(pc, Work::new(state, frame));
     *out = r.out;
@@ -919,6 +955,7 @@ fn run_handler(
         int_bound: m.settings.int_bound,
         only: None,
         patience,
+        halts: None,
     };
     let mut w = Work::new(start, frame);
     w.changes = pool::copy_changes(&changes);
@@ -955,6 +992,22 @@ fn scale(steps: &mut [Step], sum: f64) {
 impl Run<'_> {
     fn ends(&self) -> bool {
         self.patience.is_some_and(Patience::ends)
+    }
+
+    /// The step is not possible: it stops at `at`.
+    #[cold]
+    fn halt(&self, at: usize, w: &Work<'_>) {
+        let Some(halts) = self.halts else { return };
+        let mut halts = halts.borrow_mut();
+        if halts.all.len() < HALTS || halts.all.iter().all(|h| h.at != at) {
+            halts.all.push(Halt {
+                at,
+                state: st!(w).to_vec(),
+                frame: w.frame.clone(),
+            });
+        } else {
+            halts.more = true;
+        }
     }
 
     fn error(&mut self, e: EvalError) {
@@ -1033,7 +1086,7 @@ impl Run<'_> {
                     };
                     match r {
                         Ok(true) => pc += 1,
-                        Ok(false) => return,
+                        Ok(false) => return self.halt(pc, &w),
                         Err(e) => return self.error(e),
                     }
                 }
@@ -1062,6 +1115,9 @@ impl Run<'_> {
                     if let Some(only) = only {
                         vals = (only.of)(w.picks, vals);
                         w.picks += 1;
+                    }
+                    if vals.is_empty() {
+                        return self.halt(pc, &w);
                     }
                     // The last choice reuses `w`; the others work on copies.
                     let mut vals = vals.into_iter().peekable();
@@ -1222,7 +1278,7 @@ impl Run<'_> {
                     broadcast,
                 } => match self.send(&mut w, chan, msg, *broadcast, span) {
                     Ok(true) => pc += 1,
-                    Ok(false) => return,
+                    Ok(false) => return self.halt(pc, &w),
                     Err(e) => return self.error(e),
                 },
                 I::Receive { chan, pat } => {
@@ -1231,6 +1287,9 @@ impl Run<'_> {
                         Ok(c) => c,
                         Err(e) => return self.error(e),
                     };
+                    if choices.is_empty() {
+                        return self.halt(pc, &w);
+                    }
                     for w2 in choices {
                         if self.ends() {
                             return;
@@ -1241,7 +1300,7 @@ impl Run<'_> {
                 }
                 I::Spawn { actor, args } => match self.spawn(&mut w, *actor, args, span) {
                     Ok(true) => pc += 1,
-                    Ok(false) => return,
+                    Ok(false) => return self.halt(pc, &w),
                     Err(e) => return self.error(e),
                 },
                 I::StartTimer { target, duration } => {

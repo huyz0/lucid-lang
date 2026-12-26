@@ -52,6 +52,8 @@ expect "every request gets an answer": eventually (all r in Request: r is done)
   1. Request[1] ran step start: free = 1, Request[1] is at take_another
   2. Request[2] ran step start: free = 0, Request[2] is at take_another
   no step is possible here, and this is not a finished state
+    Request[1] at take_another waits for `free > 0` (line 10), but free = 0 since step 2 (Request[2])
+    Request[2] at take_another waits for `free > 0` (line 10), but free = 0 since step 2 (Request[2])
 ```
 
 </div>

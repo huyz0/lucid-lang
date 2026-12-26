@@ -62,4 +62,7 @@ Checking "Patterns"
     4. Reset: x = 0
     5. ATM[2].Pay: x = 1, ATM[2].paid = 2
     no step is possible here, and this is not a finished state
+      Reset waits for `x == 3` (line 14), but x = 1 since step 5 (ATM[2])
+      ATM[1].Pay waits for `paid < 2` (line 9), but ATM[1].paid = 2 since step 2 (ATM[1])
+      ATM[2].Pay waits for `paid < 2` (line 9), but ATM[2].paid = 2 since step 5 (ATM[2])
 11 reachable states, 14 steps, longest shortest path 5.

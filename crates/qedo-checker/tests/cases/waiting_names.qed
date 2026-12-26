@@ -1,0 +1,47 @@
+# A message with the name `empty` in a queue, a copy chosen by a variable, and
+# definitions.
+model "Waiting with names"
+
+type Msg = full | empty | half
+
+channel net: Msg max 1
+var turn: 1..2 = 1
+var a: 0..3 = 1
+var b: 0..3 = 2
+
+def twice(k: 0..3) = k + b
+def nested = twice(a) + a
+
+action Put:
+    send empty on net
+
+actor R:
+    var ready: bool = false
+
+    on full from net:
+        ready = true
+
+    on half from net:
+        ready = true
+
+actor Q count 2:
+    var on_: bool = false
+
+action Chosen:
+    when Q[turn].on_
+
+action Counted:
+    when len([a, b]) + (sum k in {b}: k) == 0
+
+action IfThen:
+    when not (a == 1 implies b == 2)
+
+action Nested:
+    when nested == 9
+
+action SeveralChoices(n: 0..2):
+    when a > n + 1 and b == 0
+
+action Table:
+    let k = b
+    when [false, false, false][k]

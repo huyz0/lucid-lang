@@ -37,6 +37,7 @@ pub mod ir;
 pub mod json;
 pub mod live;
 pub mod places;
+mod reads;
 mod reduce;
 pub mod report;
 pub mod sorted;
@@ -49,6 +50,7 @@ pub mod ty;
 mod vacuity;
 pub mod value;
 pub mod visit;
+pub mod waiting;
 pub mod walk;
 #[cfg(not(target_family = "wasm"))]
 pub mod witness;
@@ -73,7 +75,12 @@ pub fn check_with(src: &str, opts: &explore::Options) -> Result<Vec<Report>, Vec
     if parsed.has_errors() {
         return Err(parsed.diagnostics);
     }
-    let models = compile::compile(src, &parsed.model)?;
+    let mut models = compile::compile(src, &parsed.model)?;
+    if opts.made {
+        for m in &mut models {
+            std::sync::Arc::make_mut(&mut m.sources).made = true;
+        }
+    }
     let n = models.len();
     let folder = |d: &explore::DiskOptions, k: usize| match n {
         1 => d.dir.clone(),

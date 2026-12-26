@@ -32,6 +32,46 @@ pub struct Source {
     at: Span,
 }
 
+/// The text of a model and of its modules.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sources {
+    own: String,
+    files: Vec<Source>,
+    /// Whether the text was put together from annotations in code, so that
+    /// the lines of it are not those of any file.
+    pub made: bool,
+}
+
+impl Sources {
+    /// `src` is the source of `model`.
+    pub fn new(src: &str, model: &Model) -> Sources {
+        Sources {
+            own: src.to_owned(),
+            files: model.files.clone(),
+            made: false,
+        }
+    }
+
+    /// The text at `span`, unless the model does not write this, and its
+    /// place, if it has one: `line 3`, or `lock.qed, line 3`.
+    pub fn read(&self, span: Span) -> Option<(&str, Option<String>)> {
+        let file = self.files.iter().rev().find(|f| f.base <= span.start);
+        let (text, base) = file.map_or((&self.own, 0), |f| (&f.text, f.base));
+        let start = span.start - base;
+        let part = text.get(start as usize..span.end.checked_sub(base)? as usize)?;
+        if part.trim().is_empty() {
+            return None;
+        }
+        let (line, _) = LineIndex::new(text).line_col(text, start);
+        let place = match file {
+            Some(file) => Some(format!("{}, line {line}", file.path)),
+            None if self.made => None,
+            None => Some(format!("line {line}")),
+        };
+        Some((part, place))
+    }
+}
+
 impl Model {
     /// Where in the model's own file `span` belongs. For a declaration from a
     /// module that is where the module is named, with the module's file and

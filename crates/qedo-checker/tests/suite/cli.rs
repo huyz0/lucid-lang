@@ -348,6 +348,23 @@ fn json_output() {
     assert!(err.starts_with("no-such-file.qed: "), "{err}");
 }
 
+/// Nobody has seen the lines of a model that is made from annotations.
+#[test]
+fn a_deadlock_of_annotated_code_names_no_lines() {
+    let code = "class J {\n  // @qedo.model J\n  // @qedo.var n: 0..1 = 0\n  int n;\n  \
+        // @qedo.action Up\n  // @qedo.enabled n < 1\n  // @qedo.ensures n == old(n) + 1\n  \
+        void up() { n++; }\n}\n";
+    let file = TempFile::new("J.java", code);
+    let (exit, out, err) = qedo(&["check", file.path()]);
+    assert_eq!(exit, 1, "{out}{err}");
+    let line = "\n      Up waits for `n < 1`, but n = 1 since step 1 (Up)\n";
+    assert!(out.contains(line), "{out}");
+    let own = "var n: 0..1 = 0\naction Up:\n    when n < 1\n    n = n + 1\n";
+    let file = TempFile::new("own.qed", own);
+    let (_, out, _) = qedo(&["check", file.path()]);
+    assert!(out.contains("Up waits for `n < 1` (line 3), but n = 1"));
+}
+
 /// A log file written for a test, removed when dropped.
 struct TempFile(std::path::PathBuf);
 

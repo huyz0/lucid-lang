@@ -1,0 +1,8 @@
+Checking "Waiting for a lock"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 1 step:
+    0. initial state: held = 0
+    1. Take: held = 1
+    no step is possible here, and this is not a finished state
+      Take waits for `held < N` (line 7), but held = 1 since step 1 (Take)
+2 reachable states, 1 step, longest shortest path 1.

@@ -1,0 +1,17 @@
+Checking "Waiting for what is read"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 0 steps:
+    0. initial state: x = 1, members = {ana, ben, cy}, yes = {ana: true, ben: false, cy: false}, who = Voter[ben], row = [1, 2, 3, 4, 5, 6], Voter[ana].paid = false, Voter[ben].paid = false, Voter[cy].paid = false, Helper[1] is at start, Helper[1] alive = false, Helper[2] is at start, Helper[2] alive = false, Idle is at start
+    no step is possible here, and this is not a finished state
+      Every waits for `all v in members: yes[v]` (line 21), but members = {ana, ben, cy} since the start and yes[ben] = false since the start
+      Any waits for `some v in members: v == cy and yes[v]` (line 24), but members = {ana, ben, cy} since the start and yes[cy] = false since the start
+      Filtered waits for `all v in members where v != ana: yes[v] or x == 2` (line 27), but members = {ana, ben, cy} since the start, yes[ben] = false since the start and x = 1 since the start
+      Many waits for `(sum i in 0..5: row[i]) == 9` (line 30), but row[0] = 1 since the start, row[1] = 2 since the start, row[2] = 3 since the start and more
+      Folded waits for `(fold t from x for k in {1, 2}: t + k) == 9` (line 33), but x = 1 since the start
+      AMap waits for `{1: x} == {1: 2}` (line 36), but x = 1 since the start
+      Pointed waits for `who.paid` (line 39), but Voter[ben].paid = false since the start and who = Voter[ben] since the start
+      Keyed waits for `yes[who]` (line 42), but yes[ben] = false since the start and who = Voter[ben] since the start
+      NotThere waits for `Helper[1] is at later or Helper[2] is done and x == 2` (line 45), but Helper[1] alive = false since the start, Helper[2] alive = false since the start and x = 1 since the start
+      Idle at start waits for `x == 3` (line 49), but x = 1 since the start
+1 reachable state, 0 steps, longest shortest path 0.
+Never happened: Every, Any, Filtered, Many, Folded, AMap, Pointed, Keyed, NotThere, Helper[1] process, Helper[2] process, Idle process.

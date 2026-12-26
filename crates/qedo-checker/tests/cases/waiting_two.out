@@ -1,0 +1,10 @@
+Checking "Two locks"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 2 steps:
+    0. initial state: a = false, b = false, P is at start, R is at start
+    1. P ran step start: a = true, P is at more
+    2. R ran step start: b = true, R is at more
+    no step is possible here, and this is not a finished state
+      P at more waits for `not b` (line 9), but b = true since step 2 (R)
+      R at more waits for `not a` (line 19), but a = true since step 1 (P)
+13 reachable states, 14 steps, longest shortest path 6.

@@ -582,7 +582,24 @@ action BenKnocks:
   0. initial state: ana_waits = false, ben_waits = false
   1. AnaKnocks: ana_waits = true
   no step is possible here, and this is not a finished state
+    AnaKnocks waits for `not ana_waits` (line 7), but ana_waits = true since step 1 (AnaKnocks)
+    BenKnocks waits for `not ana_waits` (line 11), but ana_waits = true since step 1 (AnaKnocks)
 ```
+
+### Who waits for what? {#waits}
+
+Below the story, there is a line for each action, handler and process that could still do something. It says:
+
+- **Where it stops:** the condition that is false, with its line in the file. With several conditions joined by `and`, you see the first one that is false.
+- **What is there instead:** each value that Qedo read to find out, which step set it, and who took that step. Of many values you see three. If a step has several choices, you see only what is the same for all of them. If a message is there but does not fit, you see what the step takes, but not the value of a variable written in it, as in `Data(n: Bob.want)`. Here, both wait because of `ana_waits`, which Ana set in step 1.
+
+A line can also say that a queue is empty or full, which message lies on top, that there is no free copy of a [`pool`](language/actors.md#pool), or that somebody has crashed. If there are many lines, Qedo shows ten and counts the rest.
+
+Sometimes a line ends with `by then, in the same step`. A step happens as a whole, so what it sends or changes itself also counts. If a step sends two letters into a queue with room for one, the second letter never fits, although the queue is empty in the story. Put a `then` between the two.
+
+The line doesn’t promise that all is well once the value changes. Another condition can come right after this one.
+
+### A good ending: `done when` {#done-when}
 
 If the story may end, tell Qedo what a good ending is, with `done when`:
 

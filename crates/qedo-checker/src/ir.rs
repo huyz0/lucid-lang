@@ -251,6 +251,9 @@ pub(crate) fn lands(code: &[Ins], mut at: usize) -> usize {
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     pub code: Vec<Ins>,
+    /// Where the instructions stand, if `code` says for each only where the
+    /// module is named that it comes from. Otherwise empty.
+    pub spans: Vec<Span>,
     /// Number of locals.
     pub frame: usize,
     /// The names of the locals, as written in the model.
@@ -660,6 +663,8 @@ pub struct Model {
     /// Interchangeable actor copies, when the check uses symmetry reduction
     /// (set by [`crate::report::run_with`]).
     pub symmetry: Option<std::sync::Arc<crate::symmetry::Symmetry>>,
+    /// The text of the model and its modules, to show parts of them.
+    pub sources: std::sync::Arc<qedo_core::modules::Sources>,
 }
 
 impl Model {

@@ -10,6 +10,7 @@ use qedo_checker::{
     explore::{self, LoadFn, Options},
     ir::Model,
     report::{changes, render},
+    waiting::waiting,
     walk, Report, Verdict,
 };
 use serde_json::{json, Map, Value};
@@ -481,6 +482,16 @@ fn explore(job: &Job) -> Outcome {
             false if !m.settings.deadlock => "\nNo step is possible. The model allows this.\n",
             false => "\nNo step is possible, and this is not a finished state (a deadlock).\n",
         });
+        if !explore::legit_end(&m, state) {
+            let run: Vec<_> = run.iter().map(|taken| taken.step.clone()).collect();
+            let lines = waiting(&m, &run);
+            if !lines.is_empty() {
+                out.push_str("Counted from step 1, the first of `steps`:\n");
+            }
+            for line in lines {
+                out.push_str(&format!("  {line}\n"));
+            }
+        }
         return Ok(out);
     }
     if let Some(limit) = beyond(&m, state, steps.len()) {

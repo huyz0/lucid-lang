@@ -1,0 +1,9 @@
+model "Crash"
+var spoon: Kid or none = none
+actor Kid count 2 (may crash):
+    process:
+        loop:
+            when spoon == none
+            spoon = me
+            then eat
+            spoon = none

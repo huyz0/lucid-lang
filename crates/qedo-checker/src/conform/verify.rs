@@ -233,6 +233,7 @@ impl<'a> Checker<'a> {
             steps,
             loop_start: None,
             failure,
+            waiting: vec![],
         }
     }
 

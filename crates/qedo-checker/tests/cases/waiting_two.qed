@@ -1,0 +1,23 @@
+model "Two locks"
+var a: bool = false
+var b: bool = false
+actor P:
+    process:
+        when not a
+        a = true
+        then more
+        when not b
+        b = true
+        then
+        a = false
+        b = false
+actor R:
+    process:
+        when not b
+        b = true
+        then more
+        when not a # wait
+        a = true
+        then
+        a = false
+        b = false

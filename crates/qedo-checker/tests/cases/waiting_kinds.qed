@@ -1,0 +1,42 @@
+# Every kind of expression that a condition can look into.
+model "Waiting for all kinds of conditions"
+
+type Msg = Ping | Pong(n: 0..3)
+type Row = { n: 0..9, on: bool }
+
+var a: 0..3 = 1
+var b: 0..3 = 2
+var got: Msg = Ping
+var some_items: list of 0..3 max 3 = []
+var few: set of 0..3 = {1}
+var row: Row = Row { n: 0, on: false }
+
+action Length:
+    when len(some_items) == 3
+
+action AVariant:
+    when got == Pong(n: a)
+
+action ARecord:
+    when row == Row { n: b, on: true }
+
+action ASet:
+    when 0 in {a, b}
+
+action ATuple:
+    when (a, 1) == (1, b)
+
+action Every:
+    when all k in few: k > a
+
+action Minus:
+    when -a > 0
+
+action NotBoth:
+    when (a == 2 and b == 2) or row.on
+
+action Either:
+    when not (a == 1 or b == 2)
+
+action IfThen:
+    when not (a == 2 implies b == 9)

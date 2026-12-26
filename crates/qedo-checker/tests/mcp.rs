@@ -579,7 +579,16 @@ fn what_check_does_differently_from_a_walk() {
         "{text}"
     );
     let end = json!([0, 0, 0]);
-    assert!(walk(&only, end.clone()).contains("(a deadlock)"));
+    let text = walk(&only, end.clone());
+    assert!(
+        text.contains(
+            "(a deadlock).\nCounted from step 1, the first of `steps`:\n  Up waits for `x < 3` (line 3), but x = 3 since step 3 (Up)\n"
+        ),
+        "{text}"
+    );
+    let nobody = "var x: 0..3 = 0\nactor H:\n    var y: bool = false\n";
+    let text = walk(nobody, json!([]));
+    assert!(text.ends_with("(a deadlock).\n"), "{text}");
     let text = walk(&limits("deadlock off"), end);
     assert!(
         text.contains("\nNo step is possible. The model allows this.\n"),

@@ -827,6 +827,10 @@ fn trace(w: &mut W, m: &Model, roles: &[Role], t: &Trace) {
     }
     w.key("failure");
     w.opt_str(t.failure.as_deref());
+    if !t.waiting.is_empty() {
+        w.key("waiting");
+        w.strs(t.waiting.iter().map(String::as_str));
+    }
     w.key("steps");
     w.open('[');
     for (i, step) in t.steps.iter().enumerate() {

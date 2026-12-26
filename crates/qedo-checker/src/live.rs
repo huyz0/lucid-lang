@@ -920,6 +920,7 @@ pub fn check_ltl(
         steps,
         loop_start: Some(loop_start),
         failure: None,
+        waiting: vec![],
     })
 }
 

@@ -1,6 +1,7 @@
 //! Evaluating expressions in a state.
 
 use crate::ir::*;
+use crate::reads::{self, Reads};
 use crate::sorted::{SortedMap as BTreeMap, SortedSet as BTreeSet};
 use crate::ty::Misfit;
 use crate::value::{Sym, Value};
@@ -106,6 +107,8 @@ pub struct Env<'a> {
     /// The range explored for an `int` without a range.
     pub int_bound: (i64, i64),
     pub depth: Cell<u32>,
+    /// Takes notes of what is read, if somebody asks for them.
+    pub(crate) reads: Option<&'a Reads>,
 }
 
 impl<'a> Env<'a> {
@@ -119,6 +122,7 @@ impl<'a> Env<'a> {
             progress: false,
             int_bound: m.settings.int_bound,
             depth: Cell::new(0),
+            reads: None,
         }
     }
 
@@ -780,7 +784,7 @@ impl Odometer {
 
 /// Reads a slot of the state (an error when there is no state, as when
 /// evaluating constants).
-fn read(env: &Env, slot: usize, span: Span) -> R<Value> {
+pub(crate) fn read(env: &Env, slot: usize, span: Span) -> R<Value> {
     match env.state.get(slot) {
         Some(v) => Ok(v.clone()),
         None => err(
@@ -798,7 +802,7 @@ pub fn set_local(frame: &mut Vec<Value>, l: Local, v: Value) {
     frame[l] = v;
 }
 
-fn get_local(frame: &[Value], l: Local) -> Value {
+pub(crate) fn get_local(frame: &[Value], l: Local) -> Value {
     frame.get(l as usize).cloned().unwrap_or(Value::None)
 }
 
@@ -807,6 +811,9 @@ fn get_local(frame: &[Value], l: Local) -> Value {
 /// one, a literal), so reading it touches no reference counts; other
 /// expressions are computed as by [`eval`].
 pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x, Value>> {
+    if let Some(reads) = env.reads {
+        return reads::value(env, reads, e, frame).map(Cow::Owned);
+    }
     let span = e.span;
     match &e.k {
         K::Lit(v) => Ok(Cow::Borrowed(v)),
@@ -874,6 +881,11 @@ pub fn eval_ref<'x>(env: &Env<'x>, e: &'x E, frame: &mut Vec<Value>) -> R<Cow<'x
 }
 
 pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
+    if let Some(reads) = env.reads {
+        if reads::is_noted(e) {
+            return reads::eval_noted(env, reads, e, frame);
+        }
+    }
     let span = e.span;
     match &e.k {
         K::Lit(v) => Ok(v.clone()),
@@ -898,18 +910,8 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             actor_index(env, *a, &i, span)
         }
         K::Queue(c, copy) => {
-            let ch = &env.m.channels[*c as usize];
-            let copy = match (copy, ch.per) {
-                (Some(i), Some(a)) => {
-                    let i = eval(env, i, frame)?;
-                    match actor_index(env, a, &i, span)? {
-                        Value::Actor(_, c) => c,
-                        _ => unreachable!("actor_index returns a copy"),
-                    }
-                }
-                _ => 0,
-            };
-            read(env, (ch.base + copy) as usize, span)
+            let slot = queue_slot(env, *c, copy.as_deref(), frame)?;
+            read(env, slot, span)
         }
         K::Neg(x) => {
             let v = eval(env, x, frame)?;
@@ -1107,6 +1109,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             // An error counts only if no other item decides, so that the
             // result does not depend on the order of the items.
             let mut error = None;
+            let mut notes = env.reads.map(Reads::items);
             while items.advance(frame) {
                 let key = if *kind == QuantKind::Map {
                     binds.first().map_or(Value::None, |l| get_local(frame, *l))
@@ -1119,12 +1122,20 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 };
                 if let QuantKind::All | QuantKind::Some = kind {
                     let all = *kind == QuantKind::All;
+                    if let Some(notes) = &mut notes {
+                        notes.next();
+                    }
                     let decides = match filter.as_deref().map_or(Ok(true), &mut holds) {
                         Ok(true) => holds(body).map(|h| h != all),
                         other => other,
                     };
                     match decides {
-                        Ok(true) => return Ok(Value::Bool(!all)),
+                        Ok(true) => {
+                            if let Some(notes) = notes {
+                                notes.only_this();
+                            }
+                            return Ok(Value::Bool(!all));
+                        }
                         Ok(false) => {}
                         Err(e) => error = error.or(Some(e)),
                     }
@@ -1199,25 +1210,8 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
             Ok(so_far)
         }
         K::IsAt(subject, label) => {
-            let (a, c) = copy_of(env, subject, frame)?;
-            let actor = &env.m.actors[a as usize];
-            let (Some(p), Some(pc)) = (&actor.process, actor.pc) else {
-                return err(span, format!("`{}` has no process", actor.name));
-            };
-            if !alive(env.m, env.state, a, c) {
-                return Ok(Value::Bool(false));
-            }
-            let Some(places) = p.labels.get(label) else {
-                let label = env.m.syms.name(*label);
-                return err(
-                    span,
-                    format!("`{}` has no step named `{label}`", actor.name),
-                );
-            };
-            let Value::Int(at) = env.state[actor.slot(c, pc)] else {
-                return Ok(Value::Bool(false));
-            };
-            Ok(Value::Bool(places.contains(&(at as usize))))
+            let copy = copy_of(env, subject, frame)?;
+            is_at(env, copy, *label, span).map(Value::Bool)
         }
         K::IsDone(subject) => {
             let (a, c) = copy_of(env, subject, frame)?;
@@ -1237,6 +1231,7 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
                 progress: false,
                 int_bound: env.int_bound,
                 depth: Cell::new(env.depth.get()),
+                reads: None,
             };
             eval(&before, x, frame)
         }
@@ -1260,7 +1255,45 @@ pub fn eval(env: &Env, e: &E, frame: &mut Vec<Value>) -> R<Value> {
     }
 }
 
-fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {
+/// The slot of the queue `c`, or of the one for `copy`.
+pub(crate) fn queue_slot(env: &Env, c: u32, copy: Option<&E>, frame: &mut Vec<Value>) -> R<usize> {
+    let ch = &env.m.channels[c as usize];
+    let copy = match (copy, ch.per) {
+        (Some(i), Some(a)) => {
+            let v = eval(env, i, frame)?;
+            match actor_index(env, a, &v, i.span)? {
+                Value::Actor(_, c) => c,
+                _ => unreachable!("actor_index returns a copy"),
+            }
+        }
+        _ => 0,
+    };
+    Ok((ch.base + copy) as usize)
+}
+
+/// `x is at label`
+pub(crate) fn is_at(env: &Env, (a, c): (u32, u32), label: Sym, span: Span) -> R<bool> {
+    let actor = &env.m.actors[a as usize];
+    let (Some(p), Some(pc)) = (&actor.process, actor.pc) else {
+        return err(span, format!("`{}` has no process", actor.name));
+    };
+    if !alive(env.m, env.state, a, c) {
+        return Ok(false);
+    }
+    let Some(places) = p.labels.get(&label) else {
+        let label = env.m.syms.name(label);
+        return err(
+            span,
+            format!("`{}` has no step named `{label}`", actor.name),
+        );
+    };
+    let Value::Int(at) = env.state[actor.slot(c, pc)] else {
+        return Ok(false);
+    };
+    Ok(places.contains(&(at as usize)))
+}
+
+pub(crate) fn copy_of(env: &Env, subject: &E, frame: &mut Vec<Value>) -> R<(u32, u32)> {
     match eval(env, subject, frame)? {
         Value::Actor(a, c) => Ok((a, c)),
         v => err(

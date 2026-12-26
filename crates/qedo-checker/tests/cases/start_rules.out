@@ -8,4 +8,5 @@ Checking "Start rules"
     1. more: n = 2
     2. more: n = 3
     no step is possible here, and this is not a finished state
+      more waits for `n < 3` (line 8), but n = 3 since step 2 (more)
 3 reachable states, 2 steps, longest shortest path 2.

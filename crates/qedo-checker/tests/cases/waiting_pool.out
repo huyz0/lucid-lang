@@ -1,0 +1,16 @@
+Checking "Pool"
+  ✓ no runtime errors
+  ✗ no deadlock fails after 3 steps:
+    0. initial state: n = 0, H[1] is at start, H[1] alive = false, K.left = 0, K is at start, T is at start, U.whose = H[1], U is at start, box = []
+    1. Go: n = 1, H[1] alive = true
+    2. K ran step start, sent 1: K is at again, box = [1]
+    3. T ran step start: T is at get
+    no step is possible here, and this is not a finished state
+      Go waits for a free copy of H
+      NotAtStart waits for `not (H[1] is at start)` (line 25), but H[1] is at start since step 1 (Go)
+      H[1] at start waits for `n == 3` (line 6), but n = 1 since step 1 (Go)
+      K at again waits to `send 2 on box` (line 16), but box is full
+      T at get waits to `receive 3 from box` (line 21), but the next one in box is `1`
+      U at start waits for `whose is done` (line 29), but H[1] is at start since step 1 (Go) and U.whose = H[1] since the start
+6 reachable states, 9 steps, longest shortest path 3.
+Never happened: H[1] process, U process.

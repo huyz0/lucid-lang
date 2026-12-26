@@ -83,6 +83,7 @@ If you used the repository before this release, these names, results and rules c
 
 ### Added
 
+- A deadlock now says what each one waits for: ``Phil[1] at take_second waits for `free(right(me))` (line 12), but holder[2] = Phil[2] since step 2 (Phil[2])``. In `qedo check --json`, these lines are `waiting` in the trace. `explore` of `qedo mcp` shows them too.
 - `pick v from S weighted {a: 9, b: 1}` now makes simulated runs take `a` nine times as often as `b`. The weights were accepted before but had no effect. A weight that is not a whole number from 1, or that depends on the state, is an error, and a weight for a value that is never picked gives a note.
 - `qedo.Explore` in the Go library, `explore` in the Rust one, `Explore` in the one for Java and Kotlin, and `explore` in `@qedo/trace/explore` for TypeScript look for races. They run calls in every order that their checkpoints allow, check each run against the model with `qedo verify --complete`, and fail the test with the simplest order that breaks it. They replace a loop over `qedo schedules`, `Replay` and `verify`.
 - Logs can show when an event is missing. An event `{"end": true, "state": …}` ends a run and gives its final state, which the logged steps must explain. The libraries write it with `end()` (`End()` in Go). `qedo verify --complete` fails a run without `init` or `end`, or with a number left out of its `seq`. Without the flag, such a number is a note.

@@ -1,0 +1,43 @@
+# Handlers and sends that stop, and copies named by a key.
+model "Waiting for messages"
+
+type Msg = Hi(all: list of 0..99 max 40) | Bye
+
+channel wide: Msg max 1
+channel empty: Msg max 1
+channel mail per Desk: Msg max 1
+
+type Name = ana | ben
+
+actor Desk in Name:
+    var got: bool = false
+
+    on Hi(_) from empty:
+        got = true
+
+    on Bye from empty:
+        got = true
+
+    on Bye from mail[me]:
+        when not got
+        got = true
+
+action Fill:
+    send Hi([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]) on wide
+
+actor Reader:
+    process:
+        receive Bye from wide
+
+action Post:
+    broadcast Bye on mail
+
+actor Ear:
+    process:
+        when Desk[ana].got and Desk[ana].id == ben
+
+actor Eye:
+    process:
+        when Reader is done or Ear is at start and Ear is done
+
+        then look

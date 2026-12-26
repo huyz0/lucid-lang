@@ -5,4 +5,5 @@ Checking "Plain settings"
     1. Up: x = 1
     2. Up: x = 2
     no step is possible here, and this is not a finished state
+      Up waits for `x < 2` (line 8), but x = 2 since step 2 (Up)
 3 reachable states, 2 steps, longest shortest path 2.

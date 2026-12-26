@@ -1,0 +1,16 @@
+model "Phil"
+const N = 3
+var holder: map 1..N to Phil or none = map f in 1..N: none
+def right(p: Phil) = p.id mod N + 1
+def free(f: 1..N) = holder[f] == none
+actor Phil count N:
+    process:
+        loop:
+            when free(me.id)
+            holder[me.id] = me
+            then take_second
+            when free(right(me))
+            holder[right(me)] = me
+            then eat
+            holder[me.id] = none
+            holder[right(me)] = none
