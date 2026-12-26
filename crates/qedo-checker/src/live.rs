@@ -1056,7 +1056,7 @@ fn items(m: &Model, set: &E) -> Option<u64> {
 }
 
 /// So many definitions may call each other in a condition.
-const CALLS: usize = 8;
+const CALLS: usize = 5;
 
 /// The number of parts of a condition, with those of the definitions that it
 /// calls, and how often each is evaluated at most: as if each set was gone
@@ -1191,7 +1191,7 @@ mod tests {
             let mut src = "const Few = {1, 2, 3}\nvar x: 0..2 = 0\n\
                 def twice(a: int) = a + x\ndef d1 = x\n"
                 .to_string();
-            for i in 2..=9 {
+            for i in 2..=6 {
                 src += &format!("def d{i} = d{}\n", i - 1);
             }
             src += &format!("action Up:\n    x = 1\nexpect \"r\": eventually ({condition})\n");
@@ -1216,13 +1216,13 @@ mod tests {
         assert_eq!(of("was x in 2..1"), Some(6));
         // With the parts of the definition.
         assert_eq!(of("was x == twice(1)"), Some(5 + 3));
-        assert_eq!(of("was x == d8"), Some(4 + 8));
+        assert_eq!(of("was x == d5"), Some(4 + 5));
         let fold = "(fold s from 0 for i in Few: s + i) == was x";
         assert_eq!(of(fold), Some(9 * 3));
         for unclear in [
             "some i in 0..x: i == was x",
             "some i in {x, 1}: i == was x",
-            "was x == d9",
+            "was x == d6",
             "was x == 1 and enabled Up",
             "{was x} in powerset({1, 2})",
         ] {
