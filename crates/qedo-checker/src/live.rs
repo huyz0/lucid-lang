@@ -1070,7 +1070,7 @@ struct Parts {
     /// How many values the constants and ranges in it have.
     values: u64,
     /// How often each is evaluated at most: as if each set was gone through
-    /// inside of all the others.
+    /// inside of all the others, and none was empty.
     times: u64,
 }
 
@@ -1086,7 +1086,8 @@ fn parts(m: &Model, condition: &E, calls: usize) -> Option<Parts> {
     crate::visit::walk(condition, &mut |e| {
         let more = match &e.k {
             K::Quant { domain, binds, .. } | K::Comprehension { domain, binds, .. } => {
-                items(m, domain).map(|items| part(0, items.saturating_pow(binds.len() as u32)))
+                items(m, domain)
+                    .map(|items| part(0, items.max(1).saturating_pow(binds.len() as u32)))
             }
             K::Binary(BinaryOp::Range, ..) => items(m, e).map(|items| part(items, 1)),
             K::Lit(value) => Some(part(value::size(value) as u64, 1)),
@@ -1112,14 +1113,17 @@ fn parts(m: &Model, condition: &E, calls: usize) -> Option<Parts> {
     all
 }
 
-/// What it takes at most to evaluate a condition (see [`effort`]) in states
-/// with so many `values`: as if each part of it read all that there are.
+/// What it takes to evaluate a condition (see [`effort`]) in states with so
+/// many `values`: as if each part of it read all that there are.
 fn cost(m: &Model, condition: &E, values: u64) -> Option<u64> {
     let parts = parts(m, condition, CALLS)?;
     let each = parts.values.saturating_add(values);
     let all = parts.count.saturating_mul(parts.times).saturating_mul(each);
     Some(all.saturating_add(EVALUATE))
 }
+
+/// So many states show how large they are.
+const SAMPLES: usize = 100;
 
 /// The fairness of each unit without which some of `rules`, which all hold,
 /// would fail: each of `groups` in turn gets as little as possible. The others
@@ -1137,10 +1141,10 @@ pub(crate) fn needed_fairness(
 ) -> Option<Vec<Fairness>> {
     let g = &ex.graph;
     let size = g.states.len() + g.edges.len();
-    // The first and the last state stand for all of them.
-    let ends = [0, g.states.len().saturating_sub(1)];
-    let sizes = ends.map(|s| g.state(s as u32).iter().map(value::size).sum::<usize>());
-    let values = sizes[0].max(sizes[1]) as u64;
+    // Some states, from the first to the last ones, stand for all of them.
+    let some = (0..g.states.len()).step_by(g.states.len().div_ceil(SAMPLES).max(1));
+    let sizes = some.map(|s| g.state(s as u32).iter().map(value::size).sum::<usize>());
+    let values = sizes.max().unwrap_or(0) as u64;
     // What is too much is not even started.
     let mut automata = Vec::new();
     for (b, _, key) in rules {
@@ -1235,6 +1239,8 @@ mod tests {
         assert_eq!(of("some i in 2..6: i == was x"), Some(8 * 5 * 14));
         assert_eq!(of("some i in 2..7 - 1: i == was x"), Some(10 * 5 * 15));
         assert_eq!(of("was x in 2..1"), Some(6 * 9));
+        let empty = "(some i in 2..1: i == 1) or (some i in Few: i == was x)";
+        assert_eq!(of(empty), Some(14 * 3 * 14));
         // With the parts of the definition.
         assert_eq!(of("was x == twice(1)"), Some((5 + 3) * 8));
         assert_eq!(of("was x == d5"), Some((4 + 5) * 7));

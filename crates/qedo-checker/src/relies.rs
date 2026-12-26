@@ -115,6 +115,23 @@ mod tests {
         }
     }
 
+    /// Only the state in the middle is large.
+    #[test]
+    fn a_large_state_costs_more() {
+        let line = |size: usize| {
+            let src = format!(
+                "var x: 0..9 = 0\nvar s: set of 1..{size} = {{}}\n\
+                 action Up:\n    when x != 4\n    x = (x + 1) mod 10\n    s = {{}}\n\
+                 action Fill:\n    when x == 4\n    x = 5\n    s = {{i for i in 1..{size}}}\n\
+                 expect \"r\": always eventually x < was x\n"
+            );
+            let report = crate::check(&src).unwrap().remove(0);
+            report.results[0].relies.is_some()
+        };
+        assert!(line(10));
+        assert!(!line(1000));
+    }
+
     /// It looks at one bit of each step, which costs next to nothing.
     #[test]
     fn a_progress_rule_is_cheap() {
