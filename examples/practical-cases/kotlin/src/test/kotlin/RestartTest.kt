@@ -72,6 +72,7 @@ class RestartTest {
     fun restart() {
         val old = target
         val fresh = Server()
+        assertTrue(old.ask("/ready"), "ready at the start")
 
         // The pretend load balancer sends everybody to the same server: `target`.
         val lost = AtomicInteger()

@@ -84,6 +84,7 @@ class RestartTest {
   void restart() throws Exception {
     var old = new Server();
     var fresh = new Server();
+    assertTrue(old.ask("/ready"), "ready at the start");
 
     // The pretend load balancer sends everybody to the same server.
     var target = new AtomicReference<>(old);

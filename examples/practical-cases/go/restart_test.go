@@ -57,6 +57,9 @@ func (s *Server) ask(path string) bool {
 
 func TestRestart(t *testing.T) {
 	old, fresh := startServer(), startServer()
+	if !old.ask("/ready") {
+		t.Fatal("the old server must be ready at the start")
+	}
 
 	// The pretend load balancer sends everybody to the same server.
 	var target atomic.Pointer[Server]

@@ -206,6 +206,7 @@ server.listen(8080);
 process.once("SIGTERM", async () => {
   leaving = true;
   await sleep(15_000); // The load balancer notices.
+  server.keepAliveTimeout = 1; // Don’t wait for more on an open connection.
   server.close(() => process.exit(0)); // Closes the door, and waits for the last answer.
 });
 ```
@@ -215,7 +216,7 @@ process.once("SIGTERM", async () => {
 - **How long is the wait?** In the model, the server sees that nobody comes any more. A real server can’t see that, so it waits for a fixed time. Measure how long your load balancer needs, and take a bit more, because a request may still be on its way.
 - **In Kubernetes,** a pod gets `SIGTERM` at about the same time as it is taken off the list, not after it. So the wait is needed there too. You can also let Kubernetes do it before it sends the signal, with a `preStop` step that sleeps. Then your program doesn’t need to wait itself.
 - **Will somebody pull the plug?** Kubernetes stops a pod the hard way after 30 seconds, if you don’t say otherwise (`terminationGracePeriodSeconds`). It must be longer than your wait and your slowest request together.
-- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer from then on, also to the load balancer’s own question.
+- **Connections that stay open** can bring new requests after the sign is up. That is why the server says `Connection: close` with each answer to a request that comes from then on, also to the load balancer’s own question. An older request can still leave its connection open, and Node waits some seconds for more. `keepAliveTimeout` makes that short.
 - **Start the new server first,** and wait until it is ready. Else the others have too much to do.
 - **Long work needs its own plan.** A big upload, a chat or a job in the background can take longer than you want to wait. Put it aside so that another server can go on, as in [Don’t lose a job](lost-job.mdx).
 - **A crash asks nobody.** Requests can always get lost, so let the other side try again, and make that safe: [Don’t charge twice](charge-twice.mdx).
@@ -224,7 +225,7 @@ process.once("SIGTERM", async () => {
 
 ### With a pretend load balancer
 
-A test can start two small web servers. They are real, but their work is only to wait. The load balancer is a pretend one: a variable that says where all requests go. Three customers ask all the time, and one more request is slow. Then the old server stops:
+A test can start two small web servers. They are real, but their work is only to wait. The load balancer is a pretend one: a variable that says where all requests go. Three customers ask all the time, and one more request is slow. Then the old server stops.
 
 You find the code in the folder `examples/practical-cases`. [Get the example](../connect/bind.mdx#get-the-example) tells you what you need for your language. Do what it says, but write `practical-cases` wherever it says `cookie-jar`. This test needs no model.
 
@@ -291,6 +292,9 @@ func (s *Server) ask(path string) bool {
 
 func TestRestart(t *testing.T) {
 	old, fresh := startServer(), startServer()
+	if !old.ask("/ready") {
+		t.Fatal("the old server must be ready at the start")
+	}
 
 	// The pretend load balancer sends everybody to the same server.
 	var target atomic.Pointer[Server]
@@ -428,6 +432,7 @@ fn restart() {
     scope(|threads| {
         threads.spawn(|| fresh.run(fresh_door));
         let running = threads.spawn(|| old.run(old_door));
+        let ready = old.ask("/ready");
         let customers = [(); 3].map(|()| threads.spawn(customer));
         let slow = threads.spawn(|| old.ask("/slow"));
         sleep(Duration::from_millis(200));
@@ -443,6 +448,7 @@ fn restart() {
             customer.join().unwrap();
         }
         fresh.stop();
+        assert!(ready, "ready at the start");
         assert!(slow.join().unwrap(), "the slow request");
     });
     assert_eq!(lost.into_inner(), 0, "lost requests");
@@ -500,6 +506,7 @@ class Server {
 it("loses no request in a restart", async () => {
   const old = await new Server().start();
   const fresh = await new Server().start();
+  expect(await old.ask("/ready"), "ready at the start").toBe(true);
 
   // The pretend load balancer sends everybody to the same server.
   let target = old;
@@ -523,7 +530,7 @@ it("loses no request in a restart", async () => {
   expect(lost, "lost requests").toBe(0);
   expect(await slow, "the slow request").toBe(true);
   expect(target, "the server at the end").toBe(fresh);
-});
+}, 20_000);
 ```
 
 </TabItem>
@@ -616,6 +623,7 @@ class RestartTest {
   void restart() throws Exception {
     var old = new Server();
     var fresh = new Server();
+    assertTrue(old.ask("/ready"), "ready at the start");
 
     // The pretend load balancer sends everybody to the same server.
     var target = new AtomicReference<>(old);
@@ -722,6 +730,7 @@ class RestartTest {
     fun restart() {
         val old = target
         val fresh = Server()
+        assertTrue(old.ask("/ready"), "ready at the start")
 
         // The pretend load balancer sends everybody to the same server: `target`.
         val lost = AtomicInteger()
@@ -749,9 +758,9 @@ class RestartTest {
 </TabItem>
 </Tabs>
 
-- The test itself decides when the load balancer looks at the sign. So nothing depends on luck.
+- The test itself decides when the load balancer looks at the sign: a tenth of a second after it is up.
 - The slow request begins before the sign is up, and ends after the door is closed. It must get its answer too.
-- In Java and Kotlin, each answer closes its connection. Their server goes on with connections that are already open, and the test wants to know what happens to new ones.
+- In Rust, Java and Kotlin, each answer closes its connection. In Java and Kotlin that matters: their server goes on with connections that are already open, and the test wants to know what happens to new ones.
 
 <Tabs groupId="language">
 <TabItem value="go" label="Go">

@@ -87,6 +87,7 @@ fn restart() {
     scope(|threads| {
         threads.spawn(|| fresh.run(fresh_door));
         let running = threads.spawn(|| old.run(old_door));
+        let ready = old.ask("/ready");
         let customers = [(); 3].map(|()| threads.spawn(customer));
         let slow = threads.spawn(|| old.ask("/slow"));
         sleep(Duration::from_millis(200));
@@ -102,6 +103,7 @@ fn restart() {
             customer.join().unwrap();
         }
         fresh.stop();
+        assert!(ready, "ready at the start");
         assert!(slow.join().unwrap(), "the slow request");
     });
     assert_eq!(lost.into_inner(), 0, "lost requests");

@@ -44,6 +44,7 @@ class Server {
 it("loses no request in a restart", async () => {
   const old = await new Server().start();
   const fresh = await new Server().start();
+  expect(await old.ask("/ready"), "ready at the start").toBe(true);
 
   // The pretend load balancer sends everybody to the same server.
   let target = old;
@@ -67,4 +68,4 @@ it("loses no request in a restart", async () => {
   expect(lost, "lost requests").toBe(0);
   expect(await slow, "the slow request").toBe(true);
   expect(target, "the server at the end").toBe(fresh);
-});
+}, 20_000);
