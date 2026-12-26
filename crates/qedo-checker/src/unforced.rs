@@ -22,6 +22,8 @@ enum Why {
     /// Only a `fair` line is about it, and such a line does not count a step
     /// that changes nothing.
     Changes,
+    /// The `fair` lines name the action, but not for this copy.
+    LeftOut,
     /// This promise is kept by another step.
     Kept(usize),
     /// Nothing that this promise is about is possible all the time.
@@ -79,7 +81,10 @@ pub(crate) fn unforced(
                 }
             }
             (_, Some((actor, _))) => Why::Pauses(actor),
-            (Fairness::Unfair, None) => Why::Unfair,
+            (Fairness::Unfair, None) => match m.in_promises.iter().any(|step| step.is(unit)) {
+                true => Why::LeftOut,
+                false => Why::Unfair,
+            },
             (Fairness::Weak, None) if times < states => Why::NowAndThen { hint },
             _ => continue,
         };
@@ -136,6 +141,7 @@ fn line(m: &Model, why: Why, who: &[&Unit]) -> Option<String> {
             };
             format!("{does} nothing there, and `fair` counts only steps that do")
         }
+        Why::LeftOut => format!("no `fair` line is about {it}, so nothing forces {it}"),
         Why::Kept(promise) => {
             let place = &m.promises[promise].place;
             format!("`fair` in {place} asks for only one of its steps, and another one happens")

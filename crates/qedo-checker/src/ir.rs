@@ -725,6 +725,9 @@ pub struct Model {
     pub units: Vec<Unit>,
     /// The `fair` lines. The actions in them are [`Fairness::Unfair`] units.
     pub promises: Vec<Promise>,
+    /// The actions, of any copy, in the `fair` lines. A `where` can leave a
+    /// copy without a promise.
+    pub in_promises: Vec<PromisedStep>,
     pub done_when: Option<E>,
     pub has_processes: bool,
     pub monitors: Vec<Monitor>,

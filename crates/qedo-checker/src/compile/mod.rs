@@ -101,6 +101,7 @@ impl Model {
             defs: vec![],
             units: vec![],
             promises: vec![],
+            in_promises: vec![],
             done_when: None,
             has_processes: false,
             monitors: vec![],

@@ -161,6 +161,16 @@ fn copies() {
     ] {
         assert!(!holds(&kids(line)), "{line}");
     }
+    // Nobody wrote `(unfair)`.
+    let left_out = "Kid[2].Up could happen while this repeats, but no `fair` line is about it, so \
+                    nothing forces it";
+    for line in [
+        "fair: Kid[1].Up",
+        "fair for each k in Kid where k != k: k.Up",
+    ] {
+        let lines = why(&kids(line));
+        assert!(lines.contains(&left_out.to_owned()), "{line}: {lines:?}");
+    }
     let each = relies(&kids("fair for each k in Kid: k.Up or k.Rest"));
     let what = "happens some day if it stays possible";
     assert_eq!(each, format!("a change by Kid.Up or Kid.Rest {what}"));

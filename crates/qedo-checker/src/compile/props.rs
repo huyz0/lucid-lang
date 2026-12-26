@@ -373,6 +373,7 @@ impl Compiler<'_> {
                 unit.fairness = Fairness::Unfair;
             }
         }
+        self.m.in_promises = whole;
     }
 
     /// A `fair` line whose `for each` has no values, as can happen at the
